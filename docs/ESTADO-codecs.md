@@ -8,7 +8,7 @@ Al **25 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 - **Probados en un teléfono** (24 dic, Motorola Edge 60 Fusion, Android 17): [resultados](#en-un-teléfono-24-dic-2026). Andrew los oyó y dice que **todo suena bien**.
 - **Esta rama ya trae `main`** (0.30.0 y Nepantla Red) y lleva el número **0.31.0**. Andrew pidió el PR a `main` el 24 de diciembre. La unión pasa las pruebas, pero **no se ha probado
   en un teléfono**: lo que se oyó fue la rama antes de juntarla.
-- **DST, hecho** (0.33.0, rama `motor/0.33.0`): suenan las ISO de SACD comprimidas. En la app, **sin probar todavía en un teléfono**.
+- **DST, hecho** (0.33.0, rama `motor/0.33.0`): suenan las ISO de SACD comprimidas. **Probado en el teléfono de Andrew** con su disco (24 dic, `c0889fc`): suena bien.
 
 ## Ramas y commits
 
@@ -117,7 +117,8 @@ falla ni se corta. Cómo suena lo dijo Andrew, en la app: **bien**, también con
 | Speex | 280 | Sin probar: solo decodificado |
 | DFF DSD128 | 25 | Sin probar: solo decodificado |
 | AMR-WB dentro de un 3GP | No abre: «El archivo no tiene pista de audio» | |
-| ISO de SACD con DST (4,3 GB) | Título, artista, año y duración, y el aviso. En la app sale en la biblioteca; el aviso no se vio en pantalla | No sonaba: es DST. **Falta probarlo con la 0.33.0** |
+| ISO de SACD con DST (4,3 GB) | Título, artista, año y duración, y el aviso. En la app sale en la biblioteca; el aviso no se vio en pantalla | No sonaba: es DST |
+| La misma ISO, en la app con la 0.33.0 (`c0889fc`) | 10 de media y 7 de mínima, con la conversión a PCM | Sin errores, y Andrew dice que suena bien. Nueve saltos, de 55 a 80 ms. Un subdesbordamiento, al conectar unos audífonos USB |
 
 Salieron dos fallos, ya arreglados. El diagnóstico decía «Symphonia» con todos los formatos. Y en un DTS-HD 7.1 con altavoces «anchos» (y en un E-AC-3 con «anchos» o «directos»), esos dos canales se perdían en la mezcla a estéreo.
 
@@ -163,7 +164,7 @@ tamaños de bloque). Ningún algoritmo, y no hay que abrir más.
 Andrew leyó la norma (ISO/IEC 14496-3, subparte 10) en una biblioteca y pasó sus apuntes, y la cabecera sale de una patente vencida de Philips (US 6,348,879). Lo
 demás está medido con archivos de prueba y con FFmpeg como programa aparte. No se abrió código ajeno. Los detalles y la procedencia, en el `CLAUDE.md` de Nepantla-Codecs.
 
-- **El disco de Andrew entero se descomprime sin errores**, en estéreo y en 5.1 (563 964 tramas), en su teléfono y con Termux, no con la app.
+- **El disco de Andrew entero se descomprime sin errores**, en estéreo y en 5.1 (563 964 tramas), en su teléfono y con Termux. En la app se oyeron unos minutos, en estéreo: el disco de principio a fin y con la pantalla apagada, sin probar.
 - **Lo que no se sabe leer:** tramas con segmentos y tablas de una sola entrada. Ningún disco visto las trae. Si las trae la primera trama o la de en medio, se avisa
   al abrir; sueltas, van en silencio y con aviso.
 - `dst-decoder` y `sacd-rs` siguen sin usarse: dicen Apache 2.0, pero vienen de `sacd-ripper`.
