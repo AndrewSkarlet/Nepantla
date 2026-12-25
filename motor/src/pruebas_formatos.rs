@@ -2434,6 +2434,29 @@ fn mp3_pegados_suenan_todos() {
     }
 }
 
+/// Lo que se dice de las muestras sale del códec, no solo de cuántos bits tienen: 32 pueden ser en flotante, y las de 8 van sin signo
+#[test]
+fn matroska_con_pcm_en_flotante_y_de_8_bits() {
+    for (nombre, formato, bits) in [("f32_corto.mka", "FLOTANTE_32", 32), ("u8_corto.mka", "SIN_SIGNO_8", 8)] {
+        let mut a = abrir(nombre);
+        assert_eq!((a.info.formato_muestra.as_deref(), a.info.bits), (Some(formato), Some(bits)), "{nombre}");
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        let (hz, _) = tono(&c.salida, 1, 0, 8_000);
+        assert!(c.frames() == 1_600 && (hz - 440.0).abs() < 3.0, "{nombre}: {} {hz}", c.frames());
+    }
+}
+
+/// 65 536, que en 16 bits son ninguno: el error de un archivo sin audio que se pueda leer
+#[test]
+fn matroska_con_canales_imposibles() {
+    // Uno de tres bytes, en el sitio de la profundidad de bits que va detrás
+    let mut flac = bytes_de("flac10s_mkvmerge.mka");
+    let en = flac.windows(5).position(|w| w[..2] == [0x9f, 0x81] && w[3..] == [0x62, 0x64]).unwrap();
+    flac[en..en + 7].copy_from_slice(&[0x9f, 0x83, 1, 0, 0, 0xec, 0x80]);
+    let e = decodificador::abrir(lector(flac), "mka").err().expect("no abre");
+    assert!(["CODEC_NO_SOPORTADO", "SIN_PISTA_DE_AUDIO"].contains(&e.codigo), "{} {}", e.codigo, e.mensaje);
+}
+
 /// Un grupo que dice medir 0: la búsqueda se quedaba en un ciclo sin fin, y no sonaba nada
 #[test]
 fn matroska_con_un_grupo_de_tamano_cero() {

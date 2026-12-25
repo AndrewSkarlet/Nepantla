@@ -78,5 +78,7 @@
   juntos de cada forma.
 - `tres_canciones.ogg`, `tres_canciones.opus` (0.34.0): tonos de 440, 880 y 660 Hz, de 1, 2 y 1,5 s, en tres archivos pegados con `cat` (`-c:a libvorbis -q:a 2` a 44,1 kHz, y
   `-c:a libopus -b:a 32k` a 48).
+- `f32_corto.mka`, `u8_corto.mka`: 0,2 s de un tono de 440 Hz a 8 kHz en Matroska, sin comprimir (`-f lavfi -i "sine=f=440:r=8000:d=0.2" -c:a pcm_f32le` y
+  `-c:a pcm_u8`).
 - `con_video.ogv`: 1 s de un tono de 523 Hz en Vorbis con la imagen de prueba de FFmpeg en Theora (`-f lavfi -i testsrc=s=64x48:r=10:d=1 -f lavfi -i
   "sine=f=523:r=44100:d=1" -c:v libtheora -q:v 2 -c:a libvorbis -q:a 2`).

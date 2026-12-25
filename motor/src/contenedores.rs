@@ -962,7 +962,7 @@ impl Mka {
     }
 
     fn paquete(&self, p: matroska::Packet) -> Packet {
-        let marca = Timestamp::new(p.time - self.retardo(p.track));
+        let marca = Timestamp::new(p.time.saturating_sub(self.retardo(p.track)));
         let frecuencia = self.pistas.iter().find(|t| t.id as u64 == p.track)
             .and_then(|t| t.codec_params.as_ref()?.audio()?.sample_rate).unwrap_or(0);
         let mut paquete = Packet::new(p.track as u32, marca, Duration::new(p.duration), p.data);
@@ -1022,12 +1022,23 @@ fn audio_mka(p: &matroska::Track, audio: &matroska::Audio) -> Option<AudioCodecP
         ("A_PCM/FLOAT/IEEE", Some(64)) => CODEC_ID_PCM_F64LE,
         _ => return None,
     };
+    // Sin canales, o con más de los que caben, la cabecera está mal: no se inventa cuántos son
+    let canales = u16::try_from(audio.channels).ok().filter(|c| *c > 0)?;
     let mut a = AudioCodecParameters::new();
-    a.for_codec(codec).with_sample_rate(audio.sample_rate.round() as u32).with_channels(Channels::Discrete(audio.channels as u16));
+    a.for_codec(codec).with_sample_rate(audio.sample_rate.round() as u32).with_channels(Channels::Discrete(canales));
     if let Some(bits) = audio.bits {
         use symphonia::core::audio::sample::SampleFormat as F;
         a.with_bits_per_sample(bits);
-        a.sample_format = match bits { 8 => Some(F::S8), 16 => Some(F::S16), 24 => Some(F::S24), 32 => Some(F::S32), _ => None };
+        a.sample_format = match (codec, bits) {
+            (CODEC_ID_PCM_F32LE, _) => Some(F::F32),
+            (CODEC_ID_PCM_F64LE, _) => Some(F::F64),
+            (CODEC_ID_PCM_U8, _) => Some(F::U8),
+            (_, 8) => Some(F::S8),
+            (_, 16) => Some(F::S16),
+            (_, 24) => Some(F::S24),
+            (_, 32) => Some(F::S32),
+            _ => None,
+        };
     }
     let extra = match codec {
         CODEC_ID_VORBIS => cabeceras_vorbis(&p.private)?,
@@ -1111,7 +1122,7 @@ impl FormatReader for Mka {
         let retardo = self.retardo(track_id as u64);
         let real = self.lector.seek(track_id as u64, required_ts.get().saturating_add(retardo)).map_err(error)?;
         let real = real.ok_or(ErrorSym::SeekError(SeekErrorKind::OutOfRange))?;
-        Ok(SeekedTo { track_id, required_ts, actual_ts: Timestamp::new(real - retardo) })
+        Ok(SeekedTo { track_id, required_ts, actual_ts: Timestamp::new(real.saturating_sub(retardo)) })
     }
 
     fn into_inner<'s>(self: Box<Self>) -> MediaSourceStream<'s>
@@ -1125,6 +1136,17 @@ impl FormatReader for Mka {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    /// Una marca imposible, con el retardo de Opus que se le resta
+    #[test]
+    fn matroska_con_una_marca_imposible() {
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/formatos/opus.mka")).unwrap();
+        let mut m = Mka::abrir(MediaSourceStream::new(Box::new(std::io::Cursor::new(bytes)), Default::default()), "mka").unwrap();
+        assert!(m.retardos[0] > 0);
+        let mut p = m.lector.next_packet().unwrap().unwrap();
+        p.time = i64::MIN;
+        assert_eq!(m.paquete(p).pts.get(), i64::MIN);
+    }
 
     #[test]
     fn la_frecuencia_de_un_aac_es_la_de_su_configuracion() {
