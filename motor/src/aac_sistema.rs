@@ -23,10 +23,19 @@ pub enum Salida {
     Fin,
 }
 
+/// Qué pasó con un paquete
+pub enum Entrada {
+    Dentro,
+    /// No le cabe todavía: se le vuelve a dar después
+    Lleno,
+    /// Este no lo va a poder leer nunca (es más grande que su búfer): se sigue con el próximo
+    Descartado,
+}
+
 /// Lo que se le pide a un decodificador que trabaja por su cuenta
 pub trait DecodificadorDelSistema: Send {
-    /// Le da un paquete (None: no hay más). false si no le cabe todavía
-    fn meter(&mut self, paquete: Option<&[u8]>, us: i64) -> Result<bool, String>;
+    /// Le da un paquete (None: no hay más)
+    fn meter(&mut self, paquete: Option<&[u8]>, us: i64) -> Result<Entrada, String>;
     /// Deja en `salida` (vacía) lo que tenga listo, o espera un poco a que lo tenga
     fn sacar(&mut self, salida: &mut Vec<f32>, espera_us: i64) -> Result<Salida, String>;
     /// Frecuencia y canales de lo que sale: el archivo puede declarar la mitad de los dos
@@ -84,6 +93,8 @@ struct AacDelSistema {
     /// Lo anterior a este frame no se entrega
     desde: i64,
     bloque: Vec<f32>,
+    /// Paquetes que no aceptó y faltan por decir
+    descartados: u32,
     fallo_lectura: bool,
 }
 
@@ -118,7 +129,7 @@ pub fn abrir(formato: Box<dyn FormatReader + 'static>, pista: &Track, p: &AudioC
     let sistema = crear(&configuracion(p)?, p.sample_rate?, declarados)?;
     let mut a = AacDelSistema {
         formato, extension: extension.into(), pista: pista.id, base: pista.time_base, sistema, frecuencia: p.sample_rate?, canales: declarados,
-        origen: 0, total: None, pendiente: None, sin_mas: false, posicion: None, desde: 0, bloque: Vec::new(), fallo_lectura: false,
+        origen: 0, total: None, pendiente: None, sin_mas: false, posicion: None, desde: 0, bloque: Vec::new(), descartados: 0, fallo_lectura: false,
     };
     let abierto = a.averiguar();
     if a.fallo_lectura {
@@ -171,6 +182,8 @@ impl AacDelSistema {
             return Err("no entrega nada".into());
         }
         self.volver_al_principio()?;
+        // Se le van a volver a dar
+        self.descartados = 0;
         self.desde = 0;
         Ok(())
     }
@@ -192,8 +205,11 @@ impl AacDelSistema {
         loop {
             match self.formato.next_packet() {
                 Ok(Some(p)) if p.track_id == self.pista => {
-                    let us = ts_a_frames_con_signo(p.pts.get(), self.base, 1_000_000);
-                    return Ok(Some((p.data, us + DESFASE_US)));
+                    let us = ts_a_frames_con_signo(p.pts.get(), self.base, 1_000_000).saturating_add(DESFASE_US);
+                    // Más de un segundo antes de que empiece la canción: ni se oye ni hace falta para lo que sigue
+                    if us >= 0 {
+                        return Ok(Some((p.data, us)));
+                    }
                 }
                 Ok(Some(_)) => {}
                 Ok(None) => return Ok(None),
@@ -216,8 +232,10 @@ impl AacDelSistema {
                     self.pendiente = self.paquete()?;
                 }
                 let (datos, us) = self.pendiente.as_ref().map_or((None, 0), |(d, us)| (Some(&**d), *us));
-                if !self.sistema.meter(datos, us)? {
-                    break;
+                match self.sistema.meter(datos, us)? {
+                    Entrada::Dentro => {}
+                    Entrada::Lleno => break,
+                    Entrada::Descartado => self.descartados += 1,
                 }
                 self.sin_mas = self.pendiente.take().is_none();
             }
@@ -230,6 +248,23 @@ impl AacDelSistema {
         }
         Err("el decodificador de Android no responde".into())
     }
+
+    /// Los canales que sobran de lo que se anunció se mezclan, para no perder ninguno. Devuelve cuántos quedan
+    fn juntar_canales(&mut self, entran: usize) -> usize {
+        let salen = self.canales as usize;
+        if entran <= salen {
+            return entran;
+        }
+        let (todos, mut estereo) = (self.bloque.iter().map(|x| *x as f64).collect::<Vec<_>>(), Vec::new());
+        crate::contratos::a_estereo(&todos, entran, &mut estereo);
+        self.bloque.clear();
+        if salen == 1 {
+            self.bloque.extend(estereo.chunks_exact(2).map(|p| ((p[0] + p[1]) / 2.0) as f32));
+        } else {
+            self.bloque.extend(estereo.iter().map(|x| *x as f32));
+        }
+        salen.min(2)
+    }
 }
 
 impl FuentePropia for AacDelSistema {
@@ -240,11 +275,14 @@ impl FuentePropia for AacDelSistema {
                 Salida::Audio { us } => us,
                 _ => return Ok(false),
             };
-            // Como se anunció al abrir: si aún no hay SBR o PS, cada muestra se repite
+            // Como se anunció al abrir. Si aún no hay SBR o PS, cada muestra se repite; si aparecen más tarde de lo que se miró,
+            // se promedian las que caen en cada frame y se juntan los canales: ni suena lento ni falta un lado
             let (frecuencia, canales) = self.sistema.formato().unwrap_or((self.frecuencia, self.canales));
-            let veces = (self.frecuencia / frecuencia.max(1)).max(1) as usize;
-            let (entran, salen) = (canales.max(1) as usize, self.canales as usize);
-            let frames = (self.bloque.len() / entran * veces) as i64;
+            let (anunciada, sale) = (self.frecuencia as usize, frecuencia.max(1) as usize);
+            let entran = self.juntar_canales(canales.max(1) as usize);
+            let salen = self.canales as usize;
+            let hay = self.bloque.len() / entran;
+            let frames = (hay * anunciada / sale) as i64;
 
             let marca = ts_a_frames_con_signo(us - DESFASE_US, TimeBase::try_new(1, 1_000_000), self.frecuencia as u64);
             // La marca solo cuenta al empezar, y si salta: se perdió algo en medio y su sitio va en silencio
@@ -261,8 +299,15 @@ impl FuentePropia for AacDelSistema {
                 continue;
             }
             for f in desde..hasta {
-                let i = usize::try_from(f - inicio - hueco).ok().map(|i| i / veces * entran);
-                salida.extend((0..salen).map(|c| i.map_or(0.0, |i| self.bloque[i + c.min(entran - 1)] as f64)));
+                let Ok(i) = usize::try_from(f - inicio - hueco) else {
+                    salida.extend(std::iter::repeat_n(0.0, salen));
+                    continue;
+                };
+                let de = i * sale / anunciada;
+                let a = ((i + 1) * sale / anunciada).clamp(de + 1, hay);
+                salida.extend((0..salen).map(|c| {
+                    (de..a).map(|i| self.bloque[i * entran + c.min(entran - 1)] as f64).sum::<f64>() / (a - de) as f64
+                }));
             }
             return Ok(true);
         }
@@ -298,6 +343,10 @@ impl FuentePropia for AacDelSistema {
     fn error_de_lectura(&self) -> bool {
         self.fallo_lectura
     }
+
+    fn danos_nuevos(&mut self) -> u32 {
+        std::mem::take(&mut self.descartados)
+    }
 }
 
 #[cfg(test)]
@@ -312,18 +361,23 @@ pub(crate) mod pruebas {
         /// Cuántas veces la frecuencia que declara el archivo
         pub veces: u32,
         pub canales: u16,
-        /// Bloques que salen con la mitad de todo, antes del primer SBR
+        /// Bloques que salen con la mitad de la frecuencia, antes del primer SBR, y con un solo canal, antes del primer PS
         pub a_medias: usize,
+        pub en_mono: usize,
+        /// Lo que vale el canal derecho por cada 1 del izquierdo
+        pub derecho: f32,
         /// Los paquetes que se guarda antes de sacar el primero
         pub retardo: usize,
         /// Este paquete no sale (dañado)
         pub pierde: Option<usize>,
+        /// Este no cabe en su búfer, contando desde que se vació
+        pub no_cabe: Option<usize>,
         pub muerto: bool,
     }
 
     impl Default for Simulacion {
         fn default() -> Self {
-            Self { veces: 1, canales: 2, a_medias: 0, retardo: 2, pierde: None, muerto: false }
+            Self { veces: 1, canales: 2, a_medias: 0, en_mono: 0, derecho: 1.0, retardo: 2, pierde: None, no_cabe: None, muerto: false }
         }
     }
 
@@ -349,6 +403,7 @@ pub(crate) mod pruebas {
         frecuencia: u32,
         dentro: VecDeque<Option<i64>>,
         entrados: usize,
+        desde_vaciar: usize,
         salidos: usize,
         formato: Option<(u32, u16)>,
     }
@@ -356,22 +411,26 @@ pub(crate) mod pruebas {
     pub fn simulado(configuracion: &[u8], frecuencia: u32, _canales: u16) -> Option<Box<dyn DecodificadorDelSistema>> {
         assert!(configuracion.len() >= 2 && matches!(configuracion[0] >> 3, 2 | 5 | 29), "{configuracion:?}");
         let s = SIMULACION.get()?;
-        Some(Box::new(Simulado { s, frecuencia, dentro: VecDeque::new(), entrados: 0, salidos: 0, formato: None }))
+        Some(Box::new(Simulado { s, frecuencia, dentro: VecDeque::new(), entrados: 0, desde_vaciar: 0, salidos: 0, formato: None }))
     }
 
     impl DecodificadorDelSistema for Simulado {
-        fn meter(&mut self, paquete: Option<&[u8]>, us: i64) -> Result<bool, String> {
+        fn meter(&mut self, paquete: Option<&[u8]>, us: i64) -> Result<Entrada, String> {
             if self.dentro.len() >= 4 {
-                return Ok(false);
+                return Ok(Entrada::Lleno);
             }
             assert!(self.dentro.back() != Some(&None), "después del final no se mete nada");
             assert!(us >= 0 && paquete.is_none_or(|p| !p.is_empty()));
             let perdido = paquete.is_some() && self.s.pierde == Some(self.entrados);
             self.entrados += 1;
+            self.desde_vaciar += 1;
+            if self.s.no_cabe == Some(self.desde_vaciar - 1) {
+                return Ok(Entrada::Descartado);
+            }
             if !perdido {
                 self.dentro.push_back(paquete.map(|_| us));
             }
-            Ok(true)
+            Ok(Entrada::Dentro)
         }
 
         fn sacar(&mut self, salida: &mut Vec<f32>, _espera_us: i64) -> Result<Salida, String> {
@@ -380,15 +439,16 @@ pub(crate) mod pruebas {
                 return Ok(Salida::Nada);
             }
             let Some(us) = self.dentro.pop_front().unwrap() else { self.dentro.push_back(None); return Ok(Salida::Fin) };
-            let medias = self.salidos < self.s.a_medias;
+            let (medias, mono) = (self.salidos < self.s.a_medias, self.salidos < self.s.en_mono);
             self.salidos += 1;
             let entera = self.frecuencia * self.s.veces;
-            let (frecuencia, canales) = if medias { (entera / 2, 1) } else { (entera, self.s.canales) };
+            let (frecuencia, canales) = (if medias { entera / 2 } else { entera }, if mono { 1 } else { self.s.canales });
             self.formato = Some((frecuencia, canales));
             let primero = ((us - DESFASE_US).max(0) as f64 * entera as f64 / 1e6).round() as u64;
             let paso = (entera / frecuencia) as u64;
             for f in (0..1024 * self.s.veces as u64).step_by(paso as usize) {
-                salida.extend(std::iter::repeat_n(valor(primero + f) as f32, canales as usize));
+                let v = valor(primero + f) as f32;
+                salida.extend((0..canales).map(|c| if c == 1 { v * self.s.derecho } else { v }));
             }
             Ok(Salida::Audio { us })
         }
@@ -399,7 +459,7 @@ pub(crate) mod pruebas {
 
         fn vaciar(&mut self) -> Result<(), String> {
             self.dentro.clear();
-            self.salidos = 0;
+            (self.salidos, self.desde_vaciar) = (0, 0);
             Ok(())
         }
     }

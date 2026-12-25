@@ -86,7 +86,7 @@ puede pasar los mensajes de uno a otro.
 - Los números van en hexadecimal, en minúsculas. `p1`, `p2` y `p` son `[g^v, r]`. `m` es la comprobación (HMAC): 32 bytes, 64 letras.
 - Quien recibe comprueba el paso 5 **antes** de mandar el 6: quien no sabe el código no se lleva nada con qué probar otros.
 - Un código sirve para un intento, salga bien o mal. A los 5 códigos malos, de quien sean, hay que esperar 1 minuto; cada fallo
-  más dobla la espera, hasta 1 hora.
+  más dobla la espera, hasta 1 hora. Con `qr` no se espera, y uno equivocado no cuenta ni cambia el código: su secreto es de 128 bits.
 - Se empareja de uno en uno, y hasta 20 aparatos.
 
 **Qué se permite.** `biblioteca` es en los dos sentidos: cada uno comparte la suya y ve la del otro. `control`: quien llama manda
@@ -210,7 +210,8 @@ El permiso `biblioteca` se mira en cada pedido y en cada trama: al quitarlo, se 
 Siempre baja quien recibe, por conexiones de datos (sección 8). Todo pide el permiso `biblioteca`.
 
 1. Quien envía: `envio.toma`, `{"envio":texto al azar de 8 a 40,"titulo":…,"canciones":[id…],"album":true|false}`. Respuesta `{}`: quedó en la fila.
-   `SIN_PERMISO` si quien envía no le comparte su biblioteca. Quien solo quiere traerse algo empieza en el paso 2.
+   Que se acepte lo decide **quien recibe**, con lo que eligió su dueño: controla a quien envía, o los dos se comparten la biblioteca. Si no, o con «Solo
+   compartir» encendido, `SIN_PERMISO`. Si deja de cumplirse a la mitad, lo cancela. Quien solo quiere traerse algo empieza en el paso 2.
 2. Quien recibe: `envio.lista`, `{"canciones":[id…],"album":…}`. Respuesta: `{"artista","album","archivos":[{"id","tamano","version","nombre","carpeta"}…]}`.
    `id` es el de una canción que se comparte, o una clave (`x` y 16 letras) para lo que la acompaña, que vale 6 horas y solo para ese aparato.
    `carpeta`: la del disco, si el álbum tiene varias. Con `album`, van además todas las imágenes y los `.cue` de su carpeta.

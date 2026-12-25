@@ -28,6 +28,19 @@ pub fn frecuencia_no_soportada(hz: u32, que: &str) -> crate::contratos::ErrorMot
         format!("{que} a {hz} Hz: el motor acepta de {FRECUENCIA_MIN} a {FRECUENCIA_MAX} Hz"))
 }
 
+/// Lo más bajo que puede declarar un archivo. Lo que está entre esto y `FRECUENCIA_MIN` se puede convertir a la del mezclador;
+/// menos no es audio, sino una cabecera dañada, y convertirlo pide miles de millones de muestras por cada segundo leído
+pub const FRECUENCIA_MIN_ARCHIVO: u32 = 1_000;
+
+/// El error de un archivo que declara una frecuencia imposible. La que no declara (0) es otro error
+pub fn revisar_frecuencia_de_archivo(hz: Option<u32>) -> Result<(), crate::contratos::ErrorMotor> {
+    match hz.filter(|f| *f > 0 && !(FRECUENCIA_MIN_ARCHIVO..=FRECUENCIA_MAX).contains(f)) {
+        Some(f) => Err(crate::contratos::ErrorMotor::fatal("FRECUENCIA_NO_SOPORTADA",
+            format!("El archivo declara su audio a {f} Hz: el motor lee de {FRECUENCIA_MIN_ARCHIVO} a {FRECUENCIA_MAX} Hz"))),
+        None => Ok(()),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 pub struct PlanSalida {
     /// Frecuencia del mezclador de la ruta actual (sondeo); None = desconocida

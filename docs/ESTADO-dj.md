@@ -18,7 +18,7 @@ aplausos de los dembow mexicanos, que a veces van muy juntos.
 - `tempo.rs` cambia velocidad y tono de 0.5× a 2×, solo hacia delante y con 120 ms de retardo. Sirve para mantener el tono, no para el
   scratch.
 - Se pueden aprovechar `decodificador::abrir` y `decodificar` (todos los formatos), `remuestreo::crear` y `limitador::Limitador`.
-- El BPM es un dato por canción. En qué momento cae cada golpe lo da `golpes()` de Cuiclatl 0.2.0.
+- El BPM es un dato por canción. En qué momento cae cada golpe lo da `golpes()` de Cuiclatl 0.3.0.
 
 ## Cómo está hecha
 

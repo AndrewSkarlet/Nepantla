@@ -269,8 +269,7 @@ object Sonoridad {
             // El análisis de la biblioteca la pudo medir mientras se esperaba
             if (medidas.containsKey(mediaId)) return
             runCatching {
-                val fd = context.contentResolver.openFileDescriptor(uri, "r")?.detachFd() ?: return
-                MotorNepantla.analizarSonoridad(fd, MotorNepantla.extensionDeArchivo(context, uri))
+                MotorNepantla.conArchivo(context, uri) { fd, extension -> MotorNepantla.analizarSonoridad(fd, extension) }
             }.getOrNull() ?: return
         } finally { turnoDeAnalisis.release() }
         if (resultado.has("error")) {

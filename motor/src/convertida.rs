@@ -100,7 +100,8 @@ impl Convertida {
                 }
                 Some(FinDecodificacion::FinNormal | FinDecodificacion::Detenido) => return Ok(None),
                 Some(FinDecodificacion::ArchivoIncompleto { .. }) => return Err(ErrorSym::IoError(ErrorKind::UnexpectedEof.into())),
-                Some(FinDecodificacion::ErrorLectura(e) | FinDecodificacion::ErrorFatal(e)) => return Err(otro(e.clone())),
+                Some(FinDecodificacion::ErrorLectura(e)) => return Err(otro(e.clone())),
+                Some(FinDecodificacion::ErrorFatal(_)) => return Err(ErrorSym::DecodeError("one of the songs of the file")),
             }
         }
     }

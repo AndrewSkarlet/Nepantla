@@ -341,16 +341,16 @@ dependencies = [
 [[package]]
 name = "nepantla-codecs"
 version = "0.1.0"
-source = "git+https://github.com/AndrewSkarlet/Nepantla-Codecs?rev=94707b49125a921188b0cd170b795167933dfecc#94707b49125a921188b0cd170b795167933dfecc"
+source = "git+https://github.com/AndrewSkarlet/Nepantla-Codecs?rev=e2d35bf8f749e9c71e9097609b220bbbe8cfd85c#e2d35bf8f749e9c71e9097609b220bbbe8cfd85c"
 
 [[package]]
 name = "nepantla-cuiclatl"
-version = "0.2.0"
-source = "git+https://github.com/AndrewSkarlet/Nepantla-Cuiclatl?rev=d94381d4ec19e2ec10e624c71fbcb35a01b45382#d94381d4ec19e2ec10e624c71fbcb35a01b45382"
+version = "0.3.0"
+source = "git+https://github.com/AndrewSkarlet/Nepantla-Cuiclatl?rev=acbf3ed5adee2e4e1ad074e5a04ada6ba90471ec#acbf3ed5adee2e4e1ad074e5a04ada6ba90471ec"
 
 [[package]]
 name = "nepantla_motor"
-version = "0.34.2"
+version = "0.34.3"
 dependencies = [
  "android_logger",
  "ape-decoder",

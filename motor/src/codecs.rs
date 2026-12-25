@@ -70,7 +70,7 @@ impl<L: LectorDeArchivo> FuentePropia for Archivo<L> {
             Ok(None) => Ok(false),
             Err(e) => {
                 self.fallo_lectura = matches!(e, Error::Io(_));
-                self.perdidos = self.lector.posicion() - antes;
+                self.perdidos = self.lector.posicion().saturating_sub(antes);
                 Err(e.to_string())
             }
         }

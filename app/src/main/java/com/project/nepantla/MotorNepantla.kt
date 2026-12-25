@@ -97,12 +97,11 @@ object MotorNepantla {
     ): String? {
         if (!disponible) return "El motor no está incluido en esta compilación"
         return try {
-            val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
-                ?: return "Android no pudo abrir el archivo"
-            val extension = extensionDeUri(context, uri)
-            mandarOpcionesDsd(context)
-            // detachFd: el motor se queda con el archivo y lo cierra al terminar
-            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, remuestreo.aJson(), plan, ganancia, token, fundidoEntrada))
+            val conversion = remuestreo.aJson()
+            val r = JSONObject(conArchivo(context, uri) { fd, extension ->
+                mandarOpcionesDsd(context)
+                nativeReproducir(fd, extension, conversion, plan, ganancia, token, fundidoEntrada)
+            } ?: return "Android no pudo abrir el archivo")
             if (r.has("sesion")) ultimaSesion = r.optLong("sesion")
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
@@ -114,8 +113,11 @@ object MotorNepantla {
     fun reproducirTubo(context: Context, lee: android.os.ParcelFileDescriptor, extension: String, remuestreo: ConfigRemuestreo, token: Long, plan: String, ganancia: String): Pair<Long, String?> {
         if (!disponible) { lee.close(); return -1L to "El motor no está incluido en esta compilación" }
         return try {
-            mandarOpcionesDsd(context)
-            val r = JSONObject(nativeReproducir(lee.detachFd(), extension, remuestreo.aJson(), plan, ganancia, token, false))
+            val r = JSONObject(lee.use {
+                mandarOpcionesDsd(context)
+                val conversion = remuestreo.aJson()
+                nativeReproducir(it.detachFd(), extension, conversion, plan, ganancia, token, false)
+            })
             r.optLong("sesion", -1) to r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
             -1L to (e.message ?: "Error desconocido")
@@ -135,10 +137,10 @@ object MotorNepantla {
     fun prepararSiguiente(context: Context, uri: android.net.Uri, token: Long, ganancia: String = ""): String? {
         if (!disponible) return "El motor no está incluido en esta compilación"
         return try {
-            val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
-                ?: return "Android no pudo abrir el archivo"
-            mandarOpcionesDsd(context)
-            val r = JSONObject(nativePrepararSiguiente(descriptor.detachFd(), extensionDeUri(context, uri), ganancia, token))
+            val r = JSONObject(conArchivo(context, uri) { fd, extension ->
+                mandarOpcionesDsd(context)
+                nativePrepararSiguiente(fd, extension, ganancia, token)
+            } ?: return "Android no pudo abrir el archivo")
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
             e.message ?: "Error desconocido"
@@ -181,14 +183,22 @@ object MotorNepantla {
     // 0.28.0: decodifica el archivo completo y lo mide todo de una vez (analisis::InformeArchivo). {"error": …}
     // = no se supo nada del archivo. null = Android no lo abrió. Tarda segundos: en un hilo de fondo
     fun analizarArchivo(context: Context, uri: android.net.Uri): JSONObject? = if (!disponible) null else runCatching {
-        val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
-        JSONObject(nativeAnalizarArchivo(descriptor.detachFd(), extensionDeUri(context, uri)))
+        conArchivo(context, uri) { fd, extension -> nativeAnalizarArchivo(fd, extension) }?.let(::JSONObject)
     }.getOrNull()
 
     // Solo el de la biblioteca (vuelve con ANALISIS_CANCELADO); el de ReplayGain sigue
     fun cancelarAnalisisBiblioteca() { if (disponible) runCatching { nativeCancelarAnalisisBiblioteca() } }
 
-    fun extensionDeArchivo(context: Context, uri: android.net.Uri): String = extensionDeUri(context, uri)
+    // Abre el archivo y se lo da al motor, que se queda con él y lo cierra (detachFd). null = Android no lo abrió
+    fun <T> conArchivo(context: Context, uri: android.net.Uri, llamar: (fd: Int, extension: String) -> T): T? =
+        soltarA({ extensionDeUri(context, uri) }, { context.contentResolver.openFileDescriptor(uri, "r") }, { it.detachFd() }, llamar)
+
+    // Lo que puede fallar va antes de abrir. Y si falla algo entre abrirlo y soltarlo, se cierra: después de `soltar`, cerrarlo no
+    // hace nada, porque ya es del motor
+    internal fun <A : java.io.Closeable, P, T> soltarA(preparar: () -> P, abrir: () -> A?, soltar: (A) -> Int, llamar: (fd: Int, P) -> T): T? {
+        val preparado = preparar()
+        return abrir()?.use { llamar(soltar(it), preparado) }
+    }
 
     private fun extensionDeUri(context: Context, uri: android.net.Uri): String {
         val mime = context.contentResolver.getType(uri)?.substringAfter('/') ?: ""
@@ -313,9 +323,7 @@ object MotorNepantla {
     fun advertencia(context: Context, uri: android.net.Uri): JSONObject? {
         if (!disponible) return null
         return try {
-            val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
-            JSONObject(nativeAdvertencia(descriptor.detachFd(), extensionDeUri(context, uri)))
-                .takeIf { !it.has("error") }
+            conArchivo(context, uri) { fd, extension -> nativeAdvertencia(fd, extension) }?.let(::JSONObject)?.takeIf { !it.has("error") }
         } catch (e: Throwable) {
             null
         }
@@ -327,8 +335,7 @@ object MotorNepantla {
     fun metadatos(context: Context, uri: android.net.Uri): JSONObject? {
         if (!disponible) return null
         return try {
-            val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
-            JSONObject(nativeMetadatos(descriptor.detachFd(), extensionDeUri(context, uri))).takeIf { !it.has("error") }
+            conArchivo(context, uri) { fd, extension -> nativeMetadatos(fd, extension) }?.let(::JSONObject)?.takeIf { !it.has("error") }
         } catch (e: Throwable) {
             null
         }
@@ -338,8 +345,7 @@ object MotorNepantla {
     fun portada(context: Context, uri: android.net.Uri): ByteArray? {
         if (!disponible) return null
         return try {
-            val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
-            nativePortada(descriptor.detachFd(), extensionDeUri(context, uri))
+            conArchivo(context, uri) { fd, extension -> nativePortada(fd, extension) }
         } catch (e: Throwable) {
             null
         }

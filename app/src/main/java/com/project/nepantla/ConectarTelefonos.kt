@@ -4,6 +4,7 @@ import android.content.Context
 import com.project.nepantla.red.ConexionRed
 import com.project.nepantla.red.EnlaceQr
 import com.project.nepantla.red.Envio
+import com.project.nepantla.red.Permiso
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -20,6 +21,13 @@ const val AYUDA_CONECTAR = "Los dos teléfonos deben estar en el mismo Wi-Fi."
 // La copia de la biblioteca de otro teléfono. `avance`: de 0 a 1. `canciones`: las que ya se tienen
 data class Sincronizacion(val telefono: String, val paso: Paso, val avance: Float = 0f, val canciones: Int = 0) {
     enum class Paso { COPIANDO, AL_DIA, REINTENTANDO }
+}
+
+// Lo que va a pasar al conectar, con un QR o con el código. Con la biblioteca, «Compartir mi música» se enciende (Nodo.guardarPar)
+fun textoAlConectar(p: Permiso, soloCompartir: Boolean): String = when {
+    p == Permiso.CONTROL -> if (soloCompartir) "Podrás controlar lo que suena en ese teléfono." else "Podrás ver su música y controlar lo que suena en ese teléfono."
+    soloCompartir -> "Ese teléfono verá y podrá bajar tu música. Tú no verás la suya, porque «Solo compartir» está encendido. Hazlo solo si lo conoces."
+    else -> "Verás su música, y ese teléfono verá y podrá bajar la tuya. Hazlo solo si lo conoces."
 }
 
 enum class SinBiblioteca { SOLO_COMPARTIR, OTRA_VERSION }

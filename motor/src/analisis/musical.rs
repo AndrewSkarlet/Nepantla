@@ -84,12 +84,17 @@ pub fn detector() -> Box<dyn DetectorMusical> {
 // ---------- El tramo que se analiza ----------
 
 const SEGUNDOS: u64 = 120;
+const LARGO: usize = SEGUNDOS as usize * FRECUENCIA as usize;
 /// Si no se sabe cuánto dura, se salta la entrada
 const ENTRADA_S: u64 = 30;
 /// Con menos no hay compases suficientes
 const MINIMO_S: usize = 10;
 
-/// Los 2 minutos del centro: la parte más representativa, sin entrada ni final
+/// Lo que se deja juntar de más antes de tirarlo, para no mover todo en cada bloque
+const DE_MAS: usize = 20 * FRECUENCIA as usize;
+
+/// Los 2 minutos del centro: la parte más representativa, sin entrada ni final. El centro sale de lo que el archivo dice durar:
+/// si se acaba antes de llegar (dice más de lo que tiene), valen los últimos 2 minutos que hubo
 pub struct Tramo {
     a44: A44,
     llevan: u64,
@@ -98,31 +103,55 @@ pub struct Tramo {
     /// No se sabe cuánto dura: se guarda también la entrada, por si no hay más
     a_ciegas: bool,
     audio: Vec<f32>,
+    /// Dónde empieza el centro en `audio`. None = aún no se llega
+    centro: Option<usize>,
+    frecuencia: u32,
 }
 
 impl Tramo {
     pub fn nuevo(frecuencia: u32, duracion_ms: Option<u64>) -> Result<Self, String> {
         let f = frecuencia as u64;
         let (desde, hasta) = match duracion_ms {
-            Some(d) => { let desde = (d.saturating_sub(SEGUNDOS * 1000) / 2) * f / 1000; (desde, desde + SEGUNDOS * f) }
+            Some(d) => { let desde = (d.saturating_sub(SEGUNDOS * 1000) / 2).saturating_mul(f) / 1000; (desde, desde + SEGUNDOS * f) }
             None => (0, (ENTRADA_S + SEGUNDOS) * f),
         };
-        Ok(Self { a44: A44::nuevo(frecuencia)?, llevan: 0, desde, hasta, a_ciegas: duracion_ms.is_none(), audio: Vec::new() })
+        Ok(Self { a44: A44::nuevo(frecuencia)?, llevan: 0, desde, hasta, a_ciegas: duracion_ms.is_none(), audio: Vec::new(), centro: (desde == 0).then_some(0), frecuencia })
     }
 
     pub fn agregar(&mut self, mono: &[f64]) -> Result<(), String> {
         let (a, b) = (self.llevan, self.llevan + mono.len() as u64);
         self.llevan = b;
-        let (i, f) = (self.desde.clamp(a, b) - a, self.hasta.clamp(a, b) - a);
-        if f > i { self.a44.pasar(&mono[i as usize..f as usize], &mut self.audio) } else { Ok(()) }
+        let (i, f) = ((self.desde.clamp(a, b) - a) as usize, (self.hasta.clamp(a, b) - a) as usize);
+        if i > 0 {
+            self.a44.pasar(&mono[..i], &mut self.audio)?;
+        }
+        if f > i {
+            if self.centro.is_none() {
+                // El centro empieza de cero: así no depende de lo que hubo antes
+                self.a44.vaciar(&mut self.audio)?;
+                self.a44 = A44::nuevo(self.frecuencia)?;
+                self.centro = Some(self.audio.len());
+            }
+            self.a44.pasar(&mono[i..f], &mut self.audio)?;
+        }
+        // De lo anterior al centro solo se guarda lo que haría falta
+        let sobra = self.audio.len().saturating_sub(LARGO).min(self.centro.unwrap_or(usize::MAX));
+        if sobra > DE_MAS {
+            self.audio.drain(..sobra);
+            self.centro = self.centro.map(|c| c - sobra);
+        }
+        Ok(())
     }
 
     /// None = muy corto
     pub fn terminar(mut self) -> Option<Vec<f32>> {
         self.a44.vaciar(&mut self.audio).ok()?;
-        let largo = SEGUNDOS as usize * FRECUENCIA as usize;
-        if self.a_ciegas && self.audio.len() > largo {
-            let quitar = (self.audio.len() - largo).min(ENTRADA_S as usize * FRECUENCIA as usize);
+        // Entero, o le falta menos de un segundo
+        let centro = self.centro.filter(|c| self.audio.len() - c + FRECUENCIA as usize >= LARGO);
+        let quitar = centro.unwrap_or(if self.a_ciegas { 0 } else { self.audio.len().saturating_sub(LARGO) });
+        self.audio.drain(..quitar);
+        if self.a_ciegas && self.audio.len() > LARGO {
+            let quitar = (self.audio.len() - LARGO).min(ENTRADA_S as usize * FRECUENCIA as usize);
             self.audio.drain(..quitar);
         }
         (self.audio.len() >= MINIMO_S * FRECUENCIA as usize).then_some(self.audio)
@@ -166,5 +195,26 @@ mod pruebas {
         assert_eq!(de(300, None), Some((30, 149, 120)));
         assert_eq!(de(130, None), Some((10, 129, 120)));
         assert_eq!(de(60, None), Some((0, 59, 60)));
+        // Dice que dura más de lo que tiene: los últimos 2 minutos que hubo
+        for dicho in [420_000, 1_200_000, u64::MAX] {
+            assert_eq!(de(180, Some(dicho)), Some((60, 179, 120)), "{dicho}");
+        }
+        assert_eq!(de(300, Some(1_200_000)), Some((180, 299, 120)));
+        assert_eq!(de(40, Some(1_200_000)), Some((0, 39, 40)));
+        assert_eq!(de(9, Some(1_200_000)), None);
+    }
+
+    /// Lo que hay antes no cambia el centro, tampoco al pasarlo a 44.1 kHz
+    #[test]
+    fn el_centro_no_depende_de_lo_anterior() {
+        let f = 48_000;
+        let ruido: Vec<f64> = (0..200 * f).map(|i| ((i as u32).wrapping_mul(2_654_435_761).rotate_left(9) as i32) as f64 / 4e9).collect();
+        let mut t = Tramo::nuevo(f as u32, Some(200_000)).unwrap();
+        for trozo in ruido.chunks(5_000) { t.agregar(trozo).unwrap(); }
+        assert!(t.audio.capacity() < 4 * LARGO);
+        let (mut a44, mut solo) = (A44::nuevo(f as u32).unwrap(), Vec::new());
+        a44.pasar(&ruido[40 * f..160 * f], &mut solo).unwrap();
+        a44.vaciar(&mut solo).unwrap();
+        assert!(t.terminar().unwrap() == solo);
     }
 }

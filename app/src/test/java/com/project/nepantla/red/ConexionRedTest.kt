@@ -2,6 +2,7 @@ package com.project.nepantla.red
 
 import com.project.nepantla.SinBiblioteca
 import com.project.nepantla.Sincronizacion
+import com.project.nepantla.textoAlConectar
 import com.project.nepantla.textoSinBiblioteca
 import com.project.nepantla.textoSincronizacion
 import com.project.nepantla.EstadoTelefonos
@@ -113,5 +114,16 @@ class ConexionRedTest {
     @Test
     fun lo_emparejado_no_va_en_las_copias_de_seguridad() {
         for (f in listOf("backup_rules", "data_extraction_rules")) assertTrue(f, "exclude domain=\"sharedpref\" path=\"nepantla_red.xml\"" in File("src/main/res/xml/$f.xml").readText())
+    }
+
+    @Test
+    fun el_aviso_dice_lo_que_va_a_pasar_al_conectar() {
+        val ambos = textoAlConectar(Permiso.BIBLIOTECA, soloCompartir = false)
+        assertTrue(ambos.startsWith("Verás su música") && "bajar la tuya" in ambos)
+        // Con «Solo compartir» la suya no se ve: no se promete
+        val solo = textoAlConectar(Permiso.BIBLIOTECA, soloCompartir = true)
+        assertTrue("Tú no verás la suya" in solo && "bajar tu música" in solo)
+        assertEquals("Podrás ver su música y controlar lo que suena en ese teléfono.", textoAlConectar(Permiso.CONTROL, false))
+        assertTrue("ver su música" !in textoAlConectar(Permiso.CONTROL, true))
     }
 }

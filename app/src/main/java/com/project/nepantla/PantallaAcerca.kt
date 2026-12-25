@@ -87,6 +87,9 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
+    "Interfaz 1.5.3" to listOf(
+        "Al conectar un teléfono se dice qué se va a compartir, y tú decides de quién recibes archivos."
+    ),
     "Interfaz 1.5.2" to listOf(
         "Política de privacidad nueva, con contacto.",
         "Nepantla Depuración ya no marca uso del motor en pausa o sin música."
@@ -122,6 +125,12 @@ val NOVEDADES = listOf(
         "Seis modos de repetición, discos y lados de vinilo, y etiquetas de Single y EP.",
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
+    ),
+    "Motor 0.34.3" to listOf(
+        "Los archivos dañados o cortados se avisan y la música sigue.",
+        "Los MP3 pegados de distinto formato suenan todos, y en un Ogg con varias canciones se salta la que no se puede leer.",
+        "Algunos HE-AAC ya no suenan lentos ni con un lado menos.",
+        "PlaylistDJ encuentra mejor los golpes en canciones con partes tranquilas."
     ),
     "Motor 0.34.2" to listOf(
         "Si Android corta la salida de audio, la música vuelve en la misma posición.",
