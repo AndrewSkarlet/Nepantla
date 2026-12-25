@@ -74,7 +74,6 @@
 {"grupo": "piezas", "nombre": "simd_cesu8", "licencia": "Apache-2.0 OR MIT", "codigo": "https://github.com/seancroach/simd_cesu8", "texto": "23f18e03dc49.txt", "version": "1.2.1", "paquete": "simd_cesu8"},
 {"grupo": "piezas", "nombre": "simdutf8", "licencia": "MIT OR Apache-2.0", "codigo": "https://github.com/rusticstuff/simdutf8", "texto": "508a77d2e7b5.txt", "version": "0.1.5", "paquete": "simdutf8"},
 {"grupo": "piezas", "nombre": "smallvec", "licencia": "MIT OR Apache-2.0", "codigo": "https://github.com/smallvec/smallvec", "texto": "0b28172679e0.txt", "version": "1.16.7", "paquete": "smallvec"},
-{"grupo": "piezas", "nombre": "stratum-dsp", "licencia": "MIT OR Apache-2.0", "codigo": "https://github.com/HLLMR-VENTURES/stratum-dsp", "texto": "cd348e08f0fe.txt", "version": "2.2.0", "paquete": "stratum-dsp"},
 {"grupo": "piezas", "nombre": "strength_reduce", "licencia": "MIT OR Apache-2.0", "codigo": "http://github.com/ejmahler/strength_reduce", "texto": "cb22dce3ea93.txt", "version": "0.2.4", "paquete": "strength_reduce"},
 {"grupo": "piezas", "nombre": "symphonia-adapter-libopus", "licencia": "MIT OR Apache-2.0", "codigo": "https://github.com/aschey/symphonia-adapters", "texto": "bbf8fc55adc5.txt", "version": "0.3.0", "paquete": "symphonia-adapter-libopus"},
 {"grupo": "piezas", "nombre": "thiserror", "licencia": "MIT OR Apache-2.0", "codigo": "https://github.com/dtolnay/thiserror", "texto": "23f18e03dc49.txt", "version": "2.0.21", "paquete": "thiserror"},

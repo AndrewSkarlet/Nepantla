@@ -53,8 +53,7 @@ Ajustes › Acerca de › 7 toques en «Versión de la app» › Nepantla Depura
 
 1. [x] Dos platos: scratch, velocidad, volumen, tres bandas, filtro, eco, crossfader, efectos e igualar BPM.
 2. [ ] Alinear los golpes, mantener el tono (con `tempo.rs`), loops y puntos de salto. Los golpes ya los da Cuiclatl 0.2.0
-   (`golpes()`, commit `d94381d`), como experimento sin confirmar por Andrew. Ese repositorio es privado, y mientras lo sea GitHub no
-   compila una rama que dependa de él.
+   (`golpes()`, commit `d94381d`), como experimento sin confirmar por Andrew. Ese repositorio ya es público, y GitHub lo compila.
 3. [ ] Mezclar desde una playlist, sugerir la siguiente por BPM y tonalidad, y grabar la mezcla.
 
 ## Límites

@@ -87,6 +87,10 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
+    "Interfaz 1.4.1" to listOf(
+        "Las playlists automáticas, en Inicio: «Hechas para ti».",
+        "Ya abren las licencias, el código fuente y la política de privacidad."
+    ),
     "Interfaz 1.3.1" to listOf(
         "Se ve cuando la música del otro teléfono se está sincronizando, y cuántas canciones llegaron.",
         "Si al controlar otro teléfono no llega su música, se dice por qué."
@@ -104,6 +108,11 @@ val NOVEDADES = listOf(
         "Seis modos de repetición, discos y lados de vinilo, y etiquetas de Single y EP.",
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
+    ),
+    "Motor 0.34.2" to listOf(
+        "Si Android corta la salida de audio, la música vuelve en la misma posición.",
+        "Al cambiar de audífonos o bocina se usa la frecuencia del nuevo.",
+        "BPM y tonalidad con un detector propio: tu música se vuelve a analizar."
     ),
     "Motor 0.34.1" to listOf("Menos trabajo mientras suena, sobre todo con una fila larga."),
     "Motor 0.34.0" to listOf(

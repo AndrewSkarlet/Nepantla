@@ -36,6 +36,9 @@ SIN_TEXTO = {
 # Además de la licencia del paquete, la de aquello de lo que viene
 TAMBIEN = {"ape-decoder": ("monkeys-audio.txt", "Basado en el SDK de Monkey's Audio:")}
 
+# Nuestro y todavía sin licencia: la escoge Andrew. Va como el resto del código de Nepantla, sin fila propia. Al escogerla, se quita de aquí
+PROPIO_SIN_LICENCIA = {"nepantla-cuiclatl"}
+
 # Lo que el paquete enlaza de la biblioteca estándar de Rust en Android
 DE_STD = ["cfg-if", "gimli", "hashbrown", "libc", "memchr", "rustc-demangle"]
 
@@ -161,6 +164,8 @@ def main():
 
     for p in sorted(paquetes, key=lambda p: (p["name"], p["version"])):
         n = p["name"]
+        if n in PROPIO_SIN_LICENCIA and not p["license"]:
+            continue
         if n == "nepantla-codecs" or n.startswith("symphonia") and n != "symphonia-adapter-libopus":
             continue
         carpeta = os.path.dirname(p["manifest_path"])
