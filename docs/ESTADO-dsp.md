@@ -54,6 +54,34 @@ se hacía en el hilo de decodificación. El búfer ocupa el doble de memoria: 1.
 - Si la pista cabe exacta en la salida y nada la cambia, ni una cosa ni la otra. A 32 bits y en float, tampoco.
 - Android puede bajar el volumen después, por su cuenta: con el volumen muy bajo se gana menos. En el Motorola (sale en float) no se usa.
 
+## Optimización sin cambiar el sonido (25 dic 2026)
+
+Rama `adrcldev/project-thread-8bfzen`, sobre `main` (0.34.1). No sube la versión: la 0.34.2 es de la rama de la salida de audio. **Todo medido en
+una PC x86; en un teléfono no se ha medido.**
+
+La cadena completa (FLAC o MP3, SoXR Muy alta a 48 kHz, salida de 16 bits) ejecuta entre 2.6 y 3.7 % menos instrucciones. No es más porque casi la mitad se va
+en libsoxr, que no se tocó. Lo que sonó en 84 combinaciones (7 archivos, con y sin SoXR, EQ y crossfeed) es idéntico al de `main`, muestra por muestra.
+
+| Qué | Antes | Después |
+|---|---|---|
+| Limitador, mientras limita o se recupera (ns por frame) | 13.7 | 7.2 |
+| Pasar a estéreo lo que ya es estéreo | 1.8 | 0.5 |
+| Buscar el pico | 1.0 | 0.5 |
+| Buscar muestras no finitas | 1.1 | 0.6 |
+
+Además: SoXR escribe directo en la salida, sin una copia intermedia, y los bloques decodificados se reúsan en lugar de pedir memoria en cada paquete.
+
+Se probó y se descartó: filtrar varias bandas del ecualizador en una sola pasada. Da los mismos bits, pero nunca fue más rápido: de cuatro en cuatro tardó un 50 % más.
+
+Propuestas, sin aplicar:
+
+- [ ] **Entregar a Android**: mirar las marcas del dither una vez por tramo y no en cada muestra. Mismo audio en las 84 combinaciones. En la PC, float gasta
+      menos de la mitad; a 16 y 24 bits también baja, pero la medida varió mucho. No se aplicó porque Andrew decidió dejar esa parte igual.
+- [ ] **Despertar menos al decodificador**: hoy despierta por cada bloque que se consume (en la PC, 10 veces por segundo de audio en FLAC, 32 en MP3 y 40 en AAC). Podría
+      esperar a que falte medio segundo y decodificar de corrido. El audio no cambia, pero el adelanto bajaría de 2 a 1.5 s: hay que probarlo en un teléfono.
+- [ ] **Revisar «Ahorro»**: cambia SoXR de Muy alta a Alta, y en esta PC Alta gastó más en las seis conversiones medidas (de 1 a 32 %; con 44.1 → 48 kHz, 120 contra
+      109 ms por minuto). Contradice la tabla de arriba. Hay que medirlo en un teléfono antes de cambiar nada.
+
 ## Pendientes
 
 - [ ] **Estéreo más abierto para bocinas Bluetooth**: un efecto aparte, sin tocar los graves y apagado de fábrica. El crossfeed no les sirve: en

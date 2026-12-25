@@ -200,7 +200,6 @@ mod soxr {
         s: SoxrT,
         razon: f64,
         motor: String,
-        temporal: Vec<f64>,
         entrada_total: u64,
         salida_total: u64,
     }
@@ -235,7 +234,7 @@ mod soxr {
             if let Some(e) = texto(error) { return Err(format!("libsoxr: {e}")); }
             if s.is_null() { return Err("libsoxr no creó el convertidor".into()); }
             let motor = texto(unsafe { soxr_engine(s) }).unwrap_or_default();
-            Ok(Self { s, razon: salida as f64 / entrada as f64, motor, temporal: Vec::new(), entrada_total: 0, salida_total: 0 })
+            Ok(Self { s, razon: salida as f64 / entrada as f64, motor, entrada_total: 0, salida_total: 0 })
         }
 
         fn correr(&mut self, entrada: Option<&[f64]>, salida: &mut Vec<f64>) -> Result<(), String> {
@@ -244,17 +243,19 @@ mod soxr {
             loop {
                 let restantes = frames_in - pos;
                 let cap = ((restantes as f64 * self.razon) as usize + 512).max(1024);
-                self.temporal.resize(cap * CANALES, 0.0);
+                // libsoxr escribe directo al final de `salida`: sin un búfer intermedio que copiar
+                salida.reserve(cap * CANALES);
                 let (mut idone, mut odone) = (0usize, 0usize);
                 let ptr_in = match entrada {
                     Some(e) => e[pos * CANALES..].as_ptr() as *const c_void,
                     None => null(), // fin de entrada: vaciar el filtro
                 };
                 let err = unsafe {
-                    soxr_process(self.s, ptr_in, restantes, &mut idone, self.temporal.as_mut_ptr() as *mut c_void, cap, &mut odone)
+                    soxr_process(self.s, ptr_in, restantes, &mut idone, salida.spare_capacity_mut().as_mut_ptr() as *mut c_void, cap, &mut odone)
                 };
                 if let Some(e) = texto(err) { return Err(format!("libsoxr: {e}")); }
-                salida.extend_from_slice(&self.temporal[..odone * CANALES]);
+                // SAFETY: se reservaron `cap` frames y libsoxr escribió los primeros `odone`, que nunca pasan de `cap`
+                unsafe { salida.set_len(salida.len() + odone.min(cap) * CANALES) };
                 self.salida_total += odone as u64;
                 self.entrada_total += idone as u64;
                 pos += idone;

@@ -288,6 +288,20 @@ pub fn a_i32(v: f64) -> i32 {
     (v * 2_147_483_648.0).round().clamp(i32::MIN as f64, i32::MAX as f64) as i32
 }
 
+/// La muestra más grande de un bloque, sin signo (un NaN no cuenta). De ocho en ocho: el máximo no depende del orden, y así el
+/// procesador compara varias a la vez
+pub fn pico_abs(datos: &[f64]) -> f64 {
+    let mayor = |m: f64, x: f64| if x.abs() > m { x.abs() } else { m };
+    let (grupos, resto) = datos.as_chunks::<8>();
+    let mut picos = [0f64; 8];
+    for g in grupos {
+        for (p, x) in picos.iter_mut().zip(g) {
+            *p = mayor(*p, *x);
+        }
+    }
+    picos.iter().chain(resto).fold(0.0, |m, x| mayor(m, *x))
+}
+
 /// Nivel de un bloque antes de entregarlo: muestras que pasan de escala completa, pico y suma de cuadrados
 pub fn medir_nivel(datos: &[f64]) -> (u64, f64, f64) {
     let (mut saturadas, mut pico, mut cuadrados) = (0u64, 0f64, 0f64);
@@ -346,12 +360,14 @@ pub fn a_estereo(entrada: &[f64], canales: usize, salida: &mut Vec<f64>) -> Poli
         return politica;
     }
     salida.clear();
-    let c = canales.max(1);
-    for cuadro in entrada.chunks_exact(c) {
-        let izq = cuadro[0];
-        let der = if c > 1 { cuadro[1] } else { cuadro[0] };
-        salida.push(izq);
-        salida.push(der);
+    if canales == 2 {
+        // Ya es estéreo: se copia de una vez (solo frames completos)
+        salida.extend_from_slice(&entrada[..entrada.len() & !1]);
+    } else {
+        salida.resize(entrada.len() * 2, 0.0);
+        for (s, x) in salida.chunks_exact_mut(2).zip(entrada) {
+            s.copy_from_slice(&[*x, *x]);
+        }
     }
     politica
 }
@@ -476,6 +492,33 @@ impl Downmix {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    /// El pico por grupos es el de siempre, esté donde esté la muestra y con cualquier largo; un NaN no cuenta
+    #[test]
+    fn el_pico_por_grupos_es_el_mismo() {
+        for largo in 0..40usize {
+            for donde in 0..largo {
+                let mut v: Vec<f64> = (0..largo).map(|i| (i as f64 * 0.7).sin() * 0.5).collect();
+                v[donde] = -0.9;
+                v[(donde + 1) % largo] = if largo > 1 { f64::NAN } else { -0.9 };
+                assert_eq!(pico_abs(&v), 0.9, "largo {largo}, en {donde}");
+            }
+            let v: Vec<f64> = (0..largo).map(|i| (i as f64 * 1.3).cos()).collect();
+            assert_eq!(pico_abs(&v), v.iter().fold(0f64, |m, x| m.max(x.abs())));
+        }
+    }
+
+    /// Uno y dos canales pasan intactos, y una muestra suelta al final no se cuela
+    #[test]
+    fn uno_y_dos_canales_pasan_intactos() {
+        let v = [0.1, -0.2, 0.3, -0.0, 0.5];
+        let mut s = vec![9.0; 20];
+        a_estereo(&v, 2, &mut s);
+        assert_eq!(s, [0.1, -0.2, 0.3, -0.0]);
+        a_estereo(&v, 1, &mut s);
+        assert_eq!(s, [0.1, 0.1, -0.2, -0.2, 0.3, 0.3, -0.0, -0.0, 0.5, 0.5]);
+        assert!(s[6].is_sign_negative() && s[7].is_sign_negative());
+    }
 
     #[test]
     fn cada_error_cae_en_una_causa() {

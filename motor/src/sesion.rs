@@ -2343,10 +2343,6 @@ impl Sesion {
     }
 }
 
-fn pico_abs(v: &[f64]) -> f64 {
-    v.iter().fold(0f64, |m, x| m.max(x.abs()))
-}
-
 /// Antes de convertir: a estéreo (downmix ITU o duplicado) y ReplayGain en f64. La usan la
 /// sesión y el hilo que prepara la pista siguiente (bloque 7, punto 2): mismo resultado.
 /// `margen`: el de antes de remuestrear (1.0 sin remuestreo). ReplayGain y margen van en una

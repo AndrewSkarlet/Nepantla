@@ -52,6 +52,8 @@ pub struct Limitador {
     no_unos: usize,
     /// Camino rápido en reposo (bloque 7): las pruebas lo apagan para comparar
     rapido: bool,
+    /// Lo mismo para `recuperar`
+    por_tramos: bool,
 }
 
 fn sinc(x: f64) -> f64 {
@@ -101,6 +103,7 @@ impl Limitador {
             muestras_limitadas: 0,
             no_unos: 0,
             rapido: true,
+            por_tramos: true,
         }
     }
 
@@ -191,6 +194,12 @@ impl Limitador {
                     i += tramo;
                     continue;
                 }
+            } else if self.solo_recupera() {
+                let hechos = self.recuperar(&entrada[i * 2..frames * 2], salida);
+                if hechos > 0 {
+                    i += hechos;
+                    continue;
+                }
             }
             self.entrados += 1;
             self.empujar((entrada[i * 2], entrada[i * 2 + 1]), salida);
@@ -232,6 +241,54 @@ impl Limitador {
         self.suma = self.largo as f64;
         self.entrados += k as u64;
         self.salidos += k as u64;
+    }
+
+    /// Nada en la ventana pide bajar: la ganancia solo va de vuelta a 1 (y la anticipación ya está llena)
+    fn solo_recupera(&self) -> bool {
+        self.por_tramos && !self.pico_real && self.ganancias.len() == self.largo && self.retardo.len() + 1 == self.largo
+            && self.minimos.front().is_some_and(|&(_, g)| g == 1.0)
+    }
+
+    /// Los frames bajo el techo mientras la ganancia vuelve a 1, hasta el primero que pasa del techo o hasta quedar en reposo. Las cuentas
+    /// son las de `evaluar`, en el mismo orden (da los mismos bits), sin buscar en cada frame el mínimo, que aquí siempre es 1. Devuelve
+    /// cuántos frames hizo
+    fn recuperar(&mut self, entrada: &[f64], salida: &mut Vec<f64>) -> usize {
+        let (techo, largo, paso) = (self.techo, self.largo as f64, self.recuperacion);
+        let (mut recuperada, mut suma, mut no_unos) = (self.recuperada, self.suma, self.no_unos);
+        let mut limitados = 0u64;
+        let mut hechos = 0;
+        for f in entrada.chunks_exact(2) {
+            // Aquí `procesar` ya pasaría al reposo
+            if f[0].abs().max(f[1].abs()) > techo || hechos > 0 && recuperada == 1.0 && no_unos == 0 {
+                break;
+            }
+            recuperada = (recuperada + (1.0 - recuperada) * paso).min(1.0);
+            if recuperada > 1.0 - 1e-12 {
+                recuperada = 1.0;
+            }
+            let sale = self.ganancias.pop_front().unwrap_or(1.0);
+            self.ganancias.push_back(recuperada);
+            suma += recuperada;
+            suma -= sale;
+            no_unos = no_unos + (recuperada != 1.0) as usize - (sale != 1.0) as usize;
+            let g = suma / largo;
+            let g = if g > 1.0 - 1e-12 { 1.0 } else { g };
+            limitados += (g < UMBRAL_LIMITADA) as u64;
+            self.retardo.push_back((f[0], f[1]));
+            let (l, r) = self.retardo.pop_front().unwrap_or((0.0, 0.0));
+            salida.extend_from_slice(&[l * g, r * g]);
+            hechos += 1;
+        }
+        if hechos > 0 {
+            (self.recuperada, self.suma, self.no_unos) = (recuperada, suma, no_unos);
+            self.muestras_limitadas += limitados * 2;
+            self.indice += hechos as u64;
+            self.minimos.clear();
+            self.minimos.push_back((self.indice - 1, 1.0));
+            self.entrados += hechos as u64;
+            self.salidos += hechos as u64;
+        }
+        hechos
     }
 
     fn empujar(&mut self, frame: (f64, f64), salida: &mut Vec<f64>) {
@@ -393,6 +450,7 @@ mod pruebas_reposo {
         let correr = |rapido: bool, bloque: usize| {
             let mut l = Limitador::nuevo(fs);
             l.rapido = rapido;
+            l.por_tramos = rapido;
             let (mut todo, mut y) = (Vec::new(), Vec::new());
             for b in x.chunks(bloque * 2) {
                 l.procesar(b, &mut y);
@@ -409,6 +467,46 @@ mod pruebas_reposo {
             assert_eq!(rapido.len(), lento.len(), "bloque {bloque}");
             assert!(rapido.iter().zip(&lento).all(|(a, b)| a == b), "bloque {bloque}: distinto");
             assert_eq!(n, n_lento, "bloque {bloque}");
+        }
+    }
+
+    /// `recuperar` contra frame por frame, con música que pasa del techo cada tanto: la recuperación se corta a la mitad una y otra vez, que es donde los dos
+    /// caminos se turnan. Bit por bit, y con el mismo estado al final. (El reposo va en los dos: al volver a él la suma se
+    /// pone exacta, así que contra la cuenta sin reposo el último bit sí puede cambiar después)
+    #[test]
+    fn recuperar_por_tramos_da_los_mismos_bits() {
+        let mut semilla = 7u64;
+        let mut azar = || {
+            semilla = semilla.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (semilla >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for fs in [44_100u32, 96_000] {
+            // Golpes de 1 a 40 ms sobre el techo, separados de 0 a 700 ms (y uno de 4 s: llega al reposo)
+            let mut x: Vec<f64> = Vec::new();
+            for k in 0..40 {
+                let calma = if k == 20 { 4.0 } else { azar() * 0.7 };
+                for (s, amp) in [(calma, 0.9), (0.001 + azar() * 0.039, 1.0 + azar())] {
+                    x.extend((0..(s * fs as f64) as usize).flat_map(|_| [amp * (azar() * 2.0 - 1.0), amp * (azar() * 2.0 - 1.0)]));
+                }
+            }
+            let correr = |por_tramos: bool, bloque: usize| {
+                let mut l = Limitador::nuevo(fs);
+                l.por_tramos = por_tramos;
+                let (mut todo, mut y) = (Vec::new(), Vec::new());
+                for b in x.chunks(bloque * 2) {
+                    l.procesar(b, &mut y);
+                    todo.extend(y.iter().map(|v| v.to_bits()));
+                }
+                let estado = (l.recuperada.to_bits(), l.suma.to_bits(), l.no_unos, l.indice, l.entrados, l.salidos, l.muestras_limitadas);
+                l.vaciar(&mut y);
+                todo.extend(y.iter().map(|v| v.to_bits()));
+                (todo, estado)
+            };
+            let lento = correr(false, 4096);
+            assert!(lento.1.6 > 0, "la prueba debe limitar algo");
+            for bloque in [1usize, 97, 4096, x.len()] {
+                assert!(correr(true, bloque) == lento, "{fs} Hz, bloque {bloque}: distinto");
+            }
         }
     }
 }
