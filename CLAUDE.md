@@ -7,6 +7,7 @@ Aquí van solo las reglas que no cambian. **Lo que está en marcha se dice en lo
 - Nepantla Red (biblioteca compartida y control remoto): [docs/ESTADO-red.md](docs/ESTADO-red.md)
 - Candado, ∞, playlists automáticas y hojas `.cue`: [docs/ESTADO-funciones.md](docs/ESTADO-funciones.md)
 - DSP en 64 bits, EQ de 12 bandas, crossfeed y dither: [docs/ESTADO-dsp.md](docs/ESTADO-dsp.md)
+- USB exclusivo: [docs/ESTADO-usb.md](docs/ESTADO-usb.md)
 
 ## Con Andrew
 

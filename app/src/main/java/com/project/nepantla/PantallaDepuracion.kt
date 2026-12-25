@@ -222,6 +222,24 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
     if (Depuracion.grabacion) Box(Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) { TarjetaGrabacion(onHistorial = null) }
     if (verHistorial) HistorialDiagnostico(onCerrar = { verHistorial = false })
 
+    SeccionDeFilas("DAC USB") {
+        fila("leer-dac") {
+            FilaAjuste(
+                "Leer el DAC", UsbDac.aviso ?: "Qué formatos acepta y si servirá para el modo exclusivo. Todavía no suena por ahí", habilitada = !UsbDac.ocupado,
+                onClick = { alcance.launch { UsbDac.leer(context, preguntar = false) } }, icono = R.drawable.ic_usb
+            )
+        }
+        if (UsbDac.informe.isNotEmpty()) {
+            fila("dac") { FilaAjuste(UsbDac.informe.first(), UsbDac.informe.drop(1).joinToString("\n")) }
+            fila("preguntar-dac") {
+                FilaAjuste(
+                    "Preguntarle más", "Sus frecuencias y su volumen, sin cambiar nada. Con la música en pausa: se le quita un momento a Android", habilitada = !UsbDac.ocupado,
+                    onClick = { alcance.launch { UsbDac.leer(context, preguntar = true) } }, icono = R.drawable.ic_info
+                )
+            }
+        }
+    }
+
     SeccionDeFilas("Consumo") {
         fila("medir") {
             FilaAjuste(
@@ -343,6 +361,7 @@ private suspend fun exportar(context: Context, v: VistaMotor?) {
                 appendLine("Carga: ${v?.carga?.let { "%.1f".format(Locale.US, it) + " %" } ?: SIN_MEDIDA}")
                 appendLine("\nPEDIDO Y OBTENIDO"); pedidoYObtenido(v?.foto).forEach { appendLine("${it.nombre}: ${it.pedido} → ${it.obtenido}") }
                 contadores(v?.foto).forEach { g -> appendLine("\n${g.titulo.uppercase()}"); g.filas.forEach { (a, b) -> appendLine("$a: $b") } }
+                if (UsbDac.informe.isNotEmpty() || UsbDac.aviso != null) { appendLine("\nDAC USB"); UsbDac.informe.forEach { appendLine(it) }; UsbDac.aviso?.let { appendLine(it) } }
                 if (Consumo.mediciones.isNotEmpty()) { appendLine("\nCONSUMO"); Consumo.mediciones.forEach { appendLine(textoMedicion(it)); appendLine(detalleMedicion(it)) } }
                 appendLine("\nCONSOLA"); v?.lineas.orEmpty().takeLast(500).forEach { appendLine("${hora(it.ms)} ${it.fuente.titulo} ${it.codigo} ${it.texto}") }
             }

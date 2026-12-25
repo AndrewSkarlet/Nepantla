@@ -333,6 +333,13 @@ object MotorNepantla {
         }
     }
 
+    // Un DAC USB: sus descriptores y, con la conexión abierta, sus frecuencias y su volumen (UsbDac.kt). Fuera del hilo principal
+    fun usbLeer(descriptores: ByteArray, fd: Int = -1): JSONObject? {
+        if (!disponible) return null
+        return runCatching { JSONObject(nativeUsbLeer(descriptores, fd)) }.getOrNull()
+    }
+
+    @Keep private external fun nativeUsbLeer(descriptores: ByteArray, fd: Int): String
     @Keep private external fun nativeMetadatos(fd: Int, extension: String): String
     @Keep private external fun nativePortada(fd: Int, extension: String): ByteArray?
     @Keep private external fun nativeIniciar(contexto: Context)

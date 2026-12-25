@@ -32,6 +32,7 @@ pub mod metadatos;
 pub mod salida;
 pub mod sesion;
 pub mod tempo;
+pub mod usb;
 pub mod virtuales;
 #[cfg(test)]
 mod pruebas_cadena;
@@ -47,7 +48,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use jni::objects::{JObject, JString};
+use jni::objects::{JByteArray, JObject, JString};
 use jni::sys::{jboolean, jbyteArray, jfloat, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::{Env, EnvUnowned, Outcome};
 use serde_json::json;
@@ -763,6 +764,28 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeMetadatos(m
             }
             #[cfg(not(unix))]
             { let _ = extension; error_json("SOLO_ANDROID", "Solo en Android") }
+        })
+    })
+}
+
+/// Qué es un DAC USB y qué acepta (usb/mod.rs), de sus descriptores. Con `fd` (la conexión que abrió la app, que la sigue
+/// cerrando ella) se le preguntan además sus frecuencias y su volumen; -1 = solo los descriptores
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbLeer(mut env: EnvUnowned, _yo: JObject, descriptores: JByteArray, fd: jint) -> jstring {
+    let interno = error_json("PANICO_ATRAPADO", "Error interno del motor");
+    nativa_texto(&mut env, "nativeUsbLeer", interno.clone(), |env| {
+        let bytes = match env.convert_byte_array(&descriptores) {
+            Ok(b) => b,
+            Err(e) => {
+                if env.exception_check() { env.exception_clear(); }
+                return error_json("ARGUMENTO_INVALIDO", &format!("descriptores: {e}"));
+            }
+        };
+        protegido("nativeUsbLeer", interno, move || {
+            #[cfg(target_os = "android")]
+            if fd >= 0 { return usb::consultar(&bytes, &mut usb::usbfs::Usbfs(fd)).to_string(); }
+            let _ = fd;
+            usb::leer(&bytes).to_string()
         })
     })
 }
