@@ -6,6 +6,8 @@
 {"grupo": "interfaz", "nombre": "Iconos de Material Design", "licencia": "Apache-2.0", "codigo": "https://github.com/google/material-design-icons", "texto": "04775cca3b54.txt"},
 {"grupo": "interfaz", "nombre": "Haze", "licencia": "Apache-2.0", "codigo": "https://github.com/chrisbanes/haze", "texto": "0c1af68f817b.txt", "modulos": ["dev.chrisbanes.haze"]},
 {"grupo": "interfaz", "nombre": "Bouncy Castle", "licencia": "MIT", "codigo": "https://www.bouncycastle.org", "texto": "0e01f1549c90.txt", "modulos": ["org.bouncycastle"]},
+{"grupo": "interfaz", "nombre": "Guava, Error Prone y J2ObjC", "licencia": "Apache-2.0", "codigo": "https://github.com/google/guava", "texto": "5a07b8c1452f.txt", "modulos": ["com.google.guava", "com.google.errorprone", "com.google.j2objc", "com.google.code.findbugs"]},
+{"grupo": "interfaz", "nombre": "JSpecify", "licencia": "Apache-2.0", "codigo": "https://github.com/jspecify/jspecify", "texto": "309e1d636e8a.txt", "modulos": ["org.jspecify"]},
 {"grupo": "interfaz", "nombre": "ZXing", "licencia": "Apache-2.0", "codigo": "https://github.com/zxing/zxing", "texto": "21e29acf5b6c.txt", "modulos": ["com.google.zxing"]},
 {"grupo": "motor", "nombre": "Symphonia", "licencia": "MPL-2.0", "codigo": "https://github.com/pdeljanov/Symphonia/tree/a0fded45fa47152393f544ce1a65fa56c9b3a46a", "texto": "8cac1fbd5fd5.txt", "version": "0.6.1"},
 {"grupo": "motor", "nombre": "Nepantla Codecs", "licencia": "MPL-2.0", "codigo": "https://github.com/AndrewSkarlet/Nepantla-Codecs/tree/94707b49125a921188b0cd170b795167933dfecc", "texto": "3f3d9e0024b1.txt", "version": "0.1.0"},
