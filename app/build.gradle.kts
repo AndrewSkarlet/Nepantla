@@ -153,6 +153,8 @@ tasks.withType<Test>().configureEach {
     }
     inputs.property("modulosDelApk", modulos)
     doFirst { (this as Test).systemProperty("nepantla.modulos", modulos.get()) }
+    // Que GitHub diga qué faltó, y no solo en qué línea
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
 // ---------- Motor Nepantla en la PC ----------

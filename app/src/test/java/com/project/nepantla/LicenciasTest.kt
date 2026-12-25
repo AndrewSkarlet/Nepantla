@@ -44,7 +44,7 @@ class LicenciasTest {
         conPaquete.forEach { assertTrue("${it.paquete} ${it.version} ya no está en Cargo.lock", (it.paquete to it.version) in lock) }
         // Las que pide el motor, con todas sus versiones: rubato sale dos veces
         val cargo = File("../motor/Cargo.toml").readText()
-        val pedidas = (cargo.substringAfter("[dependencies]").substringBefore("\n[") + cargo.substringAfter("dependencies]\n", "").substringAfter("target_os = \"android\"')").substringBefore("\n["))
+        val pedidas = (cargo.substringAfter("[dependencies]").substringBefore("\n[") + cargo.substringAfter("\"android\")'.dependencies]").substringBefore("\n["))
             .lines().mapNotNull { Regex("""^([\w-]+) = """).find(it)?.groupValues?.get(1) }.toSet() - setOf("symphonia", "nepantla-codecs")
         assertTrue("$pedidas", "libc" in pedidas && "rubato" in pedidas)
         pedidas.forEach { p -> assertTrue("Falta $p", conPaquete.any { it.paquete == p }) }
