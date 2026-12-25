@@ -1476,6 +1476,9 @@ Media3 solo conoce tres; `ModoRepeticion` (`ModosRepeticion.kt`) tiene seis. El 
 `Depuracion` (activa, grabación) y `ConsolaDepuracion`: lo que pasa por `DiagnosticoReproduccion.registrar` se ve ahí aunque no se grabe. Core no
 mide cuánto tarda cada callback: se muestra cuántos frames pide.
 
+Core conserva la última sesión al detenerse, así que hay foto aunque no suene nada: `momentoDelMotor(foto)` dice si está activo, en pausa o sin nada. En
+pausa el búfer se queda como está y la velocidad de decodificación es «—»; sin nada en reproducción, también el búfer, la carga y la latencia.
+
 ## Conectar teléfonos
 
 La interfaz solo habla con `ConexionTelefonos` (`ConectarTelefonos.kt`). `Telefonos.conexion` es `ConexionRed` (Nepantla Red): solo por la red local, con

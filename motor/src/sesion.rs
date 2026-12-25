@@ -1149,6 +1149,17 @@ impl Sesion {
             .saturating_sub(m.frames_descartados_busqueda.load(Relaxed) + m.frames_rehechos.load(Relaxed))
     }
 
+    /// Frames escritos que faltan por oír, ahora. `ocupacion_frames` se anota justo después de escribir, así que
+    /// siempre decía «lleno»; y al detener se quedaba con lo que ya no va a sonar.
+    fn por_oir(&self) -> u64 {
+        if self.estado().es_final() {
+            return 0;
+        }
+        // Primero la posición: si el callback avanza entre las dos lecturas, sobra un bloque y no falta
+        let pos = self.compartido.posicion_frames.load(Relaxed);
+        self.final_escrito().saturating_sub(pos)
+    }
+
     /// Con el búfer recién vaciado por una búsqueda: lo escrito termina en lo que se oye. Solo
     /// difiere si se buscó justo cuando el callback iba a saltarse una versión vieja
     fn cuadrar_bufer_vacio(&self) {
@@ -1479,7 +1490,9 @@ impl Sesion {
         let siguiente = self.siguiente_json();
         let errores_pistas: Vec<ErrorPista> = self.errores_pistas.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
         let transiciones: Vec<serde_json::Value> = self.transiciones.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
-        let metricas = self.metricas.foto(f, fs, self.capacidad());
+        let mut metricas = self.metricas.foto(f, fs, self.capacidad());
+        metricas.bufer = metricas.bufer.con_ocupacion(self.por_oir(), fs.or(f));
+        let fin = self.fin_ms.load(Relaxed);
         json!({
             "sesion": self.id,
             "backend": self.backend,
@@ -1499,7 +1512,8 @@ impl Sesion {
             "duracion_ms": origen.as_ref().and_then(|o| o.duracion_ms),
             "decodificador": nombre_y_version(origen.as_ref().map(|o| o.decodificador.as_str())),
             "version_motor": env!("CARGO_PKG_VERSION"),
-            "tiempo_sesion_ms": self.inicio.elapsed().as_millis() as u64,
+            // Terminada, ya no corre: la app conserva la última sesión, y parecía que seguía trabajando
+            "tiempo_sesion_ms": if fin > 0 { fin } else { self.inicio.elapsed().as_millis() as u64 },
             "origen": origen,
             "pcm": pcm,
             "conversiones": conversiones,
@@ -3892,6 +3906,31 @@ mod pruebas {
         assert_eq!(s.foto()["decodificador"], json!({"nombre": "DSD → PCM de Nepantla Core", "version": env!("CARGO_PKG_VERSION")}));
         assert_eq!(nombre_y_version(Some("Decodificador de AAC de Android")), json!({"nombre": "Decodificador de AAC de Android", "version": null}));
         assert_eq!(nombre_y_version(Some("Nepantla Codecs 0.1.0 + DSD → PCM de Nepantla Core (A ×8)")), json!({"nombre": "Nepantla Codecs", "version": "0.1.0"}));
+    }
+
+    /// Nepantla Depuración marcaba el búfer al 100 % todo el tiempo, también sin nada en reproducción
+    #[test]
+    fn la_foto_dice_lo_que_queda_en_el_bufer_y_al_terminar_nada() {
+        let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
+        s.frecuencia_salida.store(48_000, Relaxed);
+        s.metricas.capacidad_frames.store(48_000, Relaxed);
+        s.metricas.frames_escritos_bufer.store(148_000, Relaxed);
+        s.metricas.actualizar_ocupacion(48_000);
+        s.estado.store(EstadoPipeline::Reproduciendo as u8, Relaxed);
+        s.compartido.posicion_frames.store(100_000, Relaxed);
+        let bufer = |s: &Sesion| { let b = s.foto()["metricas"]["bufer"].clone(); (b["ocupado_frames"].as_u64(), b["libre_frames"].as_u64(), b["ocupacion_porcentaje"].as_f64(), b["audio_ms"].as_u64()) };
+        assert_eq!(bufer(&s), (Some(48_000), Some(0), Some(100.0), Some(1000)), "recién lleno");
+        s.compartido.posicion_frames.store(124_000, Relaxed);
+        assert_eq!(bufer(&s), (Some(24_000), Some(24_000), Some(50.0), Some(500)), "sonó medio segundo desde la última escritura");
+        s.pasar_a(EstadoPipeline::EnPausa);
+        assert_eq!(bufer(&s).2, Some(50.0), "en pausa lo que queda sigue ahí");
+        std::thread::sleep(Duration::from_millis(5));
+        s.pasar_a(EstadoPipeline::Deteniendo);
+        s.pasar_a(EstadoPipeline::Detenido);
+        assert_eq!(bufer(&s), (Some(0), Some(48_000), Some(0.0), Some(0)), "detenida, eso ya no va a sonar");
+        let tiempo = s.foto()["tiempo_sesion_ms"].clone();
+        std::thread::sleep(Duration::from_millis(5));
+        assert_eq!(s.foto()["tiempo_sesion_ms"], tiempo, "terminada, su reloj no corre");
     }
 
     #[test]

@@ -9,11 +9,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DepuracionTest {
-    private fun foto(sesion: Long = 1, tiempo: Long = 1_000, lectura: Long = 0, dec: Long = 0, rem: Long = 0) = JSONObject(
-        """{"sesion":$sesion,"tiempo_sesion_ms":$tiempo,"decodificador":{"nombre":"Symphonia","version":"0.6"},
+    private fun foto(sesion: Long = 1, tiempo: Long = 1_000, lectura: Long = 0, dec: Long = 0, rem: Long = 0, estado: String = "REPRODUCIENDO") = JSONObject(
+        """{"sesion":$sesion,"estado":"$estado","tiempo_sesion_ms":$tiempo,"decodificador":{"nombre":"Symphonia","version":"0.6"},
         "origen":{"codec":"flac","bits":16,"frecuencia":44100,"duracion_frames":9000000},
         "dsp":{"activo":true,"modulos":["Ecualizador v1 (gráfico, 12 bandas)","ReplayGain −3.20 dB"]},"remuestreo":{"estado":"ACTIVO","motor":"libsoxr","salida_hz":48000},
-        "salida":{"backend":"AAUDIO","formato_solicitado":"FLOTANTE_32","formato_aceptado":"ENTERO_16","frecuencia_solicitada":48000,"frecuencia_aceptada":48000},
+        "salida":{"backend":"AAUDIO","formato_solicitado":"FLOTANTE_32","formato_aceptado":"ENTERO_16","latencia_estimada_ms":8.0,"frecuencia_solicitada":48000,"frecuencia_aceptada":48000},
         "metricas":{"lectura":{"ms":$lectura,"errores":2},"decodificacion":{"ms":$dec,"factor_tiempo_real_ventana":19.4,"frames_decodificados":1234567},
         "bufer":{"ocupado_frames":36000,"ocupacion_porcentaje":75.0,"capacidad_frames":48000,"audio_ms":750},
         "salida":{"callbacks":10,"frames_por_callback_promedio":192.0,"subdesbordamientos_motor":1},
@@ -31,6 +31,28 @@ class DepuracionTest {
         assertNull("otra sesión", cargaDelMotor(a, foto(sesion = 2, tiempo = 11_000)))
         assertNull("la misma foto", cargaDelMotor(a, a))
         assertNull(cargaDelMotor(null, a))
+    }
+
+    @Test fun `en pausa el bufer sigue y la decodificacion no, y detenido no hay nada`() {
+        assertEquals(19.4, velocidadDecodificacion(foto())!!, 0.0)
+        val pausa = foto(estado = "EN_PAUSA")
+        assertEquals(MomentoMotor.EN_PAUSA, momentoDelMotor(pausa))
+        assertNull("la última ventana no es de ahora", velocidadDecodificacion(pausa))
+        assertEquals(75.0, ocupacionBufer(pausa)!!, 0.0)
+        assertEquals(8.0, latenciaDelMotor(pausa)!!, 0.0)
+        assertEquals("quieto es 0, y se midió", 0.0, cargaDelMotor(pausa, foto(tiempo = 2_000, estado = "EN_PAUSA"))!!, 0.0)
+        for (e in listOf("DETENIDO", "COMPLETADO", "ERROR_FATAL", "DETENIENDO", "INACTIVO")) {
+            val f = foto(tiempo = 2_000, estado = e)
+            assertEquals(e, MomentoMotor.NADA, momentoDelMotor(f))
+            assertNull(e, velocidadDecodificacion(f))
+            assertNull(e, ocupacionBufer(f))
+            assertNull(e, latenciaDelMotor(f))
+            assertNull(e, cargaDelMotor(foto(), f))
+        }
+        assertNull("ya no queda qué decodificar", velocidadDecodificacion(foto(estado = "VACIANDO")))
+        assertEquals(75.0, ocupacionBufer(foto(estado = "VACIANDO"))!!, 0.0)
+        assertEquals(MomentoMotor.NADA, momentoDelMotor(JSONObject("""{"estado":"INACTIVO"}""")))
+        assertEquals(MomentoMotor.NADA, momentoDelMotor(null))
     }
 
     @Test fun `las etapas y lo pedido`() {
@@ -81,6 +103,8 @@ class DepuracionTest {
         val s = SerieMotor(3)
         listOf(1.0, null, 2.0, 3.0, 4.0).forEach(s::agregar)
         assertEquals(listOf(2.0, 3.0, 4.0), s.lista())
+        s.agregar(null)
+        assertEquals("sin medida es un hueco: la gráfica avanza", listOf(3.0, 4.0, null), s.lista())
         s.vaciar(); assertTrue(s.lista().isEmpty())
     }
 }
