@@ -4,7 +4,7 @@ Al **25 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 
 | # | Bloque | Estado |
 |---|---|---|
-| 1 | Leer el DAC: formatos, frecuencias, volumen y si sirve, en Nepantla Depuración | Hecho. **Sin probar en un teléfono** |
+| 1 | Leer el DAC: formatos, frecuencias, volumen y si sirve, en Nepantla Depuración | Hecho. Probado por Andrew con los EarPods en el Motorola (25 dic 2026). Falta el KT, y el G8 |
 | 2 | Sonar: prototipo a 24 bits y 48 kHz, apagado de fábrica | Falta |
 | 3 | Desconexión y salida | Falta |
 | 4 | Más formatos, y el registro de formato, búfer y cortes | Falta |
@@ -33,6 +33,23 @@ Leído en su código fuente el 25 dic 2026; **falta verlo en los teléfonos**:
 - Se toman todas las interfaces de audio, la de control primero, y se devuelven al revés. Por lo que se conoce del controlador de Linux, tomar solo una lo deja a
   medias y no puede recuperar el DAC.
 - Un DAC con micrófono no pide el permiso de grabar: Android solo avisa. Con el micrófono apagado en los ajustes de privacidad, no deja abrirlo.
+
+## Los DAC de Andrew
+
+Leídos con el bloque 1:
+
+| | EarPods USB-C (en el Motorola) | KT |
+|---|---|---|
+| Clase | USB Audio 2 | Sin leer |
+| Formatos | 24 y 16 bits, estéreo, 44.1 y 48 kHz | |
+| Quién lleva el ritmo | El reloj del USB (síncrono, sin retorno) | |
+| Volumen propio | Uno por canal, de −60 a 0 dB | |
+| Sirve para el prototipo | Sí | |
+
+- **Los EarPods estaban en 0 dB, su máximo**, al leerlos: Android baja el volumen antes, en el teléfono. En modo exclusivo eso ya no pasa, así que mandar la música tal cual
+  sonaría a todo volumen. El bloque 2 tiene que bajar el volumen **antes** de mandar la primera muestra.
+- Sin retorno, a 48 kHz bastan paquetes del mismo tamaño; a 44.1 kHz no son todos iguales.
+- Android los devolvió sin error. Falta confirmar que la música vuelve a sonar por ellos.
 
 ## Cómo probar el bloque 1
 
