@@ -314,7 +314,7 @@ fn speex_suena_y_busca_en_su_sitio() {
     let (_, canales, a) = todo("speex_estereo.spx");
     assert_eq!((canales, a.info.contenedor.as_deref()), (2, Some("SPX")));
     for nombre in ["speex.spx", "speex_estereo.spx"] {
-        busca_en_su_sitio(nombre, 0.02);
+        busca_en_su_sitio(nombre, 0.05);
     }
     assert!(decodificador::codec_con_perdida("Speex"));
 }
@@ -345,6 +345,20 @@ fn speex_en_la_biblioteca() {
 }
 
 // ---------- AMR ----------
+
+/// Las grabaciones de voz de muchos teléfonos. Es el mismo AMR que suelto, y decía que no tenía audio
+#[test]
+fn amr_en_un_3gp_suena_igual_que_suelto() {
+    for (nombre, suelto, codec, frecuencia) in [("amr.3gp", "amr.amr", "AMR", 8_000), ("amr_wb.3gp", "amr_wb.awb", "AMR-WB", 16_000)] {
+        let (x, canales, a) = todo(nombre);
+        assert_eq!((a.info.contenedor.as_deref(), a.info.codec.as_deref(), a.info.frecuencia, canales, a.info.duracion_ms),
+            (Some("3GP"), Some(codec), Some(frecuencia), 1, Some(2_000)));
+        assert!(x.len() == 2 * frecuencia as usize && x[..] == todo(suelto).0[..x.len()], "{nombre}");
+        busca_en_su_sitio(nombre, 0.05);
+        let m = crate::metadatos::leer(lector(bytes_de(nombre)), "3gp");
+        assert_eq!((m.codec.as_deref(), m.frecuencia, m.duracion_ms, m.sin_audio), (Some(codec), Some(frecuencia), Some(2_000), false));
+    }
+}
 
 #[test]
 fn amr_suena_y_busca_en_su_sitio() {

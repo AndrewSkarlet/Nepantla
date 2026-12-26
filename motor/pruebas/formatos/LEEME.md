@@ -84,3 +84,7 @@
   (`-f lavfi -i "sine=f=440:r=44100:d=1.5" -ac 2 -c:a libmp3lame -b:a 64k`; el de 48 kHz, con `-write_xing 0`). La prueba los pega.
 - `con_video.ogv`: 1 s de un tono de 523 Hz en Vorbis con la imagen de prueba de FFmpeg en Theora (`-f lavfi -i testsrc=s=64x48:r=10:d=1 -f lavfi -i
   "sine=f=523:r=44100:d=1" -c:v libtheora -q:v 2 -c:a libvorbis -q:a 2`).
+- `amr.3gp`, `amr_wb.3gp` (0.36.0): `tests/amr/narrow.3gp` y `wide.3gp` de Nepantla Codecs, los primeros 2 s de `amr.amr` y `amr_wb.awb` en un 3GP,
+  sin recodificar (`ffmpeg -t 2 -i ENTRADA -c copy SALIDA`).
+- `portada_en_pista.mka` (0.36.0): `tests/matroska/cover_track.mka` de Nepantla Codecs, 0,2 s de un tono con etiquetas y un cuadro rojo de portada
+  copiado como pista de video (`-map 0 -map 1 -c:a flac -c:v copy`).

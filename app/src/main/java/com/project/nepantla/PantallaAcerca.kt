@@ -53,7 +53,7 @@ const val VERSION_SYMPHONIA = "0.6.1"
 val COMMIT_SYMPHONIA: String? = "a0fded4"
 
 // Nuestras librerías, con la versión que lleva el motor: la de motor/Cargo.lock (lo comprueba AcercaTest)
-const val VERSION_CODECS = "0.1.0"
+const val VERSION_CODECS = "0.2.0"
 const val VERSION_CUICLATL = "0.3.0"
 
 // Lo de otros que usan la app y el motor, con su licencia. Al añadir o subir una dependencia, va aquí, y se corre

@@ -136,6 +136,11 @@ pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
         let _ = fuente.seek(SeekFrom::Start(inicio));
         return tipo;
     }
+    if crate::metadatos::es_mp4(c) {
+        let tipo = (fuente.is_seekable() && crate::codecs::es_mp4_con_amr(fuente)).then_some(Tipo::Amr);
+        let _ = fuente.seek(SeekFrom::Start(inicio));
+        return tipo;
+    }
     match c {
         [b'M', b'A', b'C', b' ', ..] => Some(Tipo::Ape),
         [b'w', b'v', b'p', b'k', ..] => Some(Tipo::WavPack),

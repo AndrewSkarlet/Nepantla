@@ -2093,9 +2093,26 @@ fn matroska_cortado_conserva_sus_etiquetas() {
     let bytes = bytes_de("etiquetas.mka");
     let leer = |b: &[u8]| crate::metadatos::leer(Box::new(std::io::Cursor::new(b.to_vec())), "mka");
     let entero = leer(&bytes);
-    assert_eq!((entero.artista_album.as_deref(), entero.genero.as_deref()), (Some("Artista Ñ"), Some("Bolero")));
+    // ffmpeg no dice de qué nivel son: el artista salía como el del disco, y del título, el álbum y los números no había nada
+    let m = &entero;
+    assert_eq!((m.titulo.as_deref(), m.artista.as_deref(), m.album.as_deref()), (Some("Tímida, santa y peligrosa"), Some("Artista Ñ"), Some("Álbum de prueba")));
+    assert_eq!((m.artista_album.as_deref(), m.pista, m.disco, m.anio.as_deref(), m.genero.as_deref()), (Some("Varios"), Some(3), Some(2), Some("2024"), Some("Bolero")));
+    assert!(m.imagen.as_ref().is_some_and(|i| i.starts_with(&[0xff, 0xd8])));
     assert_eq!(entero.duracion_ms, Some(12_000));
     assert_eq!(leer(&bytes[..bytes.len() * 2 / 3]), entero);
+}
+
+/// ffmpeg, al copiar un archivo con portada, la deja como una pista de video de una sola imagen
+#[test]
+fn matroska_con_la_portada_en_una_pista() {
+    let bytes = bytes_de("portada_en_pista.mka");
+    let m = crate::metadatos::leer(lector(bytes.clone()), "mka");
+    assert_eq!((m.titulo.as_deref(), m.artista.as_deref(), m.album.as_deref(), m.artista_album.as_deref(), m.pista),
+        (Some("Song"), Some("Singer"), Some("Album"), None, Some(3)));
+    assert!(m.portada && !m.sin_audio);
+    let imagen = m.imagen.unwrap();
+    assert!(imagen.starts_with(&[0xff, 0xd8]));
+    assert_eq!(crate::metadatos::portada(lector(bytes), "mka"), Some(imagen));
 }
 
 /// Algunos programas ponen una etiqueta ID3 delante de cualquier archivo: el Matroska no abría, y el MP4 abría sin sonar
