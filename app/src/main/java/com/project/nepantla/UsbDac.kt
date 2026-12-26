@@ -80,6 +80,8 @@ object UsbDac {
     private var tomado: Tomado? = null
     // Lo que contestó Core al entrar: en qué bits y a qué frecuencias se le manda
     private var formato: FormatoDac? = null
+    // La ficha del que se tomó, para que la pantalla no siga con la de otro
+    private var ficha: List<String> = emptyList()
     // El DAC que se le quitó a Android y no se ha reconectado. Al reconectarlo, Android le pone otro nombre
     private var sinReconectar: String? = null
 
@@ -110,6 +112,8 @@ object UsbDac {
             // Se le haya quitado o no del todo: si sigue conectado, hay que reconectarlo
             if (t == null) { if (queja == null || RECONECTAR in queja) sinReconectar = d.deviceName; return fallo(queja ?: RECONECTAR) }
             tomado = t
+            // La ficha pudo quedarse con la de otro DAC
+            informe = ficha
             sinReconectar = d.deviceName
             volumen = VOLUMEN_INICIAL
             ContextCompat.registerReceiver(app, t.oyente, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED), ContextCompat.RECEIVER_EXPORTED)
@@ -128,7 +132,9 @@ object UsbDac {
         var bien = false
         try {
             val bytes = con.rawDescriptors ?: return null to "El DAC no dijo qué es"
-            val control = MotorNepantla.usbLeer(bytes)?.optJSONObject("dac")?.optInt("interfaz_control") ?: return null to "El motor no pudo leer el DAC"
+            val leido = MotorNepantla.usbLeer(bytes)
+            val control = leido?.optJSONObject("dac")?.optInt("interfaz_control") ?: return null to "El motor no pudo leer el DAC"
+            ficha = textoDac(d.productName?.trim()?.ifEmpty { null } ?: "DAC USB", leido)
             val porId = interfaces(d).associateBy { it.id }
             for (id in ordenDeToma(porId.keys.toList(), control)) {
                 if (!con.claimInterface(porId.getValue(id), true)) return null to "Android no soltó el DAC. $RECONECTAR"

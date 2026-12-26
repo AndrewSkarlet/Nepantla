@@ -97,6 +97,7 @@ val NOVEDADES = listOf(
         "La interfaz 1.6.1 ahora es la 0.8.1. Las de antes conservan aquí el número que tenían.",
         "«Acerca de» separa el ecosistema Nepantla de las tecnologías externas, con la versión de cada una."
     ),
+    "Interfaz 0.8.4" to listOf("Al encender el modo exclusivo, los datos del DAC son los del que está conectado, y no los del anterior."),
     "Interfaz 0.8.3" to listOf(
         "Nepantla Depuración › DAC USB muestra a qué va el DAC, su búfer y si hubo cortes.",
         "Al salir del modo exclusivo no se reproduce nada hasta reconectar el DAC, y se dice por qué."

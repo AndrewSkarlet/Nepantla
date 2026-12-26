@@ -61,7 +61,7 @@ Leídos con el bloque 1:
   `usb_offload` da el mismo error 14. Lo más probable es que ese módulo solo se prepare cuando Android ve conectar el DAC, y una app no puede mandar ese aviso.
 - **En el G8 la causa es otra** (Qualcomm, LineageOS, con el KT; medido por adb el 26 dic 2026 con el motor 0.35.0): Android sí recupera el DAC y le manda la música, sin errores,
   pero el volumen propio del DAC se quedaba donde lo dejó Nepantla (52 de 100, unos −24 dB) hasta reconectarlo. Desde la 0.35.1 se leen su volumen y su silencio antes de tocarlos,
-  y se devuelven al salir, ya callado, y también si no se pudo entrar. Falta comprobarlo en el teléfono, y con los EarPods.
+  y se devuelven al salir, ya callado, y también si no se pudo entrar. Con los EarPods pasaba lo mismo: de −8 dB antes de entrar a −40 al salir. Falta comprobar el arreglo en el teléfono.
 - Si eso basta en el G8, ahí sobraría pedir que se reconecte el DAC. En el Motorola sigue haciendo falta. Hoy se pide en los dos: no hay todavía una forma segura de distinguirlos.
 - Si Android mata la app con el modo encendido, el volumen no se devuelve: hay que reconectar el DAC.
 
