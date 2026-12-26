@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap
 // AudioTrack.isDirectPlaybackSupported son llamadas binder a AudioFlinger /
 // AudioPolicy (getPrimaryOutputSamplingRate, getPrimaryOutputFrameCount,
 // isDirectOutputSupported). Antes se repetían en cada recomposición y en cada
-// vuelta del sondeo del Laboratorio. Ahora se consultan una vez y solo se
+// vuelta del sondeo. Ahora se consultan una vez y solo se
 // vuelven a pedir al abrir una pantalla que las muestra (refrescar()) o cuando
 // cambia un dispositivo de salida.
 object PropiedadesAudio {

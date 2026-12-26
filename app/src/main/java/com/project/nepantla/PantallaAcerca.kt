@@ -98,6 +98,12 @@ val NOVEDADES = listOf(
         "La interfaz 1.6.1 ahora es la 0.8.1. Las de antes conservan aquí el número que tenían.",
         "«Acerca de» separa el ecosistema Nepantla de las tecnologías externas, con la versión de cada una."
     ),
+    "Interfaz 0.9.1" to listOf(
+        "Nepantla Depuración: «Exportar reporte» lleva ahora el informe completo del motor (.nadreport) y su versión legible (.txt), y puedes quitar títulos y nombres.",
+        "El reporte dice también por qué Android cerró la app, cómo están la batería y la memoria, tus ajustes de audio y los formatos de tu biblioteca.",
+        "Un cierre inesperado ya no se pierde si después falla una canción, y también se guarda si la app sonaba sin abrir la pantalla.",
+        "Corregido: al exportar una grabación sin títulos, dos avisos todavía los llevaban."
+    ),
     "Interfaz 0.9.0" to listOf(
         "Al apagar el modo exclusivo en un teléfono con MediaTek, Nepantla puede avisarle a Android para no tener que reconectar el DAC. Es una prueba y necesita Shizuku: se activa en Nepantla Depuración › DAC USB."
     ),

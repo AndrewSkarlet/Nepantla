@@ -80,6 +80,7 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
     var vista by remember { mutableStateOf<VistaMotor?>(null) }
     var filtro by rememberSaveable { mutableStateOf(FiltroConsola.TODO) }
     var verHistorial by remember { mutableStateOf(false) }
+    var exportando by remember { mutableStateOf(false) }
     // «Limpiar» solo esconde lo anterior: el registro del motor no se toca
     var limpiada by remember { mutableStateOf(ConsolaDepuracion.limpiadaMs) }
 
@@ -178,7 +179,7 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall, color = colores.onSurfaceVariant
             )
         }
-        Button(onClick = { alcance.launch { exportar(context, v) } }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = CircleShape) {
+        Button(onClick = { exportando = true }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = CircleShape) {
             Text("Exportar reporte", fontWeight = FontWeight.Bold)
         }
 
@@ -196,14 +197,14 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
             Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0B0906)).padding(10.dp)) {
                 if (vistas.isEmpty()) TextoConsola("Sin eventos", false)
                 else LazyColumn(state = estado, modifier = Modifier.fillMaxSize()) {
-                    items(vistas) { l -> TextoConsola("${hora(l.ms)} ${l.fuente.titulo.lowercase()}  ${l.texto}", l.aviso) }
+                    items(vistas) { l -> TextoConsola("${hora(l.ms)} ${l.fuente.titulo.lowercase()}  ${l.conCancion}", l.aviso) }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { System.currentTimeMillis().let { ConsolaDepuracion.limpiadaMs = it; limpiada = it } }, modifier = Modifier.weight(1f)) { Text("Limpiar") }
                 FilledTonalButton(
                     onClick = {
-                        val texto = PrivacidadDispositivos.texto(vistas.joinToString("\n") { "${hora(it.ms)} ${it.fuente.titulo} ${it.codigo} ${it.texto}" })
+                        val texto = sinRutas(PrivacidadDispositivos.texto(vistas.joinToString("\n") { "${hora(it.ms)} ${it.fuente.titulo} ${it.codigo} ${it.conCancion}" }))
                         alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Consola de Nepantla", texto))) }
                         Toast.makeText(context, "Copiado", Toast.LENGTH_SHORT).show()
                     },
@@ -211,6 +212,13 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
                 ) { Text("Copiar") }
             }
         }
+    }
+
+    if (exportando) DialogoExportar("Exportar reporte", onCerrar = { exportando = false }) { incluirNombres, incluirDispositivos ->
+        val cancion = DiagnosticoReproduccion.cancionDe(DiagnosticoReproduccion.reproductor?.currentMediaItem)
+        // Lo que se veía al pedirlo
+        val informe = withContext(Dispatchers.IO) { InformeDiagnostico.crear(context, cancion, v?.carga, lineas, seccionesUsb()) }
+        InformeDiagnostico.compartir(context, informe, incluirNombres, incluirDispositivos)
     }
 
     SeccionDeFilas("Experimentos") {
@@ -384,27 +392,10 @@ private fun temperaturaBateria(c: Context): String? =
     c.applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)?.takeIf { it > 0 }?.let { "${it / 10} °C" }
 
-// Un texto con todo lo que se ve, sin nombres de Bluetooth
-private suspend fun exportar(context: Context, v: VistaMotor?) {
-    val archivo = withContext(Dispatchers.IO) {
-        runCatching {
-            PrivacidadDispositivos.recordarConectados(context)
-            val texto = buildString {
-                appendLine("Nepantla ${BuildConfig.VERSION_NAME} · motor ${MotorNepantla.version() ?: SIN_MEDIDA} · interfaz ${BuildConfig.VERSION_INTERFAZ} · ${BuildConfig.COMMIT_GIT}")
-                appendLine("${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}" + (v?.temperatura?.let { " · $it" } ?: ""))
-                momentoDelMotor(v?.foto).aviso?.let { appendLine(it) }
-                appendLine("\nETAPAS"); tuberia(v?.foto).forEach { (a, b) -> appendLine("$a: $b") }
-                appendLine("Carga: ${v?.carga?.let { "%.1f".format(Locale.US, it) + " %" } ?: SIN_MEDIDA}")
-                appendLine("\nPEDIDO Y OBTENIDO"); pedidoYObtenido(v?.foto).forEach { appendLine("${it.nombre}: ${it.pedido} → ${it.obtenido}") }
-                contadores(v?.foto).forEach { g -> appendLine("\n${g.titulo.uppercase()}"); g.filas.forEach { (a, b) -> appendLine("$a: $b") } }
-                if (UsbDac.informe.isNotEmpty() || UsbDac.aviso != null) { appendLine("\nDAC USB"); UsbDac.informe.forEach { appendLine(it) }; UsbDac.aviso?.let { appendLine(it) } }
-                v?.dac?.let { appendLine("\nUSB EXCLUSIVO"); appendLine(it) }
-                if (Consumo.mediciones.isNotEmpty()) { appendLine("\nCONSUMO"); Consumo.mediciones.forEach { appendLine(textoMedicion(it)); appendLine(detalleMedicion(it)) } }
-                appendLine("\nCONSOLA"); v?.lineas.orEmpty().takeLast(500).forEach { appendLine("${hora(it.ms)} ${it.fuente.titulo} ${it.codigo} ${it.texto}") }
-            }
-            ContextoInforme.copiaTemporal(context, "nepantla-motor-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.txt", PrivacidadDispositivos.texto(texto))
-        }.getOrNull()
-    }
-    if (archivo == null) Toast.makeText(context, "No se pudo crear el reporte", Toast.LENGTH_SHORT).show()
-    else ContextoInforme.compartirArchivos(context, listOf(archivo), "Reporte del motor de Nepantla", "Compartir el reporte")
-}
+// Lo del DAC USB que no está en la foto del motor. Entrar, salir y cómo quedó el reloj ya salen en la consola, con su hora
+private fun seccionesUsb(): List<SeccionReporte> = listOf(
+    SeccionReporte("DAC USB", UsbDac.informe + listOfNotNull(
+        UsbDac.aviso, if (UsbDac.quedaMudo) "Shizuku: ${AvisoDac.estado.name}" else null, if (UsbDac.reiniciarAlSalir) "Reiniciar el DAC al salir: encendido" else null
+    )),
+    SeccionReporte("USB exclusivo", UsbDac.exclusivo?.let { listOfNotNull(it, UsbDac.resumenFormato(), "Volumen: ${textoVolumen(UsbDac.volumen)}", UsbDac.ahora()) }.orEmpty())
+).filter { it.lineas.isNotEmpty() }
