@@ -1388,6 +1388,7 @@ la tabla `analisis`. Entra lo que se ve como música; los audiolibros, no. Nunca
 - **La segunda opción de BPM** (motor 0.34.7): `leerBpm(...).otro` es el BPM que sigue si se contó mal (el doble, la mitad, o tres por cada
   dos), y `confianzaCuenta`, de 0 a 1, qué tan seguro es que `valor` sea el bueno. `confianza` solo dice qué tan marcado está el ritmo. Son
   null en lo analizado antes. En las canciones lentas, `confianzaCuenta` sale alta aunque se haya contado el doble. Ninguna pantalla los usa.
+  Para corregir, «÷2» y «×2» en «Corregir BPM y tonalidad» (`bpmPorVeces`): Andrew los pidió el 26 de diciembre de 2026.
 - **BPM menor de 70**: vale lo que dijo Core. Hasta el motor 0.34.6, `leerBpm` lo doblaba.
 - **Rango dinámico 0.0 es un valor válido**: una canción tan comprimida que su nivel llega al pico (daría un poco menos de cero, y se
   deja en 0). Lo que no se pudo medir queda vacío.
