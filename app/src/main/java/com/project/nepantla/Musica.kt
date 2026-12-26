@@ -111,6 +111,23 @@ object Caratulas {
     // Al buscar cambios: la portada se pudo poner después en la carpeta
     fun olvidarLasQueFaltan() = sinCaratula.clear()
 
+    // Sube cuando una canción que no tenía portada ya la tiene (FichasInternet): lo que está a la vista la vuelve a pedir
+    var version by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+    fun portadasNuevas() {
+        sinCaratula.clear()
+        olvidarSemillas(todas = false)
+        version++
+    }
+
+    // Se borraron las bajadas de internet, o se apagó esa opción
+    fun olvidarTodo() {
+        cache.evictAll(); cacheMini.evictAll(); cacheGrande.evictAll()
+        sinCaratula.clear()
+        olvidarSemillas(todas = true)
+        version++
+    }
+
     // Lee de antemano las portadas que se verán primero (p. ej. al volver arriba de una
     // lista larga). Con tope de tiempo: nunca retrasa mucho lo que el usuario pidió.
     suspend fun precargar(context: Context, ids: List<Long>, tamano: Int = 256) {
@@ -227,7 +244,8 @@ object Caratulas {
             val b = imagen?.asAndroidBitmap()
             DiagnosticoPortadas.terminar(m, b?.width, b?.height, b?.allocationByteCount)
         }
-        return imagen
+        // Al final: la suya siempre gana. La de otro teléfono pudo no llegar todavía, y esa se espera
+        return imagen ?: if (com.project.nepantla.red.PortadasRemotas.conoce(id)) null else FichasInternet.portada(context, id, tamano)?.asImageBitmap()
     }
 
     private fun leer(context: Context, pedido: Long, tamano: Int, m: DiagnosticoPortadas.Medicion?): ImageBitmap? {

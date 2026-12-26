@@ -4,8 +4,8 @@ package com.project.nepantla.artistas
 //
 // Qué imagen se muestra se decide recorriendo fuentes EN ORDEN DE PRIORIDAD:
 //   1. Imagen personalizada (siempre gana).
-//   2. Portada de uno de sus álbumes locales (solo si el ajuste está activado).
-//   3. Fuentes externas de fotografías: hueco para el futuro (hoy no hay ninguna).
+//   2. Su fotografía de Wikimedia Commons, si «Fotos y descripciones» está activado y ya se bajó.
+//   3. Portada de uno de sus álbumes locales (solo si el ajuste está activado).
 //   4. Marcador con la inicial.
 //
 // MusicBrainz identifica artistas (MBID) pero NO da retratos; Cover Art Archive da
@@ -16,7 +16,7 @@ sealed interface ImagenArtista {
     data class Personalizada(val artistaId: String) : ImagenArtista
     // La portada de esta canción (la de su álbum)
     data class PortadaDeAlbum(val idCancion: Long, val albumClave: String) : ImagenArtista
-    // Fotografía de una fuente externa ya guardada en caché (futuro)
+    // Fotografía de una fuente externa, ya guardada en el teléfono (FichasInternet.kt)
     data class Externa(val fuente: String, val referencia: String) : ImagenArtista
     data object Marcador : ImagenArtista
 }
@@ -59,8 +59,7 @@ class FuentePortadaDeAlbum(private val habilitada: () -> Boolean) : FuenteImagen
     }
 }
 
-// Punto de extensión para fotografías de fuentes externas guardadas en caché.
-// Hoy no hay ninguna implementación: la biblioteca funciona sin conexión.
+// Fotografías de fuentes externas ya guardadas en el teléfono: aquí nunca se espera a la red.
 fun interface FuenteFotografiaExterna : FuenteImagenArtista
 
 fun resolutorPredeterminado(
@@ -68,5 +67,5 @@ fun resolutorPredeterminado(
     usarPortadasDeAlbum: () -> Boolean,
     externas: List<FuenteFotografiaExterna> = emptyList()
 ) = ResolutorImagenArtista(
-    listOf(FuenteImagenPersonalizada(tienePersonalizada), FuentePortadaDeAlbum(usarPortadasDeAlbum)) + externas
+    listOf(FuenteImagenPersonalizada(tienePersonalizada)) + externas + FuentePortadaDeAlbum(usarPortadasDeAlbum)
 )

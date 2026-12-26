@@ -85,7 +85,7 @@ private fun rememberComponentes(): List<Componente> {
 }
 
 @Composable
-private fun rememberAbrirEnlace(): (String) -> Unit {
+internal fun rememberAbrirEnlace(): (String) -> Unit {
     val enlaces = LocalUriHandler.current
     val context = LocalContext.current
     return { url -> runCatching { enlaces.openUri(url) }.onFailure { Toast.makeText(context, "No hay con qué abrir el enlace", Toast.LENGTH_SHORT).show() } }
@@ -153,7 +153,7 @@ internal fun AjustesCodigoFuente() {
 //
 // El texto lo escribió Andrew (25 dic 2026): no se cambia lo que dice sin preguntarle. Si algo nuevo sale del teléfono, se guarda o
 // pide un permiso, se cambia aquí en el mismo commit. Lo que empieza con «- » se dibuja como viñeta
-const val FECHA_PRIVACIDAD = "25 de diciembre de 2026"
+const val FECHA_PRIVACIDAD = "26 de diciembre de 2026"
 const val LEMA_PRIVACIDAD = "Tu música, tu dispositivo, tu privacidad."
 
 // El público de Nepantla: lo dio Andrew para esto
@@ -190,6 +190,19 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "Si aun así hay duda entre varios resultados, Nepantla no elige ninguno.",
         "MusicBrainz es un servicio externo y se rige por su propia política de privacidad.",
         "No se envían automáticamente tus canciones, archivos musicales, listas de reproducción ni historial completo."
+    ),
+    "Fotos y descripciones" to listOf(
+        "Desactivado de fábrica.",
+        "Si habilitas esta función, Nepantla busca en internet la fotografía y la descripción de tus artistas, la descripción de tus álbumes y la portada de los álbumes que no tienen una. Lo hace al abrir un artista o un álbum, o cuando pides descargar las que faltan.",
+        "Para encontrarlas consulta estos servicios externos:",
+        "- MusicBrainz: recibe el nombre del artista y el título del álbum, para identificarlos.",
+        "- Wikidata y Wikipedia: reciben la solicitud del artículo de ese artista o álbum.",
+        "- Wikimedia Commons: recibe la solicitud de la fotografía del artista.",
+        "- Cover Art Archive, alojado en Internet Archive: recibe la solicitud de la portada, solo si el álbum no tiene una.",
+        "Cada servicio puede recibir tu dirección IP y datos técnicos de conexión, y saber qué artistas y álbumes se consultan desde ella.",
+        "Lo que se descarga se guarda en tu teléfono, no se incluye en las copias de seguridad de Android y puedes borrarlo desde los ajustes.",
+        "Los textos y las fotografías pertenecen a sus autores y se muestran con su fuente y su licencia.",
+        "No se envían tus archivos musicales, listas de reproducción ni historial."
     ),
     "Radio por internet" to listOf(
         "Cuando reproduces una estación, Nepantla establece una conexión con el servidor de transmisión correspondiente.",
@@ -245,7 +258,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Cámara: para escanear códigos QR al conectar dispositivos.",
         "- Dispositivos cercanos o red local: para detectar y conectar dispositivos compatibles.",
         "- Notificaciones: para informar sobre el estado de reproducción, conexión y análisis.",
-        "- Internet: para MusicBrainz, radio por internet y conexión entre dispositivos en tu red local.",
+        "- Internet: para MusicBrainz, fotos y descripciones, radio por internet y conexión entre dispositivos en tu red local.",
         "Los permisos pueden variar según la versión de Android y las funciones disponibles.",
         "Nepantla no utiliza la cámara para tomar fotografías ni almacena imágenes capturadas durante el escaneo de códigos QR."
     ),
@@ -273,6 +286,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "Nepantla puede comunicarse con servicios de terceros cuando utilizas funciones que requieren información o conectividad externa.",
         "Entre ellos pueden encontrarse:",
         "- MusicBrainz, para consultar información musical.",
+        "- Wikipedia, Wikidata, Wikimedia Commons y Cover Art Archive, para las fotos, las descripciones y las portadas.",
         "- Estaciones de radio, para recibir transmisiones de audio.",
         "- Servicios de respaldo proporcionados por Android.",
         "Cada servicio externo tiene sus propias condiciones y políticas de privacidad.",

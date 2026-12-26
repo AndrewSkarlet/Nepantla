@@ -24,6 +24,22 @@ diciembre); de «Compartir letra» y del ecualizador por dispositivo no ha dicho
 - **Se quitó el corazón** del reproductor de radio («Guardar en tus estaciones»): todas las que hay ya son suyas.
 - **«Otras TV y bocinas»** (DLNA y FCast) espera un plan.
 
+## Fotos y descripciones de artistas y álbumes
+
+Pedido de Andrew, 26 de diciembre de 2026, para la RC. Hecho en la interfaz 1.6.0. **Sin probar en un teléfono ni contra los servicios de verdad:** las pruebas
+usan respuestas inventadas con la forma que documenta cada uno.
+
+- Apagado de fábrica: Ajustes › Biblioteca › Artistas › «Fotos y descripciones». Se consulta al abrir un artista o un álbum, o todos con «Descargar las que faltan».
+- **De dónde sale:** MusicBrainz identifica, y Wikidata lleva al artículo de Wikipedia (en español; si no hay, en inglés) y a la foto de Wikimedia Commons. La
+  portada, de Cover Art Archive y solo si el álbum no tiene. Hay descripción de un álbum solo si tiene artículo en Wikipedia y MusicBrainz lo enlaza.
+- **Con duda no se muestra nada.** El artista, con las reglas de `ResolutorMusicBrainz`; el álbum, con las de `elegirAlbum`: mismo nombre (sin «Deluxe», «SACD»…),
+  mismo artista y un solo candidato.
+- **Orden de la imagen del artista:** la que eligió la persona, la de internet, la portada de un álbum, la inicial.
+- Una foto sin licencia conocida no se usa. Bajo el texto van la fuente y la licencia, con sus enlaces.
+- Se guarda en `noBackupFilesDir/fichas`: no entra en la copia de Android ni en los archivos de música.
+- **Por aprobar por Andrew:** el texto nuevo de la política de privacidad («Fotos y descripciones»).
+- **Límites:** «Descargar las que faltan» sigue solo mientras Android no cierre la app. Las portadas de Cover Art Archive son de sus discográficas.
+
 ## Qué debes conectar
 
 ### 3 · Playlists automáticas

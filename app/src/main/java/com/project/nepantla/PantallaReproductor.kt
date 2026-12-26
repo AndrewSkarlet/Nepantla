@@ -1133,7 +1133,7 @@ private suspend fun tonosDePortada(context: Context, id: Long): TonosPortada? {
 @Composable
 internal fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBitmap? = null) {
     val context = LocalContext.current
-    val imagen by produceState<ImageBitmap?>(initialValue = null, id) {
+    val imagen by produceState<ImageBitmap?>(initialValue = null, id, Caratulas.version) {
         if (id == null) { value = null; return@produceState }
         // La miniatura rápida solo si no hay nada en pantalla: al cambiar de álbum se
         // pasa directo de la portada anterior a la nueva (sin paso borroso intermedio)
@@ -1173,7 +1173,7 @@ fun PortadaDesenfocada(
     val altoVentana = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
     // El mismo radio, en pixeles de la miniatura (Compose usa una desviación de 0.577 × radio)
     val porcion = with(androidx.compose.ui.platform.LocalDensity.current) { radioBlur.toPx() } * 0.577f / altoVentana.coerceAtLeast(1)
-    val imagen by produceState<ImageBitmap?>(initialValue = null, idPortada, desenfoqueNativo) {
+    val imagen by produceState<ImageBitmap?>(initialValue = null, idPortada, desenfoqueNativo, Caratulas.version) {
         val mini = idPortada?.let { Caratulas.cargarMiniatura(context, it) }
         value = if (mini == null || desenfoqueNativo) mini else withContext(Dispatchers.Default) {
             try {

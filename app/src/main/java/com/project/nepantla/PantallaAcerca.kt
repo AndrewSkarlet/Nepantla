@@ -87,6 +87,11 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
+    "Interfaz 1.6.0" to listOf(
+        "Fotos y descripciones de artistas y álbumes, con su fuente y su licencia. Vienen apagadas: se encienden en Ajustes › Biblioteca › Artistas.",
+        "Con esa opción, los álbumes sin portada, como las ISO de SACD, también la buscan en internet.",
+        "Vuelve el botón para borrar los datos de MusicBrainz, que no se veía."
+    ),
     "Interfaz 1.5.5" to listOf(
         "Las ISO de SACD encuentran su portada aunque la imagen no se llame «cover», también en una carpeta de escaneos.",
         "«Detalles» muestra el año, el artista del álbum y el formato de los archivos que Android no sabe abrir."
