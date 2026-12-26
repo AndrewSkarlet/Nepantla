@@ -77,6 +77,9 @@ pub struct PlanSalida {
     /// `bits_16`, `bits_24` y `flotante`.
     #[serde(default)]
     pub bits_pista: bool,
+    /// 0.34.6: sale por AudioTrack en vez de AAudio. Si no abre, la sesión baja a AAudio
+    #[serde(default)]
+    pub audiotrack: bool,
 }
 
 impl PlanSalida {
@@ -123,9 +126,13 @@ impl PlanSalida {
         }
     }
 
-    /// Baja latencia (FAST, nunca deep_buffer)
+    /// Baja latencia (FAST, nunca deep_buffer). Solo cuenta con AAudio
     pub fn rendimiento(&self) -> i32 {
         RENDIMIENTO_BAJA_LATENCIA
+    }
+
+    pub fn backend(&self) -> super::Backend {
+        if self.audiotrack { super::Backend::AudioTrack } else { super::Backend::AAudio }
     }
 
     /// 16 bits si el plan lo pide; si no, 24; si no, float; y si no pide nada, entero de 32 bits
@@ -159,6 +166,15 @@ mod pruebas {
         assert_eq!(p.rendimiento(), RENDIMIENTO_BAJA_LATENCIA);
         assert_eq!(p.formato(), FORMATO_I32);
         assert_eq!(p.volumen(), "SISTEMA_EN_EL_MEZCLADOR");
+    }
+
+    /// Lo que manda la app (ReglaSalida.Plan.aJson). Sin decir nada, AAudio, como siempre
+    #[test]
+    fn el_plan_dice_por_que_salida() {
+        use crate::salida::Backend;
+        let plan = |t: &str| serde_json::from_str::<PlanSalida>(t).unwrap().backend();
+        assert_eq!(plan(r#"{"flotante": true}"#), Backend::AAudio);
+        assert_eq!(plan(r#"{"flotante": true, "audiotrack": true}"#), Backend::AudioTrack);
     }
 
     #[test]

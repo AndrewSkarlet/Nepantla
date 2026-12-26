@@ -969,6 +969,51 @@ fn baja_latencia_rechazada_reintenta_sin_fast() {
     assert!(codigos(&s).contains(&"SALIDA_REINTENTO"));
 }
 
+/// AudioTrack elegido: se abre una vez, sin pedir baja latencia, y el motor dice por dónde sale
+#[test]
+fn audiotrack_elegido_sale_por_el() {
+    let a = wav(48_000, 10_000, 11, None);
+    let s = con_plan(PlanSalida { audiotrack: true, ..plan_mezclador() });
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a.clone(), "wav"), Some(48_000), |p| p.backend != Backend::AudioTrack);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!((r.len(), r[0].rendimiento), (1, RENDIMIENTO_NINGUNO));
+    comparar(&r[0].consumido, &decodificado(&a, "wav"), "igual que por AAudio");
+    assert_eq!(s.foto()["backend"], "AUDIOTRACK");
+    let c = &s.foto_ligera()["cadena"];
+    assert_eq!((c["backend"].as_str(), c["mezclador_hz"].as_u64()), (Some("AUDIOTRACK"), Some(48_000)));
+}
+
+/// Si AudioTrack no abre, suena por AAudio, con baja latencia, sin esperar y diciéndolo
+#[test]
+fn si_audiotrack_no_abre_se_sale_por_aaudio() {
+    let a = wav(48_000, 10_000, 11, None);
+    let s = con_plan(PlanSalida { audiotrack: true, ..plan_flotante() });
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a, "wav"), Some(48_000), |p| p.backend == Backend::AudioTrack);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!((r.len(), r[0].rendimiento, r[0].formato), (1, RENDIMIENTO_BAJA_LATENCIA, crate::salida::codigos::FORMATO_FLOTANTE));
+    let c = codigos(&s);
+    assert_eq!(c.iter().filter(|x| **x == "AUDIOTRACK_NO_ABRIO").count(), 1);
+    assert!(!c.contains(&"FORMATO_SALIDA_DEGRADADO") && !c.contains(&"SALIDA_REINTENTO"));
+    assert_eq!(s.foto()["backend"], "AAUDIO_NATIVO");
+}
+
+/// Una frecuencia que AudioTrack no admite (no pasa de 192 kHz) baja a la del mezclador, sin dejar AudioTrack
+#[test]
+fn audiotrack_sin_esa_frecuencia_va_a_la_del_mezclador() {
+    let s = con_plan(PlanSalida { audiotrack: true, frecuencia_fija: Some(384_000), ..plan_mezclador() });
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, wav(48_000, 10_000, 11, None), "wav"), Some(48_000),
+        |p| p.backend != Backend::AudioTrack || p.frecuencia > 192_000);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    assert_eq!(reg.lock().unwrap()[0].frecuencia, 48_000);
+    let c = codigos(&s);
+    assert!(c.contains(&"FRECUENCIA_SALIDA_DEGRADADA") && !c.contains(&"AUDIOTRACK_NO_ABRIO"));
+}
+
 #[test]
 fn mezclador_siempre_a_su_frecuencia() {
     let (a, b) = (wav(96_000, 20_000, 21, None), wav(44_100, 10_000, 22, None));

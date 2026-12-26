@@ -397,7 +397,7 @@ completa), y la app lo deja en `RutaSalidaActual.cadena` (`CadenaCore`, estado d
 | `remuestreo.estado`, `solicitado`, `motor`, `entrada_hz`, `salida_hz` | El remuestreo de la pista que suena |
 | `remuestreo.bits` | **64** (32 solo si libsoxr dijera otra cosa que `cr64`); null si no remuestrea |
 | `fuente.formato_muestra`, `fuente.codec_float32` | Formato del archivo; `codec_float32` = códec con pérdida (llega en float 32) |
-| `formato_pedido`, `formato_entregado`, `frecuencia_entregada` | Lo que pidió el plan y lo que **aceptó AAudio** (difieren con el respaldo de #4.1) |
+| `formato_pedido`, `formato_entregado`, `frecuencia_entregada` | Lo que pidió el plan y lo que **aceptó Android** (difieren con el respaldo de #4.1) |
 
 **Resumen** (`textoResumenCadena(modo, cadena)`): cada parte sale de la cadena; si el motor no
 dice algo, esa parte no aparece.
@@ -461,12 +461,15 @@ Rubato convierten).
 - Si Android la abre pero su mezclador va a otra, el panel avisa (#5): «96 kHz → 48 kHz: Android
   reconvierte la frecuencia (detectado)».
 
-### Salida — `BackendSalida`
+### Salida — `AjustesAudio.backendSalida`, `cambiarBackendSalida(b)`
 
 | Opción | Estado |
 |---|---|
-| AAudio | ✓ la del reproductor |
-| AudioTrack | **Próximamente** (no existe en el motor) |
+| AAudio | ✓ la de siempre, y la que viene puesta |
+| AudioTrack | ✓ desde la 0.34.6. Vale en todos los modos, y «Restablecer a automático» vuelve a AAudio |
+
+Al cambiarla, la canción que suena se reabre en la misma posición. Si AudioTrack no abre, el motor sale por AAudio: por dónde sale de
+verdad lo dice `cadena.backend` (`AAUDIO_NATIVO`, `AUDIOTRACK` o null), y `cadena.mezclador_hz`, a qué va el mezclador que le tocó.
 
 ### Remuestreador
 

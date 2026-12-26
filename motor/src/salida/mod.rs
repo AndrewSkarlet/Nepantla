@@ -1,4 +1,5 @@
-//! Salida de audio: AAudio nativo (ndk-sys), que pide y CONSULTA la configuración aceptada.
+//! Salida de audio: AAudio nativo (ndk-sys), que pide y CONSULTA la configuración aceptada. Desde la 0.34.6, también
+//! AudioTrack, si se elige.
 //!
 //! Su callback de tiempo real usa `llenar()`: sin bloqueos, sin asignar memoria, sin
 //! registrar, sin JNI. Solo atómicos y el búfer SPSC.
@@ -17,22 +18,29 @@ use ruido::Ruido;
 
 pub mod bufer;
 pub mod codigos;
+#[cfg(any(target_os = "android", test))]
+pub mod escritor;
 pub mod plan;
 pub mod ruido;
 #[cfg(target_os = "android")]
 pub mod aaudio_ffi;
 #[cfg(target_os = "android")]
 pub mod aaudio;
+#[cfg(target_os = "android")]
+pub mod audiotrack;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum Backend {
     #[serde(rename = "AAUDIO_NATIVO")] AAudio,
+    /// 0.34.6: la salida clásica de Android, si se elige en Ajustes
+    #[serde(rename = "AUDIOTRACK")] AudioTrack,
 }
 
 impl Backend {
     pub fn nombre(self) -> &'static str {
         match self {
             Self::AAudio => "AAudio nativo",
+            Self::AudioTrack => "AudioTrack",
         }
     }
 }
@@ -274,6 +282,8 @@ pub struct Peticion {
     pub formato: i32,
     /// Id de Android del dispositivo al que debe ir (del plan); None = no se sabe
     pub dispositivo: Option<i32>,
+    /// 0.34.6: por cuál de las dos salidas
+    pub backend: Backend,
 }
 
 /// Lo que debe coincidir para reutilizar un flujo abierto (corrección 2 de 0.12.0):
@@ -393,7 +403,10 @@ pub fn abrir(
     consumidor: Lector,
     compartido: Arc<Compartido>,
 ) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
-    aaudio::abrir(peticion, consumidor, compartido)
+    match peticion.backend {
+        Backend::AAudio => aaudio::abrir(peticion, consumidor, compartido),
+        Backend::AudioTrack => audiotrack::abrir(peticion, consumidor, compartido),
+    }
 }
 
 /// Último sondeo del mezclador (0.12.0): se sondea al cambiar de dispositivo (la app lo
@@ -474,6 +487,15 @@ pub fn sondear_mezclador() -> Option<Sondeo> {
     let s = aaudio::sondear_mezclador();
     guardar_sondeo(s);
     s
+}
+
+/// 0.34.6: frecuencia del mezclador normal, por donde sale AudioTrack. En algunas marcas no es la del de baja latencia, que
+/// es la que trae el plan. None = no se sabe
+pub fn mezclador_normal() -> Option<u32> {
+    #[cfg(target_os = "android")]
+    { aaudio::sondear_con(codigos::RENDIMIENTO_NINGUNO).map(|s| s.frecuencia) }
+    #[cfg(not(target_os = "android"))]
+    { None }
 }
 
 /// Lo del caché; si nunca se sondeó en este proceso, se sondea una vez
@@ -578,7 +600,7 @@ mod pruebas {
     /// Corrección 2: un flujo se reutiliza solo con la misma frecuencia, formato y salida
     #[test]
     fn clave_de_reutilizacion() {
-        let p = Peticion { frecuencia: 384_000, canales: 2, rendimiento: codigos::RENDIMIENTO_NINGUNO, formato: codigos::FORMATO_I32, dispositivo: Some(239) };
+        let p = Peticion { frecuencia: 384_000, canales: 2, rendimiento: codigos::RENDIMIENTO_NINGUNO, formato: codigos::FORMATO_I32, dispositivo: Some(239), backend: Backend::AAudio };
         assert_eq!(ClaveFlujo::de(&p), ClaveFlujo::de(&p.clone()));
         assert_eq!(ClaveFlujo::de(&p).formato, codigos::FORMATO_I32);
         assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { frecuencia: 352_800, ..p }), "otra frecuencia");

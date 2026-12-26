@@ -53,7 +53,10 @@ data class CadenaCore(
     val frecuenciaPedida: Int?,
     val frecuenciaEntregada: Int?,
     // El códec con pérdida entrega float de 32 bits (MP3, AAC, Vorbis, Opus)
-    val fuenteCodecFloat32: Boolean
+    val fuenteCodecFloat32: Boolean,
+    // Por dónde sale (AAUDIO_NATIVO, AUDIOTRACK) y a qué va el mezclador que le tocó (0.34.6)
+    val backend: String? = null,
+    val mezcladorHz: Int? = null
 )
 
 private fun JSONObject.entero(clave: String): Int? = if (has(clave) && !isNull(clave)) optInt(clave) else null
@@ -75,7 +78,9 @@ fun leerCadena(j: JSONObject?): CadenaCore? {
         formatoEntregado = j.textoONulo("formato_entregado"),
         frecuenciaPedida = j.entero("frecuencia_pedida"),
         frecuenciaEntregada = j.entero("frecuencia_entregada"),
-        fuenteCodecFloat32 = j.optJSONObject("fuente")?.optBoolean("codec_float32") == true
+        fuenteCodecFloat32 = j.optJSONObject("fuente")?.optBoolean("codec_float32") == true,
+        backend = j.textoONulo("backend"),
+        mezcladorHz = j.entero("mezclador_hz")
     )
 }
 
@@ -147,13 +152,15 @@ data class FilaPanel(val etiqueta: String, val core: ValorPanel?, val salida: Va
 data class PanelSalida(val filas: List<FilaPanel>, val avisos: List<String>)
 
 /**
- * Izquierda: lo que entrega Nepantla Core (lo aceptó AAudio: verificado). Derecha: lo que reporta
+ * Izquierda: lo que entrega Nepantla Core (lo aceptó Android: verificado). Derecha: lo que reporta
  * Android de su salida. La frecuencia del mezclador la reporta Android (propiedad y sondeo de
  * AAudio), pero el hilo real no se puede leer sin Shizuku o root: «detectado». El formato se lee
  * desde Android 14 (`leido`, 0.26.0) o sale del perfil medido del teléfono (assets/perfiles_audio.json,
  * ver PerfilesAudio); si no, no se inventa.
  */
-fun panelSalida(c: CadenaCore?, mezcladorHz: Int?, mezclador16: Boolean, dispositivo: String?, leido: String? = null): PanelSalida {
+fun panelSalida(c: CadenaCore?, mezcladorDetectado: Int?, mezclador16: Boolean, dispositivo: String?, leido: String? = null): PanelSalida {
+    // AudioTrack puede ir por otro mezclador que el que midió la app, y ese lo dice el motor
+    val mezcladorHz = c?.mezcladorHz?.takeIf { c.backend == BackendSalida.AUDIOTRACK.name } ?: mezcladorDetectado
     val formatoCore = textoFormatoCorto(c?.formatoEntregado)?.let { ValorPanel(it) }
     val hzCore = c?.frecuenciaEntregada?.takeIf { it > 0 }
     val formatoMezclador = if (leido != null) ValorPanel(textoFormatoHardware(leido) ?: leido, detectado = true)
@@ -162,7 +169,7 @@ fun panelSalida(c: CadenaCore?, mezcladorHz: Int?, mezclador16: Boolean, disposi
     val filas = listOf(
         FilaPanel("Formato", formatoCore, formatoMezclador),
         FilaPanel("Frecuencia", hzCore?.let { ValorPanel(textoKhz(it)) }, mezcladorHz?.takeIf { it > 0 }?.let { ValorPanel(textoKhz(it), detectado = true) }),
-        FilaPanel("Por", c?.let { ValorPanel("AAudio") }, dispositivo?.takeIf { it.isNotBlank() }?.let { ValorPanel(it) })
+        FilaPanel("Por", c?.let { ValorPanel(textoBackend(it.backend) ?: "AAudio") }, dispositivo?.takeIf { it.isNotBlank() }?.let { ValorPanel(it) })
     )
     val avisos = mutableListOf<String>()
     if (c != null) {
@@ -219,10 +226,21 @@ val FRECUENCIAS_AVANZADO = listOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_0
 
 fun frecuenciaValida(hz: Int): Int = if (hz == FRECUENCIA_PISTA || hz in FRECUENCIAS_AVANZADO) hz else FRECUENCIA_AUTOMATICA
 
-// Salida de audio: el motor solo sale por AAudio.
+// Salida de audio (0.34.6). Vale en todos los modos. Si AudioTrack no abre, el motor sale por AAudio
 enum class BackendSalida(val titulo: String, val disponible: Boolean, val detalle: String) {
-    AAUDIO("AAudio", true, "AAudio nativo: la salida del reproductor"),
-    AUDIOTRACK("AudioTrack", false, "Próximamente")
+    AAUDIO("AAudio", true, "La salida nativa, con baja latencia. Es la recomendada."),
+    AUDIOTRACK("AudioTrack", true, "La salida clásica de Android. Pruébala si AAudio falla en tu teléfono o si quieres los efectos de sonido del sistema. La música es la misma, y pausar o saltar tarda un poco más en oírse. Si no abre, se usa AAudio.");
+
+    companion object {
+        fun desdeClave(clave: String?): BackendSalida = entries.firstOrNull { it.name == clave && it.disponible } ?: AAUDIO
+    }
+}
+
+// Lo que dice el motor («backend» de la cadena); null si nada suena
+fun textoBackend(clave: String?): String? = when (clave) {
+    null -> null
+    "AUDIOTRACK" -> "AudioTrack"
+    else -> "AAudio"
 }
 
 // El plan del detector con lo elegido en Avanzado. En Automático y Manual no cambia nada.

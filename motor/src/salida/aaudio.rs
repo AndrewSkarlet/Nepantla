@@ -420,7 +420,7 @@ pub fn sondear_mezclador() -> Option<super::Sondeo> {
     [RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO].into_iter().find_map(sondear_con)
 }
 
-fn sondear_con(rendimiento_pedido: i32) -> Option<super::Sondeo> {
+pub(super) fn sondear_con(rendimiento_pedido: i32) -> Option<super::Sondeo> {
     unsafe {
         let mut constructor: *mut ffi::AAudioStreamBuilder = std::ptr::null_mut();
         if ffi::AAudio_createStreamBuilder(&mut constructor) != 0 || constructor.is_null() {

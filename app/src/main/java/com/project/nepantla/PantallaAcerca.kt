@@ -87,6 +87,13 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
+    "Interfaz 1.5.6" to listOf(
+        "En Audio › Salida puedes elegir AudioTrack, la salida clásica de Android."
+    ),
+    "Interfaz 1.5.5" to listOf(
+        "Las ISO de SACD encuentran su portada aunque la imagen no se llame «cover», también en una carpeta de escaneos.",
+        "«Detalles» muestra el año, el artista del álbum y el formato de los archivos que Android no sabe abrir."
+    ),
     "Interfaz 1.5.4" to listOf(
         "Los discos en un solo archivo con hoja .cue, y las ISO de SACD, salen separados en sus canciones, en su álbum y en orden."
     ),
@@ -129,6 +136,7 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.34.6" to listOf("Salida por AudioTrack, opcional. Si no abre, la música sigue por AAudio."),
     "Motor 0.34.5" to listOf(
         "Lee el índice de pistas de las ISO de SACD.",
         "Mide la salida por la que de verdad suena, también si el teléfono manda Nepantla a otro dispositivo que el resto.",

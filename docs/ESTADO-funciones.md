@@ -60,6 +60,8 @@ Conectadas en la interfaz 1.5.4 y el motor 0.34.4 (pedido de Andrew, 25 dic 2026
 - [x] Varios discos del mismo álbum que no dicen su número se numeran por el nombre del archivo («CD1», «CD2»). Un disco de varios artistas es un solo álbum.
 - [x] «Agregar carpeta», en Ajustes › Biblioteca, dice que hace falta para las ISO y los `.cue`.
 - [x] «Eliminar» explica que no se borra por pistas; «Compartir» avisa que va el disco completo, y «Detalles» dice en qué archivo está.
+- [x] **Portada** (interfaz 1.5.5): una ISO no trae ninguna, así que se busca en su carpeta: la que se llama como el disco, las de siempre (`cover`, `folder`…),
+      una que diga «front» o «portada», la única que haya, o dentro de «Scans», «Artwork» y parecidas. «Buscar cambios» vuelve a buscar las que faltaban.
 - [x] «Enviar» a otro teléfono manda el archivo, con su `.cue`.
 
 Una pista ya es una `Cancion` normal (con `tramo`): reproducirla, encolarla, favoritas, listas y el EQ por canción

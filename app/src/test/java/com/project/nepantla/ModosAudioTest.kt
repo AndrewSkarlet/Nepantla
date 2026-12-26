@@ -67,7 +67,7 @@ class ModosAudioTest {
 
     @Test
     fun panel_sin_diferencias_no_avisa() {
-        val p = panelSalida(cadena(), mezcladorHz = 48_000, mezclador16 = false, dispositivo = "Altavoz")
+        val p = panelSalida(cadena(), mezcladorDetectado = 48_000, mezclador16 = false, dispositivo = "Altavoz")
         assertEquals(listOf("Formato", "Frecuencia", "Por"), p.filas.map { it.etiqueta })
         assertEquals("32 float", p.filas[0].core!!.texto)
         // El formato del mezclador no se inventa
@@ -84,10 +84,10 @@ class ModosAudioTest {
     @Test
     fun panel_avisa_cuando_android_reconvierte() {
         // Core entrega 44.1 kHz y el mezclador está a 48 kHz
-        val p = panelSalida(cadena(hz = 44_100), mezcladorHz = 48_000, mezclador16 = false, dispositivo = null)
+        val p = panelSalida(cadena(hz = 44_100), mezcladorDetectado = 48_000, mezclador16 = false, dispositivo = null)
         assertEquals(listOf("44.1 kHz → 48 kHz: Android reconvierte la frecuencia (detectado)"), p.avisos)
         // G8: float hacia un mezclador de 16 bits
-        val g8 = panelSalida(cadena(), mezcladorHz = 48_000, mezclador16 = true, dispositivo = null)
+        val g8 = panelSalida(cadena(), mezcladorDetectado = 48_000, mezclador16 = true, dispositivo = null)
         assertEquals("16 bits (perfil medido)", g8.filas[0].salida!!.texto)
         assertTrue(g8.filas[0].salida!!.detectado)
         assertTrue(g8.avisos.single().startsWith("32 float → 16 bits"))
@@ -202,8 +202,10 @@ class ModosAudioTest {
         assertTrue(BitsSalida.B24.disponible)
         assertEquals(BitsSalida.B24, BitsSalida.desdeClave("B24"))
         assertEquals(BitsSalida.F32, BitsSalida.desdeClave("F32"))
-        // Solo AAudio en el reproductor
-        assertEquals(listOf(BackendSalida.AAUDIO), BackendSalida.entries.filter { it.disponible })
+        // 0.34.6: las dos salidas. Sin nada guardado, o con algo raro, AAudio
+        assertTrue(BackendSalida.entries.all { it.disponible })
+        assertEquals(BackendSalida.AUDIOTRACK, BackendSalida.desdeClave("AUDIOTRACK"))
+        assertEquals(listOf(BackendSalida.AAUDIO, BackendSalida.AAUDIO), listOf(null, "USB").map(BackendSalida::desdeClave))
         // Frecuencias: las que el motor convierte, hasta 384 kHz
         assertEquals(listOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000), FRECUENCIAS_AVANZADO)
         assertEquals(FRECUENCIA_AUTOMATICA, frecuenciaValida(12_345))
