@@ -130,8 +130,9 @@ En el servidor, con archivos generados y una prueba para cada una. **Sin probar 
 
 - En los MP3 pegados, una parte de menos de 32 tramas (unos 0,8 s) se toma como un daño y no suena.
 - **Falta probar en un teléfono:** buscar en un WavPack, una grabación de radio en Ogg, un HE-AAC de verdad y unos MP3 pegados.
-- **Propuesta, sin aprobar:** que medir el volumen de la canción que suena no espere a que el análisis de la biblioteca acabe con la suya. Hoy esa medida se usa desde
-  la siguiente vez que suena, así que no cambia lo que se oye, y habría que repetir la canción que se deja a medias.
+- **Hecho el 26 dic 2026 (lo aprobó Andrew):** medir el volumen de la canción que suena ya no espera a que el análisis de la biblioteca acabe con la suya. La biblioteca
+  la deja a medias y la repite después (`TurnoDeAnalisis.kt`). Solo cede ante la que suena: el resto del álbum espera su turno. La medida se sigue usando desde la
+  siguiente vez que suena. Hay prueba en la JVM; **falta en un teléfono:** con el análisis de la biblioteca en marcha, poner una canción sin etiquetas y ver que se mide pronto.
 
 ## Falta
 

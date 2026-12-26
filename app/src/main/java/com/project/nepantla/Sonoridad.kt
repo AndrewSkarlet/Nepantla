@@ -132,6 +132,8 @@ object Sonoridad {
     // Pistas de cada álbum según MediaStore (id → duración); solo en memoria
     private val albumes = ConcurrentHashMap<String, Map<Long, Long>>()
     private val pedidas: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    // La última que Core dijo que suena sin etiquetas: solo a ella le cede el turno la biblioteca
+    @Volatile private var laQueSuena: Long? = null
     private val hilo = Executors.newSingleThreadExecutor { r ->
         Thread(r, "nepantla-sonoridad").apply { priority = Thread.MIN_PRIORITY }
     }
@@ -226,6 +228,7 @@ object Sonoridad {
     fun cancelar() = MotorNepantla.cancelarAnalisis()
 
     fun pedirAnalisis(mediaId: Long, uri: Uri, album: String?) {
+        laQueSuena = mediaId
         if (medidas.containsKey(mediaId) || !pedidas.add(mediaId)) return
         hilo.execute {
             analizar(mediaId, uri, album)
@@ -264,14 +267,13 @@ object Sonoridad {
         val context = contexto ?: return
         // Antes de leerlo: si cambia mientras se mide, la medida no valdrá
         val archivo = BibliotecaCompartida.fuente(context).tablas.archivo(mediaId)
-        turnoDeAnalisis.acquire()
-        val resultado = try {
+        val resultado = turnoDeAnalisis.tomarParaLaQueSuena(mediaId, sigueSonando = { laQueSuena == mediaId }) {
             // El análisis de la biblioteca la pudo medir mientras se esperaba
-            if (medidas.containsKey(mediaId)) return
-            runCatching {
+            if (medidas.containsKey(mediaId)) null
+            else runCatching {
                 MotorNepantla.conArchivo(context, uri) { fd, extension -> MotorNepantla.analizarSonoridad(fd, extension) }
-            }.getOrNull() ?: return
-        } finally { turnoDeAnalisis.release() }
+            }.getOrNull()
+        } ?: return
         if (resultado.has("error")) {
             Log.i("NepantlaSonoridad", "Sin análisis para $mediaId: ${resultado.optJSONObject("error")}")
             // Cancelado (la app se cerró a medias): se puede volver a pedir después

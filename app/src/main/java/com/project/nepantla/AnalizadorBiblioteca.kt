@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 
@@ -28,9 +27,6 @@ import java.util.concurrent.locks.ReentrantLock
 //  · Sin esa opción, el servicio con su notificación.
 //
 // Mientras suena música, Core se espera cuando la reproducción lo necesita (Sesion::necesita_la_cpu).
-
-// De uno en uno: el de ReplayGain (Sonoridad) y el de la biblioteca decodifican canciones enteras
-val turnoDeAnalisis = Semaphore(1, true)
 
 data class AvanceAnalisis(
     val corriendo: Boolean, val hechas: Int, val total: Int, val danadas: Int,
@@ -107,7 +103,7 @@ object AnalizadorBiblioteca {
         val tablas = BibliotecaCompartida.fuente(c).tablas
         val f = tablas.archivo(id) ?: return@withContext false
         if (!MotorNepantla.disponible) return@withContext false
-        val j = conTurno { MotorNepantla.analizarArchivo(c, uriDeArchivo(f)) }
+        val j = turnoDeAnalisis.tomar { MotorNepantla.analizarArchivo(c, uriDeArchivo(f)) }
         if (j == null || j.optJSONObject("error") != null || !tablas.guardarAnalisis(f, filasDeInforme(j), System.currentTimeMillis())) return@withContext false
         Sonoridad.registrar(c, f, j)
         fallidas -= id
@@ -155,10 +151,10 @@ object AnalizadorBiblioteca {
             while (true) {
                 val f = (if (todo()) cola.values.firstOrNull() else null) ?: break
                 var r: Resultado
-                // Cancelar es para todos: si no iba para esta tanda, la canción se repite
+                // Se canceló sin parar la tanda (le cedió el turno a la que suena): la canción se repite
                 do {
                     if (!esperarTemperatura(c, seguir) || !seguir()) return false
-                    r = analizar(c, tablas, f)
+                    r = analizar(c, tablas, f, cede = true)
                 } while (r == Resultado.CANCELADO)
                 when (r) {
                     Resultado.CANCELADO -> {}
@@ -185,19 +181,15 @@ object AnalizadorBiblioteca {
         try {
             val tablas = BibliotecaCompartida.fuente(c).tablas
             val f = tablas.archivo(id) ?: return false
-            if (analizar(c, tablas, f) == Resultado.FALLO) fallidas += id
+            if (analizar(c, tablas, f, cede = false) == Resultado.FALLO) fallidas += id
             return !tablas.analisisDe(id)[ClaseAnalisis.HUELLA].isNullOrEmpty()
         } finally { corriendo.unlock() }
     }
 
     private enum class Resultado { HECHO, FALLO, CANCELADO }
 
-    private fun <T> conTurno(tarea: () -> T): T {
-        turnoDeAnalisis.acquire()
-        return try { tarea() } finally { turnoDeAnalisis.release() }
-    }
-
-    private fun analizar(c: Context, tablas: TablasBiblioteca, f: FilaArchivo): Resultado {
+    // `cede`: si hace falta medir la que suena, esta se deja a medias (CANCELADO) y quien llama la repite
+    private fun analizar(c: Context, tablas: TablasBiblioteca, f: FilaArchivo, cede: Boolean): Resultado {
         // Si con esta canción la app se cerró ya varias veces, se deja: si no, no pasaría nunca de ahí
         val intentos = intentosDe(tablas.estado(EN_CURSO), f.id) + 1
         if (intentos > INTENTOS) {
@@ -206,9 +198,12 @@ object AnalizadorBiblioteca {
             Log.w(TAG, "«${f.nombre}» se deja: la app se cerró $INTENTOS veces con ella")
             return Resultado.HECHO
         }
-        tablas.ponerEstado(mapOf(EN_CURSO to "${f.id};$intentos"))
-        val j = conTurno { MotorNepantla.analizarArchivo(c, uriDeArchivo(f)) }
-        tablas.ponerEstado(mapOf(EN_CURSO to null))
+        // Se anota ya con el turno: si la app se cierra mientras espera, esta canción no tuvo la culpa
+        val tarea = {
+            tablas.ponerEstado(mapOf(EN_CURSO to "${f.id};$intentos"))
+            MotorNepantla.analizarArchivo(c, uriDeArchivo(f)).also { tablas.ponerEstado(mapOf(EN_CURSO to null)) }
+        }
+        val j = if (cede) turnoDeAnalisis.tomarCediendo(f.id, MotorNepantla::cancelarAnalisisBiblioteca, tarea) else turnoDeAnalisis.tomar(tarea)
         val error = j?.optJSONObject("error")
         return when {
             j == null -> Resultado.FALLO
