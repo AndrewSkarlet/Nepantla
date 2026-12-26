@@ -520,7 +520,7 @@ pub const EXTENSIONES_SOPORTADAS: &[(&str, &str)] = &[
     ("dts", "DTS (Nepantla Codecs)"), ("dtshd", "DTS-HD (Nepantla Codecs)"),
     ("mpc", "Musepack (Nepantla Codecs)"), ("spx", "Speex (Nepantla Codecs)"),
     ("amr", "AMR (Nepantla Codecs)"), ("awb", "AMR-WB (Nepantla Codecs)"),
-    ("dsf", "DSD (DSF) → PCM en Core"), ("dff", "DSD (DSDIFF, sin DST) → PCM en Core"), ("iso", "SACD → PCM en Core"),
+    ("dsf", "DSD (DSF) → PCM en Core"), ("dff", "DSD (DSDIFF, también con DST) → PCM en Core"), ("iso", "SACD → PCM en Core"),
 ];
 
 pub fn formatos_soportados() -> serde_json::Value {

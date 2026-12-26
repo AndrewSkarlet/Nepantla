@@ -737,22 +737,24 @@ impl MediaSource for FlujoDsd {
     fn byte_len(&self) -> Option<u64> { Some(self.total * self.wv.canales as u64) }
 }
 
-/// El conversor DSD sobre lo que entrega otro lector (WavPack o SACD), que además dice los bloques dañados que ese notó
+/// El conversor DSD sobre lo que entrega otro lector (WavPack, SACD o DFF con DST), que además dice los bloques dañados que ese notó
 pub(crate) struct DsdConDanos {
     pub(crate) dsd: Box<dyn FuentePropia>,
     pub(crate) danos: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    /// Se puede ir al final sin recorrer el archivo. Si no, no se une con la pista que sigue: abrirlo tardaría segundos
+    pub(crate) final_a_mano: bool,
 }
 
 fn abrir_wavpack_dsd(wv: WavPack, frecuencia: u32, total: i64, posiciones: Vec<u64>, opciones: crate::dsd::OpcionesDsd) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
     // Hecho a una tubería, no dice cuánto dura
     let total = u64::try_from(total).map_err(|_| ErrorMotor::fatal("CODEC_NO_SOPORTADO", "WavPack DSD que no dice cuánto dura"))?;
     let bits_canal = total.checked_mul(8).ok_or_else(|| ErrorMotor::fatal("ARCHIVO_CORRUPTO", "WavPack DSD con una duración imposible"))?;
-    let cab = crate::dsd::CabeceraDsd { frecuencia, canales: wv.canales, bits_canal, datos: 0, metadatos: 0, posiciones };
+    let cab = crate::dsd::CabeceraDsd { frecuencia, canales: wv.canales, bits_canal, datos: 0, metadatos: 0, posiciones, dst: None };
     let danos = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
     let flujo = FlujoDsd { wv, total, pos: 0, en: Some(0), danos: danos.clone() };
     let (dsd, mut d) = crate::dsd::abrir_flujo(Box::new(flujo), &cab, "WV", opciones)?;
     d.decodificador = format!("libwavpack {} + {}", version_libwavpack(), d.decodificador);
-    Ok((Box::new(DsdConDanos { dsd, danos }), d))
+    Ok((Box::new(DsdConDanos { dsd, danos, final_a_mano: true }), d))
 }
 
 impl FuentePropia for DsdConDanos {
@@ -763,7 +765,7 @@ impl FuentePropia for DsdConDanos {
     fn fin_real(&self) -> Option<u64> { self.dsd.fin_real() }
     fn error_de_lectura(&self) -> bool { self.dsd.error_de_lectura() }
     fn danos_nuevos(&mut self) -> u32 { self.danos.swap(0, std::sync::atomic::Ordering::Relaxed) }
-    fn empalme(&mut self) -> Option<crate::dsd::Empalme> { self.dsd.empalme() }
+    fn empalme(&mut self) -> Option<crate::dsd::Empalme> { if self.final_a_mano { self.dsd.empalme() } else { None } }
     fn seguir_a(&mut self, anterior: &crate::dsd::Empalme) { self.dsd.seguir_a(anterior) }
 }
 

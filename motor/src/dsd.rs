@@ -13,7 +13,7 @@
 //!   (coeficientes, colas y productos) van en f32 y se pasa a f64 al entregar; la etapa A (las
 //!   tablas por byte) sigue en f64. La diferencia contra f64 queda bajo −130 dBFS (tono de 1 kHz
 //!   a −6 y a −60 dBFS, DSD64 a DSD256) y el silencio sigue siendo 0.0 exacto.
-//! - DST (DSD comprimido) no se soporta en un DFF; en un SACD lo descomprime `sacd`. DoP queda para después.
+//! - El DST (DSD comprimido) lo descomprimen `sacd` y `dff_dst` antes de llegar aquí. DoP queda para después.
 
 use std::io::{Seek, SeekFrom};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
@@ -1224,7 +1224,7 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
 
 /// Error al leer la cabecera. Solo es culpa del archivo si se acaba antes de tiempo o si manda a
 /// una posición imposible; lo demás es del almacenamiento (la app reintenta una vez)
-fn error_lectura(e: std::io::Error) -> ErrorMotor {
+pub(crate) fn error_lectura(e: std::io::Error) -> ErrorMotor {
     use std::io::ErrorKind::{InvalidInput, UnexpectedEof};
     match e.kind() {
         UnexpectedEof | InvalidInput => ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("El DSD está dañado o incompleto: {e}")),
@@ -1260,6 +1260,8 @@ pub struct CabeceraDsd {
     pub metadatos: u64,
     /// Posiciones de los canales (DSF las declara por tipo); vacío = por cantidad
     pub posiciones: Vec<u64>,
+    /// DFF con DST: dónde están las tramas. Entonces `datos` es 0
+    pub dst: Option<crate::dff_dst::Donde>,
 }
 
 /// Bloque DSF por canal: el estándar usa 4096 bytes; más de 1 MiB no es un DSF real
@@ -1328,7 +1330,7 @@ pub fn cabecera_dsf(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, u64), Error
         _ => Vec::new(),
     };
     let posiciones = if posiciones.len() == canales { posiciones } else { Vec::new() };
-    Ok((CabeceraDsd { frecuencia, canales, bits_canal: muestras, datos, metadatos, posiciones }, bloque))
+    Ok((CabeceraDsd { frecuencia, canales, bits_canal: muestras, datos, metadatos, posiciones, dst: None }, bloque))
 }
 
 fn u32_be(r: &mut dyn MediaSource) -> Result<u32, ErrorMotor> {
@@ -1347,7 +1349,7 @@ fn u64_be(r: &mut dyn MediaSource) -> Result<u64, ErrorMotor> {
 /// id3_dff en metadatos.rs: un archivo con más no es un DSDIFF real
 pub const MAX_BLOQUES_DFF: usize = 256;
 
-fn corrupto(texto: impl Into<String>) -> ErrorMotor {
+pub(crate) fn corrupto(texto: impl Into<String>) -> ErrorMotor {
     ErrorMotor::fatal("ARCHIVO_CORRUPTO", texto)
 }
 
@@ -1380,6 +1382,7 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
     }
     let fin = sumar(12, tam_frm)?;
     let (mut frecuencia, mut canales, mut datos, mut tam_datos, mut id3) = (0u32, 0usize, 0u64, 0u64, None);
+    let mut dst: Option<crate::dff_dst::Donde> = None;
     let mut pos = 16u64;
     let mut bloques = 0;
     while sumar(pos, 12)? <= fin {
@@ -1394,7 +1397,7 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
             // Archivo cortado: FRM8 cuenta bloques que van después del audio (un ID3, comentarios)
             // y ya no están. Con el audio localizado se abre igual: suena hasta donde hay datos
             // y avisa ARCHIVO_INCOMPLETO
-            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && datos != 0 => break,
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && (datos != 0 || dst.is_some()) => break,
             Err(e) => return Err(error_lectura(e)),
         }
         let id: [u8; 4] = std::array::from_fn(|i| cabecera[i]);
@@ -1425,8 +1428,9 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
                             f.read_exact(&mut b).map_err(error_lectura)?;
                             canales = u16::from_be_bytes(b) as usize;
                         }
-                        b"CMPR" if &etiqueta(f)? != b"DSD " => {
-                            return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", "DSDIFF comprimido (DST): no soportado"));
+                        // Si es DST lo dice también el bloque de los datos
+                        b"CMPR" if ![*b"DSD ", *b"DST "].contains(&etiqueta(f)?) => {
+                            return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", "DSDIFF con una compresión que no se conoce"));
                         }
                         _ => {}
                     }
@@ -1441,21 +1445,41 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
                 datos = contenido;
                 tam_datos = tam;
             }
-            b"DST " => return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", "DSDIFF comprimido (DST): no soportado")),
+            b"DST " => {
+                let fin_dst = sumar(contenido, tam)?;
+                if fin_dst > fin {
+                    return Err(corrupto("DSDIFF con el bloque de datos más largo que el archivo declarado"));
+                }
+                // Lo primero es FRTE: cuántas tramas hay, y cuántas van en un segundo
+                let (id, tam_frte) = (etiqueta(f)?, u64_be(f)?);
+                if &id != b"FRTE" || tam_frte < 6 {
+                    return Err(corrupto("DSDIFF con DST que no dice cuántas tramas tiene"));
+                }
+                let tramas = u32_be(f)?;
+                let mut b = [0u8; 2];
+                f.read_exact(&mut b).map_err(error_lectura)?;
+                let por_segundo = u16::from_be_bytes(b);
+                dst = Some(crate::dff_dst::Donde { tramas, por_segundo, inicio: bloque_siguiente(contenido, tam_frte)?, fin: fin_dst, indice: None });
+            }
+            b"DSTI" => if let Some(d) = &mut dst { d.indice = Some((contenido, tam)) },
             b"ID3 " => id3 = Some((contenido, tam)),
             _ => {}
         }
         pos = bloque_siguiente(pos, tam)?;
     }
-    if frecuencia == 0 || canales == 0 || datos == 0 || tam_datos == 0 {
+    if frecuencia == 0 || canales == 0 || dst.is_none() && (datos == 0 || tam_datos == 0) {
         return Err(corrupto("DSDIFF sin frecuencia, canales o datos"));
     }
     if canales > 8 {
         return Err(corrupto(format!("DSD con {canales} canales")));
     }
+    if let Some(d) = dst {
+        let bits_canal = d.bytes_por_trama(frecuencia)? as u64 * 8 * d.tramas as u64;
+        return Ok((CabeceraDsd { frecuencia, canales, bits_canal, datos: 0, metadatos: 0, posiciones: Vec::new(), dst }, id3));
+    }
     let bits_canal = (tam_datos / canales as u64).checked_mul(8)
         .ok_or_else(|| corrupto("DSDIFF con un bloque de datos imposible"))?;
-    Ok((CabeceraDsd { frecuencia, canales, bits_canal, datos, metadatos: 0, posiciones: Vec::new() }, id3))
+    Ok((CabeceraDsd { frecuencia, canales, bits_canal, datos, metadatos: 0, posiciones: Vec::new(), dst: None }, id3))
 }
 
 pub fn abrir(tipo: Tipo, fuente: Box<dyn MediaSource>) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
@@ -1472,6 +1496,9 @@ pub fn abrir_con(tipo: Tipo, mut fuente: Box<dyn MediaSource>, opciones: Opcione
         }
         _ => {
             let (c, _) = cabecera_dff(&mut *fuente)?;
+            if c.dst.is_some() {
+                return crate::dff_dst::abrir(fuente, &c, opciones);
+            }
             (c, Disposicion::Entrelazada, "DFF")
         }
     };
