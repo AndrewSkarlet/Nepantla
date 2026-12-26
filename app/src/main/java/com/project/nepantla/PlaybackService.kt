@@ -46,6 +46,7 @@ class PlaybackService : MediaSessionService() {
         if (BuildConfig.DEBUG) {
             android.os.StrictMode.setThreadPolicy(android.os.StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build())
         }
+        RegistroErrores.instalar(this)
         AjustesAudio.iniciar(this)
         MotorNepantla.iniciar(this)
         Sonoridad.iniciar(this) // base de datos del análisis de ReplayGain

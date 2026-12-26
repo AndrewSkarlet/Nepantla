@@ -253,9 +253,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val eq = eqEnviado[token] ?: return
         val el = tokens[token] ?: return
         DiagnosticoReproduccion.registrar("ECUALIZADOR", NivelDiag.INFO, "EQ_PISTA_APLICADO",
-            "«${el.item.mediaMetadata.title ?: el.item.mediaId}»: ${eq.descripcion()}",
+            "Ecualizador: ${eq.descripcion()}",
             if (motivo == "EDICION") OrigenDiag.USUARIO else OrigenDiag.AUTOMATICO,
-            eq.aJson().put("token", token).put("motivo", motivo).put("playlist_origen", el.item.playlistOrigen ?: org.json.JSONObject.NULL),
+            eq.aJson().put("cancion", DiagnosticoReproduccion.cancionDe(el.item)).put("token", token).put("motivo", motivo).put("playlist_origen", el.item.playlistOrigen ?: org.json.JSONObject.NULL),
             pista = el.item.mediaId)
     }
 
@@ -1037,7 +1037,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 fallidas += el
                 if (porLaRed(el)) avisar("«${el.item.mediaMetadata.title}» no llegó del otro teléfono (${Telefonos.red?.biblioteca?.ultimoFallo ?: mensaje})")
                 DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.ADVERTENCIA, "SALTO_AUTOMATICO_POR_ERROR",
-                    "Se salta «${el.item.mediaMetadata.title}» ($causa)", OrigenDiag.AUTOMATICO, datos = datos, pista = el.item.mediaId)
+                    "Se salta la pista ($causa)", OrigenDiag.AUTOMATICO, datos = datos.put("cancion", DiagnosticoReproduccion.cancionDe(el.item)), pista = el.item.mediaId)
                 if (enPreparacion) {
                     principal.post { revisarSiguiente() } // prepara la que sigue a la mala
                 } else {

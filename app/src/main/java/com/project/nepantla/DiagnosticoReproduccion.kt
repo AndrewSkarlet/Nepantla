@@ -133,7 +133,7 @@ object DiagnosticoReproduccion {
         sesion: Long? = null,
         pista: String? = null
     ) {
-        ConsolaDepuracion.anotar(categoria, nivel, codigo, descripcion)
+        ConsolaDepuracion.anotar(categoria, nivel, codigo, descripcion, datos?.optJSONObject("cancion")?.textoONulo("titulo"))
         val g = activa ?: return
         runCatching {
             g.cola.poner(EventoDiag(
@@ -248,7 +248,8 @@ object DiagnosticoReproduccion {
     @OptIn(UnstableApi::class)
     fun versionMedia3(): String = MediaLibraryInfo.VERSION
 
-    private fun cancionDe(item: MediaItem?): JSONObject? = item?.let {
+    // Todo lo que identifica a una canción va en un objeto «cancion», nunca en la descripción: así se puede quitar al exportar
+    internal fun cancionDe(item: MediaItem?): JSONObject? = item?.let {
         JSONObject().apply {
             put("titulo", it.mediaMetadata.title?.toString() ?: JSONObject.NULL)
             put("artista", it.mediaMetadata.artist?.toString() ?: JSONObject.NULL)
@@ -493,13 +494,7 @@ class OyenteReproduccion(private val player: Player) : Player.Listener {
     private val d = DiagnosticoReproduccion
 
     private fun datosCancion(item: MediaItem?) = JSONObject().apply {
-        item?.let {
-            put("cancion", JSONObject().apply {
-                put("titulo", it.mediaMetadata.title?.toString() ?: JSONObject.NULL)
-                put("artista", it.mediaMetadata.artist?.toString() ?: JSONObject.NULL)
-                put("media_id", it.mediaId)
-            })
-        }
+        d.cancionDe(item)?.let { put("cancion", it) }
     }
 
     private fun copiarDuracion() {

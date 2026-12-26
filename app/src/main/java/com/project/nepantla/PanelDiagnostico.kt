@@ -305,7 +305,6 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
     val archivos = remember(version) { DiagnosticoReproduccion.listar(context) }
     var exportando by remember { mutableStateOf<File?>(null) }
     var confirmarBorrado by remember { mutableStateOf(false) }
-    val alcance = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onCerrar,
         title = { BarrasDeHoja(ajustarBordes = false); Text("Historial de diagnósticos") },
@@ -348,45 +347,56 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
         ) { DiagnosticoReproduccion.borrarTodo(context); confirmarBorrado = false }
     }
     exportando?.let { archivo ->
-        // Bloque 6: títulos incluidos por defecto; solo se anonimizan los nombres Bluetooth
-        var incluirNombres by remember(archivo) { mutableStateOf(true) }
-        var incluirDispositivos by remember(archivo) { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { exportando = null },
-            title = { BarrasDeHoja(ajustarBordes = false); Text("Exportar informe") },
-            text = {
-                Column {
-                    Text("Se comparte el informe (.nadreport) y una versión legible (.txt). Nunca incluye audio ni rutas.")
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp).alternable(incluirNombres) { incluirNombres = it }) {
-                        Text("Incluir títulos y nombres de archivo", modifier = Modifier.weight(1f))
-                        Interruptor(checked = incluirNombres, onCheckedChange = null)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp).alternable(incluirDispositivos) { incluirDispositivos = it }) {
-                        Text("Incluir nombres de dispositivos al exportar", modifier = Modifier.weight(1f))
-                        Interruptor(checked = incluirDispositivos, onCheckedChange = null)
-                    }
-                    Text("Apagado: los nombres Bluetooth se cambian por «Bluetooth». Los de USB se quedan.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    // La preparación del informe va fuera del hilo principal
-                    alcance.launch {
-                        try {
-                            DiagnosticoReproduccion.compartir(context, archivo, incluirNombres, incluirDispositivos)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Throwable) {
-                            Toast.makeText(context, "No se pudo exportar: ${e.message}", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                    exportando = null
-                }) { Text("Compartir") }
-            },
-            dismissButton = { TextButton(onClick = { exportando = null }) { Text("Cancelar") } }
-        )
+        DialogoExportar("Exportar informe", onCerrar = { exportando = null }) { incluirNombres, incluirDispositivos ->
+            DiagnosticoReproduccion.compartir(context, archivo, incluirNombres, incluirDispositivos)
+        }
     }
+}
+
+// Qué nombres van en lo que se comparte. Los títulos, incluidos de entrada; los Bluetooth, no: pueden ser personales
+@Composable
+internal fun DialogoExportar(titulo: String, onCerrar: () -> Unit, onCompartir: suspend (incluirNombres: Boolean, incluirDispositivos: Boolean) -> Unit) {
+    val context = LocalContext.current
+    val alcance = rememberCoroutineScope()
+    var incluirNombres by remember { mutableStateOf(true) }
+    var incluirDispositivos by remember { mutableStateOf(false) }
+    var preparando by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        title = { BarrasDeHoja(ajustarBordes = false); Text(titulo) },
+        text = {
+            Column {
+                Text("Se comparte el informe (.nadreport) y una versión legible (.txt). Nunca incluye audio ni rutas.")
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp).alternable(incluirNombres) { incluirNombres = it }) {
+                    Text("Incluir títulos y nombres de archivo", modifier = Modifier.weight(1f))
+                    Interruptor(checked = incluirNombres, onCheckedChange = null)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp).alternable(incluirDispositivos) { incluirDispositivos = it }) {
+                    Text("Incluir nombres de dispositivos al exportar", modifier = Modifier.weight(1f))
+                    Interruptor(checked = incluirDispositivos, onCheckedChange = null)
+                }
+                Text("Apagado: los nombres Bluetooth se cambian por «Bluetooth». Los de USB se quedan.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            // Se cierra al terminar de prepararlo: antes, cerrarlo cancelaría la preparación
+            TextButton(enabled = !preparando, onClick = {
+                preparando = true
+                alcance.launch {
+                    try {
+                        onCompartir(incluirNombres, incluirDispositivos)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        Toast.makeText(context, "No se pudo exportar: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                    onCerrar()
+                }
+            }) { Text(if (preparando) "Preparando…" else "Compartir") }
+        },
+        dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } }
+    )
 }
 
 private fun fechaDe(archivo: File): String {

@@ -1,14 +1,13 @@
-# Diagnóstico de reproducción — esquema 5
+# Diagnóstico de reproducción — esquema 6
 
-Informe público que se graba desde la etiqueta de formato del reproductor
-(«Grabar sesión»). Vive en `files/diagnostico_reproduccion` (máx. 40) y no se
-mezcla con el historial del Laboratorio (`files/historial_motor`, esquema 3).
+Informe que se graba en Nepantla Depuración o desde la etiqueta de formato del reproductor («Grabar sesión»).
+Vive en `files/diagnostico_reproduccion` (máx. 40). El de «Exportar reporte» es otro: está al final.
 
 ## Estructura
 
 | Campo | Qué es |
 |---|---|
-| `schema_version` | `5` (los de esquema 4 se migran al leerlos: `migrado_desde: 4`) |
+| `schema_version` | `6` (los de esquema 4 y 5 se migran al leerlos: `migrado_desde`) |
 | `tipo` | `NEPANTLA_DIAGNOSTICO_REPRODUCCION` |
 | `inicio`, `fin`, `zona_horaria` | Reloj de pared (ISO 8601) |
 | `aplicacion` | paquete, versión, `version_interfaz`, `commit_git`, `version_motor`, `version_media3` |
@@ -37,7 +36,10 @@ Cada motor llena solo lo que de verdad informa; el resto es `null`
 
 Todo lo identificable (título, artista, nombre de archivo) vive en objetos `cancion`;
 `InformeReproduccion.paraCompartir(..., incluirNombres = false)` los reemplaza por
-`{"oculta": true}`. Nunca se guardan rutas, audio ni nombres comerciales de dispositivos.
+`{"oculta": true}`. El título nunca va en `descripcion`: dos eventos lo llevaban hasta la interfaz 0.9.1
+(`EQ_PISTA_APLICADO` y `SALTO_AUTOMATICO_POR_ERROR`), y a las grabaciones de antes se les quita al exportar. Al
+exportar también se quitan las rutas y direcciones de los mensajes de error (`limpiarInforme`). Nunca lleva audio, y
+los nombres Bluetooth se cambian por «Bluetooth» salvo que se pidan.
 
 ## Eventos (esquema 5)
 
@@ -132,3 +134,26 @@ Desde 0.20.0, sin cambiar el número de esquema: las instantáneas (`instantanea
 `f32`), `factor_tiempo_real_promedio`, `factor_tiempo_real_min`, `subdesbordamientos_motor` y
 `subdesbordamientos_backend`. Las cifras son de esa pista, no de la sesión. En los demás formatos el
 campo no está.
+
+Desde la interfaz 0.9.1 las instantáneas ya no llevan `salida.exclusivo_pedido`: siempre era `null`.
+
+# «Exportar reporte» — `NEPANTLA_INFORME_DIAGNOSTICO_AUDIO`, esquema 5
+
+Nepantla Depuración › «Exportar reporte» comparte `nepantla-diagnostico-<fecha>.nadreport` (JSON) y el mismo contenido en `.txt`.
+No se guarda en el historial. Hasta la interfaz 0.8.2 solo salía un `.txt` con lo de la pantalla: este informe existía, pero nada lo pedía.
+Lo arma `InformeDiagnostico`; `motor` es el informe de Core (`motor/ESQUEMA_DIAGNOSTICO.md`), o `null` si no ha sonado nada.
+
+El esquema 5 agrega (`ReporteDepuracion.kt`):
+
+| Campo | Qué es |
+|---|---|
+| `momento`, `carga_porcentaje`, `foto_motor` | Si sonaba, la carga y `nativeEstado()` al exportar: trae las últimas transiciones y pistas con error |
+| `sistema` | Ahorro de energía, restricciones de batería y de segundo plano, estado térmico, batería, memoria, espacio y cuánto lleva abierta la app |
+| `cierres_anteriores` | Los 10 últimos cierres según Android (`ApplicationExitInfo`): incluye los nativos, por memoria y por no responder. `null` antes de Android 11 |
+| `ultimo_cierre`, `ultimo_error` | El último error que cerró la app, y el último que se anotó (`RegistroErrores`) |
+| `ajustes_audio` | Lo elegido en Audio |
+| `biblioteca` | Cuántos archivos de cada extensión y si Core los lee. Sin nombres |
+| `hilo_principal` | Cuánto tardaron las órdenes del reproductor |
+| `consumo` | Las mediciones guardadas |
+| `secciones` | `[{titulo, lineas}]`: lo que otra parte de la app quiera agregar (`SeccionReporte`) |
+| `consola` | Las últimas 500 líneas, del motor y de la app |

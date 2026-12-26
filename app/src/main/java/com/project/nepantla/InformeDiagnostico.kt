@@ -15,20 +15,24 @@ import java.util.TimeZone
 //
 // .nadreport = JSON versionado (para analizarlo con herramientas)
 // .txt       = el mismo contenido, legible por personas
+// Lo exporta Nepantla Depuración («Exportar reporte»); lo que no sabe el motor lo pone ReporteDepuracion.
 // Privacidad: incluye el título de la canción (se puede quitar al exportar); nunca rutas.
 // Solo los nombres de dispositivos Bluetooth se cambian por «Bluetooth» por defecto.
 object InformeDiagnostico {
     // 4 (0.13.0): el motor informa el ecualizador, bit_perfecta y el adelanto descartado; la
     // app agrega el perfil guardado. Los informes del esquema 3 se siguen leyendo (lo que
     // falta sale como «no informado»).
-    const val VERSION_ESQUEMA = 4
+    // 5 (interfaz 0.9.1): también sin sesión del motor («motor» es null), y con lo de ReporteDepuracion.
+    const val VERSION_ESQUEMA = 5
 
     class Informe(val json: JSONObject, val texto: String, val nombreBase: String)
 
-    // Crea el informe completo (con el nombre de la canción, para el historial
-    // local). Antes de compartir pasa por paraCompartir(), que lo quita si así se pide.
-    fun crear(context: Context, cancion: Cancion?): Informe? {
-        val motor = MotorNepantla.informe() ?: return null
+    // Crea el informe completo, con la canción (cancionDe). Antes de compartir pasa por paraCompartir(), que
+    // la quita si así se pide. Fuera del hilo principal.
+    fun crear(
+        context: Context, cancion: JSONObject?, carga: Double? = null, lineas: List<LineaConsola> = emptyList(), secciones: List<SeccionReporte> = emptyList()
+    ): Informe {
+        val motor = MotorNepantla.informe()
         val ahora = Date()
         val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(ahora)
         val json = JSONObject().apply {
@@ -51,15 +55,14 @@ object InformeDiagnostico {
                 put("nombre_de_archivo_incluido", cancion != null)
                 put("rutas_incluidas", false)
             })
-            put("cancion", if (cancion != null) JSONObject().apply {
-                put("titulo", cancion.titulo)
-                put("artista", cancion.artista)
-            } else JSONObject.NULL)
-            put("motor", motor)
-            put("perfil_salida", PerfilesSalida.aJson(motor.optJSONObject("salida")?.textoONulo("formato_aceptado")))
+            put("cancion", cancion ?: JSONObject.NULL)
+            put("motor", motor ?: JSONObject.NULL)
+            put("hilo_principal", MedidorHiloPrincipal.resumen())
+            put("perfil_salida", PerfilesSalida.aJson(motor?.optJSONObject("salida")?.textoONulo("formato_aceptado")))
             // El perfil del ecualizador que tiene guardado la app (JSON v1; null = ninguno)
             put("ecualizador_app", JSONObject().put("perfil", AjustesAudio.perfilEcualizador.ifEmpty { null } ?: JSONObject.NULL))
         }
+        ReporteDepuracion.agregar(context, json, MotorNepantla.estado(), carga, lineas, secciones)
         val nombreBase = "nepantla-diagnostico-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(ahora)
         return Informe(json, aTexto(json), nombreBase)
     }
@@ -76,6 +79,7 @@ object InformeDiagnostico {
             copia.optJSONObject("privacidad")?.put("nombre_de_archivo_incluido", false)
             copia.optJSONObject("privacidad")?.put("nombre_quitado_al_exportar", habia)
         }
+        limpiarInforme(copia, incluirNombre)
         return Informe(copia, aTexto(copia), original.nombreBase)
     }
 
@@ -102,7 +106,9 @@ object InformeDiagnostico {
 
     private fun motor0(j: JSONObject): JSONObject? = j.optJSONObject("motor")
 
-    fun aTexto(j: JSONObject): String = buildString {
+    fun aTexto(j: JSONObject): String = textoDelMotor(j) + textoReporteDepuracion(j)
+
+    private fun textoDelMotor(j: JSONObject): String = buildString {
         val app = j.optJSONObject("aplicacion")
         val disp = j.optJSONObject("dispositivo")
         val audio = j.optJSONObject("audio_android")
@@ -211,7 +217,7 @@ object InformeDiagnostico {
         appendLine("  Muestras limitadas: ${textoMuestrasLimitadas(rem, nivel)}")
         appendLine("  Margen: ${textoMargenAplicado(rem)}")
         appendLine("Búsquedas: ${textoBusquedas(m?.optJSONObject("busquedas"))} [medido: de pedirla a volver a sonar]")
-        appendLine("Hilo principal: ${MedidorHiloPrincipal.resumen()} [medido en la app]")
+        appendLine("Hilo principal: ${j.textoONulo("hilo_principal") ?: "desconocido"} [medido en la app]")
         appendLine("Callbacks de salida: ${v(sal, "callbacks")} (${v(sal, "callbacks_en_silencio")} en silencio) [medido por el motor]")
         appendLine("  Frames por callback: mín ${v(sal, "frames_por_callback_min")} · máx ${v(sal, "frames_por_callback_max")} · prom ${v(sal, "frames_por_callback_promedio")}")
         appendLine("  Frames pedidos ${v(sal, "frames_solicitados")} · escritos ${v(sal, "frames_escritos")} · audio ${v(sal, "frames_consumidos")} · silencio ${v(sal, "frames_silencio")}")
@@ -240,7 +246,8 @@ object InformeDiagnostico {
             appendLine("== Limitaciones conocidas ==")
             for (i in 0 until l.length()) appendLine("• ${l.getString(i)}")
         }
-        motor.optJSONArray("eventos")?.let { e ->
+        // Con la consola ya van ahí, junto con los de la app
+        motor.optJSONArray("eventos")?.takeIf { !j.has("consola") }?.let { e ->
             appendLine()
             appendLine("== Eventos (${e.length()}) ==")
             for (i in 0 until e.length()) e.getJSONObject(i).let {
@@ -265,7 +272,7 @@ object InformeDiagnostico {
 
     // ---------- Guardar y compartir ----------
 
-    fun guardar(context: Context, informe: Informe): Pair<File, File> =
+    private fun guardar(context: Context, informe: Informe): Pair<File, File> =
         ContextoInforme.copiaTemporal(context, "${informe.nombreBase}.nadreport", informe.json.toString(2)) to
             ContextoInforme.copiaTemporal(context, "${informe.nombreBase}.txt", informe.texto)
 

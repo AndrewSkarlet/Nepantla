@@ -67,7 +67,10 @@ fun avisoDeToques(toques: Int): String? = when (val faltan = TOQUES_PARA_DEPURAR
 
 enum class FuenteConsola(val titulo: String) { MOTOR("Motor"), APP("App") }
 
-data class LineaConsola(val ms: Long, val fuente: FuenteConsola, val aviso: Boolean, val codigo: String, val texto: String)
+data class LineaConsola(val ms: Long, val fuente: FuenteConsola, val aviso: Boolean, val codigo: String, val texto: String, val cancion: String? = null) {
+    // Con el título aparte se puede quitar al exportar
+    val conCancion: String get() = texto + (cancion?.let { " · «$it»" } ?: "")
+}
 
 enum class FiltroConsola(val titulo: String) {
     TODO("Todo"), MOTOR("Motor"), APP("App"), AVISOS("Avisos");
@@ -95,11 +98,11 @@ object ConsolaDepuracion {
     @Volatile var limpiadaMs = 0L
 
     // Desde cualquier hilo
-    fun anotar(categoria: String, nivel: NivelDiag, codigo: String, descripcion: String) {
+    fun anotar(categoria: String, nivel: NivelDiag, codigo: String, descripcion: String, cancion: String? = null) {
         if (!encendida) return
         synchronized(app) {
             if (app.size >= MAXIMO) app.removeFirst()
-            app.addLast(LineaConsola(System.currentTimeMillis(), FuenteConsola.APP, nivel != NivelDiag.INFO, codigo, "$categoria: $descripcion"))
+            app.addLast(LineaConsola(System.currentTimeMillis(), FuenteConsola.APP, nivel != NivelDiag.INFO, codigo, "$categoria: $descripcion", cancion))
         }
     }
 

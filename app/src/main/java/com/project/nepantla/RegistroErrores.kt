@@ -11,19 +11,27 @@ import java.util.Locale
 // En Ajustes > "Último error" se puede ver y copiar para mandarlo.
 object RegistroErrores {
     private const val ARCHIVO = "ultimo_error.txt"
+    // El último que cerró la app, aparte: antes lo tapaba el primer aviso de después («no pudo abrir…»)
+    private const val CIERRE = "ultimo_cierre.txt"
+    private var instalado = false
 
+    // Lo llaman la pantalla y el servicio: la música puede sonar sin que se haya abierto la pantalla
+    @Synchronized
     fun instalar(context: Context) {
+        if (instalado) return
+        instalado = true
         val app = context.applicationContext
         val anterior = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { hilo, error ->
             try {
                 val fecha = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-                File(app.filesDir, ARCHIVO).writeText(
+                val texto =
                     "Nepantla · $fecha\n" +
                         "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}\n" +
                         "Hilo: ${hilo.name}\n\n" +
                         error.stackTraceToString()
-                )
+                File(app.filesDir, CIERRE).writeText(texto)
+                File(app.filesDir, ARCHIVO).writeText(texto)
             } catch (_: Exception) {
             }
             anterior?.uncaughtException(hilo, error)
@@ -46,7 +54,11 @@ object RegistroErrores {
     fun leer(context: Context): String? =
         File(context.filesDir, ARCHIVO).takeIf { it.exists() }?.readText()
 
+    fun leerCierre(context: Context): String? =
+        File(context.filesDir, CIERRE).takeIf { it.exists() }?.readText()
+
     fun borrar(context: Context) {
+        File(context.filesDir, CIERRE).delete()
         File(context.filesDir, ARCHIVO).delete()
     }
 }
