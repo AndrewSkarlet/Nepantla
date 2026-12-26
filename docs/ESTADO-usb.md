@@ -1,13 +1,14 @@
-# Estado de USB exclusivo (rama `motor/usb-exclusivo`)
+# Estado de USB exclusivo (motor 0.35.0)
 
-Al **25 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
+Al **26 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Fuera de la RC, por decisión de Andrew (25 dic 2026). Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
 
 | # | Bloque | Estado |
 |---|---|---|
 | 1 | Leer el DAC: formatos, volumen y si sirve, en Nepantla Depuración | Hecho. Probado por Andrew con los EarPods y el KT (25 dic 2026) |
 | 2 | Sonar: prototipo a 24 bits y 48 kHz, siempre apagado al abrir la app | Suena en el Motorola con los EarPods, visto por adb (24 dic): a su velocidad, sin cortes al reproducir y al saltar, y las teclas mueven el volumen. Con la pantalla apagada 20 s siguió a su paso, pero no se leyeron los cortes. **Falta que Andrew lo escuche**, y el KT y el G8 |
-| 3 | Desconexión y salida | A medias: si se va el DAC, pausa y no pasa a la bocina; al salir pide reconectarlo. Falta no dejar tocar nada hasta entonces |
-| 4 | Más formatos, y el registro de formato, búfer y cortes | Falta |
+| 3 | Desconexión y salida | Hecho, sin probar en un teléfono. Si se va el DAC, pausa y no pasa a la bocina; al salir pide reconectarlo, y ni la música, ni la radio, ni PlaylistDJ suenan hasta entonces |
+| 4 | Más formatos, y el registro de formato, búfer y cortes | Hecho, probado solo con un DAC simulado. Cada canción va en su frecuencia, a 16, 24 o 32 bits |
+| 5 | DAC que llevan su propio reloj (asíncronos): leer su retorno | Falta, y sin aprobar. Hoy suenan sin hacerle caso, y con el tiempo puede haber cortes. Los de Andrew no lo piden |
 
 Después: AudioTrack, DoP y UPnP/DLNA, cada uno con su plan.
 
@@ -66,17 +67,25 @@ Leídos con el bloque 1:
 - La cadena no cambia: el USB entra donde se abre la salida (`salida::abrir`). Con el modo encendido, es el DAC o nada.
 - **Volumen**: antes de abrir la salida se pone el del DAC en −40 dB y se lee otra vez. Si no obedeció, lo baja Nepantla. Sube 25 dB por segundo como mucho y baja enseguida. Va de
   mudo a 0 dB en pasos de 2 dB, y lo mueven las teclas, la barra del reproductor y Nepantla Depuración. Si lo baja el DAC, la música sale exacta.
-- **Envíos** de 5 ms, con 50 ms en camino. Solo 48 kHz y 24 bits en 3 bytes; lo demás se convierte antes, como siempre.
-- En pausa se sigue mandando silencio, y eso gasta. Queda para el bloque 4.
+- **Envíos** de 5 ms, con 50 ms en camino.
+- **Frecuencia**: la de cada canción, si el DAC la tiene (`la_del_dac`, en `salida/plan.rs`). Si no: un múltiplo suyo; si no, la siguiente más alta; y si el DAC no llega, la que la
+  divide exacto o la más alta. Entre canciones de la misma frecuencia sigue el gapless; al cambiar de frecuencia hay un corte corto, porque el DAC se calla para cambiar el reloj.
+- **Bits**: siempre los mismos en un DAC, los que tengan más frecuencias (`descriptores::modos`). Una canción de 16 bits cabe exacta en 24.
+- Tras cambiar la frecuencia se pone otra vez el volumen, antes de mandar nada: un DAC puede volver a su máximo. Si no obedece, no suena.
+- **En pausa larga** no se manda nada.
+- **Registro**, en Nepantla Depuración y en su reporte: formato, búfer, paquetes perdidos, veces que el DAC se quedó sin música y lo más que tardó un envío.
+- Si Android cierra la app con el modo encendido, al abrirla no se sabe que falta reconectar el DAC.
 
-## Cómo probar el bloque 2
+## Cómo probar los bloques 2 a 4
 
 **Sin los audífonos puestos la primera vez.** Ajustes › Nepantla Depuración › DAC USB:
 
 1. Encender «Modo exclusivo» y dar play. Acercarse poco a poco: debe oírse bajo.
 2. Subir y bajar con las teclas y con la barra. Pausar, saltar, cambiar de canción, y apagar la pantalla unos minutos: sin cortes ni ruidos.
-3. Desconectar el DAC con la música sonando: pausa, y nada sale por la bocina.
-4. Apagar el modo, reconectar el DAC, y ver que Android vuelve a sonar.
+3. Poner seguidas una de 44.1 kHz, otra de 48 y, en el KT, una de 96: la fila «Ahora» dice la de cada una, suenan a su velocidad y el volumen no salta.
+4. Desconectar el DAC con la música sonando: pausa, y nada sale por la bocina.
+5. Apagar el modo y dar play sin reconectar: no suena, y dice por qué. Reconectar el DAC, y ver que Android vuelve a sonar.
+6. Al final, «Exportar reporte».
 
 ## Cómo probar el bloque 1
 

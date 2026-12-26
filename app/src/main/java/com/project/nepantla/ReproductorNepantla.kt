@@ -1309,7 +1309,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         tokenActual = token
         posicionMs = desdeMs
         sincronizador.buscar(desdeMs, ahora())
-        if (playWhenReady && !pedirFoco()) negarPorFoco()
+        if (playWhenReady && UsbDac.faltaReconectar(context)) negarReproduccion(RECONECTAR) else if (playWhenReady && !pedirFoco()) negarPorFoco()
         actualizarWakeLock()
         val remuestreo = configRemuestreo()
         val gan = ganancia(el)
@@ -1475,13 +1475,15 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // Android negó el foco: se queda en pausa (sin mandar nada al motor) y se avisa. No queda
     // nada pendiente de reanudar: el GAIN de una petición negada no llega.
-    private fun negarPorFoco() {
+    private fun negarPorFoco() = negarReproduccion("No se puede reproducir ahora: otra app tiene el audio (¿una llamada?)")
+
+    private fun negarReproduccion(motivo: String) {
         pausaPorFoco.cancelar()
         motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS
         playWhenReady = false
         MotorNepantla.pausar(true)
         actualizarWakeLock()
-        avisar("No se puede reproducir ahora: otra app tiene el audio (¿una llamada?)")
+        avisar(motivo)
         invalidateState()
     }
 
@@ -1686,7 +1688,10 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             reconexion.ordenDelUsuario()
             // Play o pausa del usuario: la pausa ya no es «por el foco»
             pausaPorFoco.cancelar()
-            if (playWhenReady && !pedirFoco()) {
+            if (playWhenReady && UsbDac.faltaReconectar(context)) {
+                // Al salir del USB exclusivo, el teléfono está mudo hasta reconectar el DAC
+                negarReproduccion(RECONECTAR)
+            } else if (playWhenReady && !pedirFoco()) {
                 // Foco negado (llamada en curso…): no se reproduce, se queda en pausa
                 negarPorFoco()
             } else if (playWhenReady) {

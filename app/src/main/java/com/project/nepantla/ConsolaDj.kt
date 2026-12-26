@@ -160,6 +160,11 @@ class ConsolaDj(context: Context) {
         .build()
 
     private fun pedirFoco(): Boolean {
+        // Con el DAC tomado, o todavía sin reconectar, Android la mandaría a la bocina o a ninguna parte
+        if (UsbDac.exclusivo != null || UsbDac.faltaReconectar(app)) {
+            aviso = if (UsbDac.exclusivo != null) "PlaylistDJ no suena en el modo USB exclusivo" else RECONECTAR
+            return false
+        }
         if (conFoco) return true
         conFoco = focoConcedido(audio?.requestAudioFocus(foco))
         if (!conFoco) aviso = "No se puede tocar ahora: otra app tiene el audio (¿una llamada?)"

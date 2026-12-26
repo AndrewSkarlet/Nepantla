@@ -27,12 +27,12 @@ import java.util.Locale
 import kotlin.concurrent.thread
 import kotlin.coroutines.resume
 
-// ---------- DAC USB (motor/usb-exclusivo, bloque 1) ----------
+// ---------- DAC USB ----------
 //
-// Qué es el DAC conectado y qué acepta, y el modo exclusivo (bloque 2): Nepantla le manda la música directo. Lo hace Core (motor/src/usb);
+// Qué es el DAC conectado y qué acepta, y el modo exclusivo: Nepantla le manda la música directo. Lo hace Core (motor/src/usb);
 // aquí, lo de Android: el permiso, tomarlo y soltarlo. En Nepantla Depuración.
 //
-// Quitárselo a Android lo deja mudo hasta reconectarlo (docs/ESTADO-usb.md): al salir se pide.
+// Quitárselo a Android lo deja mudo hasta reconectarlo (docs/ESTADO-usb.md): al salir se pide, y hasta entonces no se deja tocar nada.
 
 object UsbDac {
     // Lo último leído, para la pantalla y para «Exportar reporte»
@@ -78,6 +78,19 @@ object UsbDac {
         private set
     private class Tomado(val con: UsbDeviceConnection, val dispositivo: UsbDevice, val interfaces: List<UsbInterface>, val app: Context, val oyente: BroadcastReceiver)
     private var tomado: Tomado? = null
+    // Lo que contestó Core al entrar: en qué bits y a qué frecuencias se le manda
+    private var formato: FormatoDac? = null
+    // El DAC que se le quitó a Android y no se ha reconectado. Al reconectarlo, Android le pone otro nombre
+    private var sinReconectar: String? = null
+
+    // Android cree que suena, pero el DAC está mudo: mejor en pausa y decirlo. En el hilo principal
+    fun faltaReconectar(c: Context): Boolean {
+        val nombre = sinReconectar ?: return false
+        if (exclusivo != null) return false
+        val sigue = runCatching { manager(c)?.deviceList?.containsKey(nombre) == true }.getOrDefault(false)
+        if (!sigue) sinReconectar = null
+        return sigue
+    }
 
     private fun reproductor() = ReproductorNepantla.activo?.get()
 
@@ -94,12 +107,14 @@ object UsbDac {
             reproductor()?.pause()
             val nombre = d.productName?.trim()?.ifEmpty { null } ?: "DAC USB"
             val (t, queja) = withContext(Dispatchers.IO) { runCatching { tomar(app, d) }.getOrElse { null to "No se pudo usar el DAC (${it.javaClass.simpleName}). $RECONECTAR" } }
-            if (t == null) return fallo(queja ?: RECONECTAR)
+            // Se le haya quitado o no del todo: si sigue conectado, hay que reconectarlo
+            if (t == null) { if (queja == null || RECONECTAR in queja) sinReconectar = d.deviceName; return fallo(queja ?: RECONECTAR) }
             tomado = t
+            sinReconectar = d.deviceName
             volumen = VOLUMEN_INICIAL
             ContextCompat.registerReceiver(app, t.oyente, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED), ContextCompat.RECEIVER_EXPORTED)
             exclusivo = nombre
-            DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_EXCLUSIVO", "$nombre: directo, a 24 bits y 48 kHz")
+            DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_EXCLUSIVO", "$nombre: directo, ${formato?.let(::textoFormatoDac) ?: "formato desconocido"}")
             reproductor()?.alCambiarUsb()
         } finally {
             ocupado = false
@@ -121,7 +136,7 @@ object UsbDac {
             }
             val estado = MotorNepantla.usbEntrar(bytes, con.fileDescriptor)
             estado?.optJSONObject("error")?.let { return null to "${it.optString("mensaje")}. $RECONECTAR" }
-            if (estado == null) return null to "El motor no contestó. $RECONECTAR"
+            formato = estado?.let(::formatoDe) ?: return null to "El motor no contestó. $RECONECTAR"
             bien = true
             val oyente = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, i: Intent) {
@@ -175,7 +190,11 @@ object UsbDac {
     }
 
     // La salida mientras dure: es la del DAC, y no la que diga Android
-    fun plan(): ReglaSalida.Plan? = exclusivo?.let { ReglaSalida.Plan(48_000, "$it (USB exclusivo)", "Directo al DAC por USB, sin el mezclador de Android", flotante = false, bits24 = true) }
+    fun plan(): ReglaSalida.Plan? = exclusivo?.let { nombre -> formato?.let { planDelDac(nombre, it) } }
+
+    // Para la pantalla: a qué va ahora y si hubo cortes. Fuera del hilo principal
+    fun ahora(): String? = if (exclusivo == null) null else MotorNepantla.usbEstado()?.let(::textoAhoraDac)
+    fun resumenFormato(): String? = formato?.takeIf { exclusivo != null }?.let(::textoFormatoDac)
 
     private fun fallo(texto: String) { informe = emptyList(); aviso = texto }
 
@@ -219,6 +238,32 @@ const val RECONECTAR = "Desconecta el DAC y vuelve a conectarlo para oírlo otra
 const val PASOS_VOLUMEN = 30
 // −40 dB: el mismo con el que Core deja el DAC al entrar
 const val VOLUMEN_INICIAL = 10
+
+// En cuántos bits recibe la música, y a qué frecuencias
+data class FormatoDac(val bits: Int, val frecuencias: List<Int>)
+
+fun formatoDe(estado: JSONObject): FormatoDac? {
+    val f = estado.optJSONArray("frecuencias")?.let { l -> (0 until l.length()).map { l.optInt(it) }.filter { it > 0 } }.orEmpty()
+    return FormatoDac(estado.optInt("bits"), f).takeIf { f.isNotEmpty() && it.bits in setOf(16, 24, 32) }
+}
+
+fun textoFormatoDac(f: FormatoDac): String = "${f.bits} bits, a ${f.frecuencias.joinToString(", ") { textoKhz(it) }}"
+
+// 48 kHz, o la primera que tenga, para cuando no se sabe la de la canción
+fun planDelDac(nombre: String, f: FormatoDac) = ReglaSalida.Plan(
+    if (48_000 in f.frecuencias) 48_000 else f.frecuencias.first(), "$nombre (USB exclusivo)", "Directo al DAC por USB, sin el mezclador de Android",
+    bits16 = f.bits == 16, flotante = false, bits24 = f.bits == 24, frecuenciasDac = f.frecuencias
+)
+
+// Lo que mide Core mientras suena
+fun textoAhoraDac(e: JSONObject): String = buildList {
+    add(if (e.isNull("frecuencia")) "Sin frecuencia puesta" else "${e.optInt("bits")} bits a ${textoKhz(e.optInt("frecuencia"))}")
+    add("búfer de ${e.optInt("bufer_ms")} ms")
+    val (vacios, fallidos) = e.optLong("vaciados") to e.optLong("fallidos")
+    add(if (vacios == 0L && fallidos == 0L) "sin cortes" else "cortes: $vacios por tardar, $fallidos paquetes perdidos de ${e.optLong("paquetes")}")
+    add("lo más que tardó un envío: ${e.optInt("peor_espera_ms")} ms")
+    add(if (e.optBoolean("volumen_del_dac")) "el volumen lo baja el DAC" else "el volumen lo baja Nepantla")
+}.joinToString(" · ")
 
 // 2 dB por paso, de −58 a 0. 0 = mudo
 fun centesimasDe(paso: Int): Int = if (paso <= 0) Int.MIN_VALUE else (paso.coerceAtMost(PASOS_VOLUMEN) - PASOS_VOLUMEN) * 200

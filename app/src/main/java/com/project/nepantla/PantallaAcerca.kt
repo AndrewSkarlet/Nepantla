@@ -97,6 +97,10 @@ val NOVEDADES = listOf(
         "La interfaz 1.6.1 ahora es la 0.8.1. Las de antes conservan aquí el número que tenían.",
         "«Acerca de» separa el ecosistema Nepantla de las tecnologías externas, con la versión de cada una."
     ),
+    "Interfaz 0.8.3" to listOf(
+        "Nepantla Depuración › DAC USB muestra a qué va el DAC, su búfer y si hubo cortes.",
+        "Al salir del modo exclusivo no se reproduce nada hasta reconectar el DAC, y se dice por qué."
+    ),
     "Interfaz 0.8.2" to listOf(
         "Al buscar fotos, descripciones o artistas, el texto del avance ya no parpadea ni dice que espera el Wi-Fi cuando no es eso.",
         "La búsqueda va más rápido, sin pasar del límite de MusicBrainz."
@@ -153,6 +157,10 @@ val NOVEDADES = listOf(
         "Seis modos de repetición, discos y lados de vinilo, y etiquetas de Single y EP.",
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
+    ),
+    "Motor 0.35.0" to listOf(
+        "USB exclusivo (prototipo, apagado al abrir la app): la música va directo al DAC, cada canción en su frecuencia si el DAC la tiene.",
+        "Empieza a −40 dB, y si el DAC se desconecta, pausa sin pasar a la bocina."
     ),
     "Motor 0.34.6" to listOf("Salida por AudioTrack, opcional. Si no abre, la música sigue por AAudio."),
     "Motor 0.34.5" to listOf(

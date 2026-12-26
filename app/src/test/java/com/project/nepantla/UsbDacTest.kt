@@ -42,5 +42,25 @@ class UsbDacTest {
         UsbDac.fijarVolumen(30); assertEquals(VOLUMEN_INICIAL, UsbDac.volumen)
     }
 
+    // Core escoge la frecuencia de cada canción entre estas (motor/src/salida/plan.rs)
+    @Test fun `el plan lleva las frecuencias del DAC`() {
+        val f = formatoDe(JSONObject("""{"bits":24,"frecuencias":[44100,48000,96000],"frecuencia":48000}"""))!!
+        assertEquals("24 bits, a 44.1 kHz, 48 kHz, 96 kHz", textoFormatoDac(f))
+        val plan = planDelDac("KT", f)
+        val j = JSONObject(plan.aJson())
+        assertEquals("[44100,48000,96000]", j.getJSONArray("frecuencias_dac").toString())
+        assertEquals(listOf(48_000, true, false, false), listOf(j.getInt("mezclador_hz"), j.getBoolean("bits_24"), j.getBoolean("bits_16"), j.getBoolean("flotante")))
+        assertTrue(plan.mismaSalidaQue(planDelDac("KT", f)) && !plan.mismaSalidaQue(planDelDac("KT", f.copy(frecuencias = listOf(48_000)))))
+        assertEquals("sin 48 kHz, la primera", 44_100, planDelDac("X", FormatoDac(16, listOf(44_100))).mezcladorHz)
+        assertEquals(null, formatoDe(JSONObject("""{"bits":24,"frecuencias":[]}""")))
+        assertEquals(null, formatoDe(JSONObject("""{"error":{"mensaje":"no"}}""")))
+    }
+
+    @Test fun `lo que mide mientras suena`() {
+        fun estado(extra: String) = JSONObject("""{"bits":24,"frecuencia":44100,"bufer_ms":50,"paquetes":9000,"peor_espera_ms":7,"volumen_del_dac":true,$extra}""")
+        assertEquals("24 bits a 44.1 kHz · búfer de 50 ms · sin cortes · lo más que tardó un envío: 7 ms · el volumen lo baja el DAC", textoAhoraDac(estado(""""vaciados":0,"fallidos":0""")))
+        assertTrue("cortes: 2 por tardar, 3 paquetes perdidos de 9000" in textoAhoraDac(estado(""""vaciados":2,"fallidos":3""")))
+    }
+
     @Test fun `si no se pudo leer, no se inventa nada`() = assertTrue(textoDac("X", JSONObject("""{"error":{"codigo":"USB_DESCRIPTORES","mensaje":"No tiene audio"}}""")).isEmpty())
 }

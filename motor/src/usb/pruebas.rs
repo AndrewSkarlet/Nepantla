@@ -41,7 +41,7 @@ pub(super) fn uac1() -> Vec<u8> {
 }
 
 /// UAC2: 32 bits y DSD, con selector de reloj
-fn uac2() -> Vec<u8> {
+pub(super) fn uac2() -> Vec<u8> {
     let general = |formatos: u32| { let f = formatos.to_le_bytes(); con_largo(&[0x24, 1, 1, 0, 1, f[0], f[1], f[2], f[3], 2, 3, 0, 0, 0, 0]) };
     let extremos = || [con_largo(&[5, 0x01, 0x05, 0x00, 0x0C, 1]), con_largo(&[5, 0x81, 0x11, 4, 0, 4])].concat();
     aparato(0x0200, &[
@@ -95,7 +95,7 @@ fn uno_de_clase_1() {
     assert_eq!((s.extremo.direccion, s.extremo.sincronia, s.extremo.max_bytes), (1, Sincronia::Asincrono, 0x246));
     assert_eq!(s.retorno.map(|r| r.direccion), Some(0x81));
     assert_eq!(s.volumen, [Volumen { unidad: 2, canales: vec![1, 2], silencio: vec![0] }], "el del micrófono no");
-    assert_eq!(compatible(&d, None), Compatible { si: Some(true), motivo: "24 bits a 48 kHz, estéreo".into(), con: Some((1, 2)) });
+    assert_eq!(compatible(&d, None), Compatible { si: Some(true), motivo: "24 bits, estéreo, a 48, 96 kHz".into(), frecuencias: vec![48_000, 96_000] });
     let c = consultar(&d, &mut dac(false));
     assert_eq!(c.volumen[0], NivelDac { unidad: 2, canal: 1, actual_db: None, minimo_db: -60.0, maximo_db: 6.0, paso_db: 1.0, silenciado: None });
     assert_eq!((c.volumen.len(), c.errores.len()), (2, 0));
@@ -118,7 +118,27 @@ fn uno_de_clase_2() {
     assert_eq!(compatible(&d, Some(&c)).si, Some(true));
     assert!(m.pedidos.iter().all(|p| p.0 == 0xA1), "solo lecturas");
     m.frecuencias = vec![(44_100, 44_100, 0)];
+    assert_eq!(compatible(&d, Some(&consultar(&d, &mut m))).frecuencias, [44_100]);
+    m.frecuencias = vec![(8_000, 16_000, 0)];
     assert_eq!(compatible(&d, Some(&consultar(&d, &mut m))).si, Some(false));
+}
+
+/// Los dos DAC de Andrew, como dicen sus lecturas (docs/ESTADO-usb.md), y los casos en que hay que escoger
+#[test]
+fn en_que_bits_y_a_que_frecuencias() {
+    let base = leer(&uac1()).unwrap();
+    let con = |l: &[(u8, u8, &[u32])]| {
+        let mut d = base.clone();
+        d.salidas = l.iter().map(|(bits, bytes, hz)| Salida { bits: *bits, bytes_por_muestra: *bytes, frecuencias: Frecuencias::Lista(hz.to_vec()), ..base.salidas[1].clone() }).collect();
+        let (b, m) = modos(&d, None);
+        (b, m.iter().map(|m| (m.hz, m.salida)).collect::<Vec<_>>())
+    };
+    assert_eq!(con(&[(24, 3, &[44_100, 48_000]), (16, 2, &[44_100, 48_000])]), (24, vec![(44_100, 0), (48_000, 0)]));
+    assert_eq!(con(&[(16, 2, &[44_100, 48_000, 96_000]), (24, 3, &[44_100, 48_000, 96_000])]), (24, vec![(44_100, 1), (48_000, 1), (96_000, 1)]));
+    assert_eq!(con(&[(24, 4, &[48_000, 96_000]), (32, 4, &[48_000, 96_000])]).0, 32, "empatan: los mayores");
+    assert_eq!(con(&[(24, 4, &[48_000, 96_000]), (32, 4, &[48_000])]), (24, vec![(48_000, 0), (96_000, 0)]), "el que tiene más frecuencias");
+    assert_eq!(con(&[(16, 2, &[48_000])]), (16, vec![(48_000, 0)]), "solo 16");
+    assert_eq!(con(&[(20, 3, &[48_000])]).1, [], "no se sabe mandar");
 }
 
 #[test]

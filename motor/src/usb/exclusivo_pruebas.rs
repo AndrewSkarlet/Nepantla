@@ -15,8 +15,8 @@ struct Visto {
     con_db: Vec<i16>,
     paquetes: Vec<u32>,
 }
-struct Falso { visto: Arc<Mutex<Visto>>, obedece: bool, se_va_tras: usize, uac2: bool }
-struct Tubo { visto: Arc<Mutex<Visto>>, fuera: VecDeque<()>, se_va_tras: usize }
+struct Falso { visto: Arc<Mutex<Visto>>, obedece: bool, se_va_tras: usize, uac2: bool, reloj: AtomicU32 }
+struct Tubo { visto: Arc<Mutex<Visto>>, fuera: VecDeque<()>, se_va_tras: usize, ancho: usize }
 
 impl Puerto for Falso {
     fn leer(&self, _t: u8, pedido: u8, valor: u16, indice: u16, d: &mut [u8]) -> Result<usize, String> {
@@ -26,9 +26,15 @@ impl Puerto for Falso {
             (false, 0x82, 2, 2) => (-50 * 256i16).to_le_bytes().to_vec(),
             (false, 0x83, 2, 2) => 0i16.to_le_bytes().to_vec(),
             (false, 0x84, 2, 2) => 256i16.to_le_bytes().to_vec(),
+            // El reloj de uac2(): el 10, detrás del selector
+            (true, 1, 1, 11) => vec![2],
+            (true, 1, 1, 10) => self.reloj.load(Relaxed).to_le_bytes().to_vec(),
+            (true, 2, 1, 10) => [vec![2, 0], [44_100u32, 44_100, 0, 48_000, 192_000, 0].iter().flat_map(|x| x.to_le_bytes()).collect()].concat(),
+            (true, 2, 2, 2) => [1i16, -127 * 256, 0, 128].iter().flat_map(|x| x.to_le_bytes()).collect(),
             _ => return Err("EPIPE".into()),
         };
-        d[..r.len()].copy_from_slice(&r);
+        let r = &r[..r.len().min(d.len())];
+        d[..r.len()].copy_from_slice(r);
         Ok(r.len())
     }
     fn escribir(&self, t: u8, _p: u8, valor: u16, indice: u16, d: &[u8]) -> Result<(), String> {
@@ -37,21 +43,33 @@ impl Puerto for Falso {
             let x = i16::from_le_bytes([d[0], d[1]]);
             if self.obedece { v.db[(valor & 3) as usize] = x; }
             v.hechos.push("volumen".into());
-        } else { v.hechos.push(format!("escribir {t:02x} {valor:04x} {d:?}")); }
+        } else {
+            if self.uac2 && indice >> 8 == 10 { self.reloj.store(u32::from_le_bytes(d.try_into().unwrap()), Relaxed); }
+            v.hechos.push(format!("escribir {t:02x} {valor:04x} {d:?}"));
+        }
         Ok(())
     }
-    fn alterno(&self, i: u8, a: u8) -> Result<(), String> { self.visto.lock().unwrap().hechos.push(format!("alterno {i}.{a}")); Ok(()) }
-    fn ritmo(&self, _: &Extremo) -> Result<u32, String> { Ok(1_000) }
-    fn flujo(&self, _: &Extremo) -> Box<dyn Isocrono> { Box::new(Tubo { visto: self.visto.clone(), fuera: VecDeque::new(), se_va_tras: self.se_va_tras }) }
+    fn alterno(&self, i: u8, a: u8) -> Result<(), String> { 
+        let mut v = self.visto.lock().unwrap();
+        v.hechos.push(format!("alterno {i}.{a}"));
+        // Como un DAC que al cambiar vuelve a su volumen de fábrica
+        if a == 0 && self.obedece { v.db = [0; 3]; }
+        Ok(())
+    }
+    fn ritmo(&self, _: &Extremo) -> Result<u32, String> { Ok(if self.uac2 { 8_000 } else { 1_000 }) }
+    fn flujo(&self, _: &Extremo) -> Box<dyn Isocrono> { Box::new(Tubo { visto: self.visto.clone(), fuera: VecDeque::new(), se_va_tras: self.se_va_tras, ancho: if self.uac2 { 4 } else { 3 } }) }
 }
 impl Isocrono for Tubo {
     fn enviar(&mut self, paquetes: &[u32], datos: &[u8]) -> Result<(), Perdido> {
         assert_eq!(paquetes.iter().sum::<u32>() as usize, datos.len());
         let mut v = self.visto.lock().unwrap();
         if v.paquetes.len() >= self.se_va_tras { return Err(Perdido("ENODEV".into())); }
-        let db = v.db[1].max(v.db[2]);
+        let db = *if self.ancho == 4 { &v.db[..1] } else { &v.db[1..] }.iter().max().unwrap();
         v.paquetes.extend(paquetes);
-        for m in datos.chunks_exact(3) { v.muestras.push(i32::from_le_bytes([0, m[0], m[1], m[2]]) >> 8); v.con_db.push(db); }
+        for m in datos.chunks_exact(self.ancho) {
+            v.muestras.push(if self.ancho == 4 { i32::from_le_bytes(m.try_into().unwrap()) } else { i32::from_le_bytes([0, m[0], m[1], m[2]]) >> 8 });
+            v.con_db.push(db);
+        }
         self.fuera.push_back(());
         Ok(())
     }
@@ -60,23 +78,96 @@ impl Isocrono for Tubo {
 
 fn falso(obedece: bool, se_va_tras: usize) -> (Arc<Falso>, Arc<Mutex<Visto>>) {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    (Arc::new(Falso { visto: visto.clone(), obedece, se_va_tras, uac2: false }), visto)
+    (Arc::new(Falso { visto: visto.clone(), obedece, se_va_tras, uac2: false, reloj: AtomicU32::new(48_000) }), visto)
 }
+const FRECUENCIA: u32 = 48_000;
 const PETICION: Peticion = Peticion { frecuencia: FRECUENCIA, canales: 2, rendimiento: 0, formato: codigos::FORMATO_I24, dispositivo: None, backend: crate::salida::Backend::AAudio };
 /// Casi a tope, con valores exactos de 24 bits
 const FUERTE: i32 = 8_000_000;
 
-fn sonar(e: &Arc<Exclusivo>, frames: usize) -> Arc<Compartido> {
-    let (mut p, l) = bufer::crear(frames * 4, FRECUENCIA);
+fn sonar(e: &Arc<Exclusivo>, frames: usize) -> Arc<Compartido> { sonar_a(e, PETICION, frames) }
+fn sonar_a(e: &Arc<Exclusivo>, peticion: Peticion, frames: usize) -> Arc<Compartido> {
+    let (mut p, l) = bufer::crear(frames * 4, peticion.frecuencia);
     p.escribir(&vec![FUERTE as f64 / 8_388_608.0; frames * 2], false);
     let c = Arc::new(Compartido::nuevo(Default::default()));
     c.listo.store(true, Relaxed);
-    let (flujo, info) = abrir(e.clone(), PETICION, l, c.clone()).unwrap();
-    assert_eq!(info.backend, "USB exclusivo");
+    let (flujo, info) = abrir(e.clone(), peticion, l, c.clone()).unwrap();
+    assert_eq!((info.backend.as_str(), info.frecuencia_aceptada), ("USB exclusivo", Some(peticion.frecuencia)));
     let ini = std::time::Instant::now();
     while (c.posicion_frames.load(Relaxed) as usize) < frames && c.error_backend.load(Relaxed) == 0 { assert!(ini.elapsed().as_secs() < 10); std::thread::sleep(Duration::from_millis(1)); }
     drop(flujo);
     c
+}
+
+/// Cada canción en su frecuencia: se cambia con el DAC callado, y el volumen se pone otra vez antes de la primera muestra
+#[test]
+fn cada_cancion_en_su_frecuencia() {
+    let (p, visto) = falso(true, usize::MAX);
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    assert_eq!((e.estado()["frecuencias"].clone(), e.bits), (serde_json::json!([48_000, 96_000]), 24));
+    sonar(&e, 5_000);
+    let antes = { let mut v = visto.lock().unwrap(); v.paquetes.clear(); v.hechos.clear(); v.con_db.clear(); v.db };
+    assert_eq!(antes[1], -40 * 256);
+    sonar_a(&e, Peticion { frecuencia: 96_000, ..PETICION }, 10_000);
+    let v = visto.lock().unwrap();
+    assert_eq!(v.hechos, ["alterno 1.0", "alterno 1.2", "escribir 22 0100 [0, 119, 1]", "volumen", "volumen"]);
+    assert!(v.paquetes.iter().all(|p| *p == 96 * 6));
+    assert!(v.con_db.iter().all(|d| *d <= -40 * 256), "el DAC volvió al máximo al cambiar, y nada sonó así");
+    assert_eq!(e.estado()["frecuencia"], 96_000);
+}
+
+/// La misma frecuencia no toca el DAC: las canciones seguidas no hacen ruido
+#[test]
+fn a_la_misma_frecuencia_no_se_toca_nada() {
+    let (p, visto) = falso(true, usize::MAX);
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    sonar(&e, 2_000);
+    let hechos = visto.lock().unwrap().hechos.len();
+    sonar(&e, 2_000);
+    assert_eq!(visto.lock().unwrap().hechos.len(), hechos);
+}
+
+/// UAC2 a 32 bits y alta velocidad: el reloj se pone en 44.1 kHz, y los paquetes no son todos iguales
+#[test]
+fn con_reloj_propio_y_32_bits() {
+    let visto = Arc::new(Mutex::new(Visto::default()));
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000) });
+    let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone()).unwrap();
+    assert_eq!((e.estado()["frecuencias"].clone(), e.bits, p.reloj.load(Relaxed)), (serde_json::json!([44_100, 48_000, 88_200, 96_000, 176_400, 192_000]), 32, 48_000));
+    sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 20_000);
+    assert_eq!(p.reloj.load(Relaxed), 44_100);
+    let v = visto.lock().unwrap();
+    assert!(v.paquetes.iter().all(|p| [5 * 8, 6 * 8].contains(p)));
+    let en_un_segundo: u32 = v.paquetes.iter().take(800).sum();
+    assert_eq!(en_un_segundo / 8, 4_410, "0.1 s");
+    assert!(v.muestras[5_000..39_000].iter().all(|m| *m == FUERTE << 8), "exacta");
+    assert!(v.con_db.iter().all(|d| *d <= -40 * 256));
+}
+
+#[test]
+fn los_24_bits_van_arriba_en_4_bytes() {
+    let mut a = [9u8; 8];
+    ensanchar(&[1, 2, 3, 0xFD, 0xFE, 0xFF], &mut a);
+    assert_eq!(a, [0, 1, 2, 3, 0, 0xFD, 0xFE, 0xFF]);
+}
+
+/// En pausa larga no se manda nada, y al volver entra desde el silencio
+#[test]
+fn en_pausa_larga_descansa() {
+    let (p, visto) = falso(true, usize::MAX);
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    let (_, l) = bufer::crear(8, FRECUENCIA);
+    let (flujo, _) = abrir(e, PETICION, l, Arc::new(Compartido::nuevo(Default::default()))).unwrap();
+    let cuantos = || visto.lock().unwrap().paquetes.len();
+    let esperar_a = |que: &dyn Fn() -> bool| { let ini = std::time::Instant::now(); while !que() { assert!(ini.elapsed().as_secs() < 5); std::thread::sleep(Duration::from_millis(1)); } };
+    esperar_a(&|| cuantos() > 0);
+    flujo.pausar_salida().unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    let n = cuantos();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(cuantos(), n);
+    flujo.reanudar_salida().unwrap();
+    esperar_a(&|| cuantos() > n);
 }
 
 #[test]
@@ -184,7 +275,7 @@ fn el_ritmo_de_los_paquetes() {
 fn solo_el_formato_del_dac() {
     let (p, _) = falso(true, usize::MAX);
     let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
-    for mala in [Peticion { formato: codigos::FORMATO_I16, ..PETICION }, Peticion { frecuencia: 44_100, ..PETICION }] {
+    for mala in [Peticion { formato: codigos::FORMATO_I16, ..PETICION }, Peticion { frecuencia: 44_100, ..PETICION }, Peticion { canales: 1, ..PETICION }] {
         let (_, l) = bufer::crear(8, FRECUENCIA);
         assert_eq!(abrir(e.clone(), mala, l, Arc::new(Compartido::nuevo(Default::default()))).err().unwrap().codigo, "USB_FORMATO");
     }

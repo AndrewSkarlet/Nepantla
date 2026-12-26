@@ -247,37 +247,66 @@ fn salida(a: Alterno, mapa: &Mapa, clase: Clase) -> Option<Salida> {
     Some(Salida { interfaz: a.interfaz, alterno: a.alterno, canales: a.canales, bits: a.bits, bytes_por_muestra: a.bytes, formato, frecuencias, extremo, retorno, volumen: mapa.volumen_de(terminal) })
 }
 
-/// ¿Sirve para el prototipo (24 bits, 48 kHz, estéreo)? Si no, por qué
+/// Las que se le buscan a cada DAC: las de la música que hay. Lo de otra frecuencia lo convierte Core
+pub const FRECUENCIAS: [u32; 10] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000, 705_600, 768_000];
+
+/// Una frecuencia del DAC, y por cuál de sus salidas (su lugar en `Dac::salidas`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Modo { pub hz: u32, pub salida: usize }
+
+/// 16, 24 o 32: los bits en que Core le entrega la música a esa salida. None = no se sabe mandar así
+pub fn entrega(s: &Salida) -> Option<u8> {
+    if s.formato != Formato::Pcm || s.canales != 2 { return None; }
+    match (s.bits, s.bytes_por_muestra) { (16, 2) => Some(16), (24, 3 | 4) => Some(24), (32, 4) => Some(32), _ => None }
+}
+
+/// None = falta preguntarle al reloj
+fn acepta(s: &Salida, c: Option<&Consulta>, hz: u32) -> Option<bool> {
+    match &s.frecuencias {
+        Frecuencias::Lista(l) => Some(l.contains(&hz)),
+        Frecuencias::Rango { minima, maxima } => Some((*minima..=*maxima).contains(&hz)),
+        Frecuencias::DelReloj(r) => c.and_then(|c| c.relojes.get(r)).map(|r| r.acepta(hz)),
+        Frecuencias::NoDice => None,
+    }
+}
+
+/// Las frecuencias que se le pueden mandar, de menor a mayor, y en cuántos bits. Todas con los mismos bits y el mismo volumen: así, al cambiar de
+/// canción solo cambia la frecuencia. Ganan los bits con más frecuencias y, si empatan, los mayores; 16, solo si no hay más
+pub fn modos(d: &Dac, c: Option<&Consulta>) -> (u8, Vec<Modo>) {
+    if d.clase == Clase::Uac3 { return (0, Vec::new()); }
+    let de = |bits: u8| -> Vec<Modo> {
+        let Some(primera) = d.salidas.iter().find(|s| entrega(s) == Some(bits) && FRECUENCIAS.iter().any(|f| acepta(s, c, *f) == Some(true))) else { return Vec::new() };
+        FRECUENCIAS.iter().filter_map(|&hz| {
+            d.salidas.iter().position(|s| entrega(s) == Some(bits) && s.interfaz == primera.interfaz && s.volumen == primera.volumen && acepta(s, c, hz) == Some(true)).map(|salida| Modo { hz, salida })
+        }).collect()
+    };
+    let (de_24, de_32) = (de(24), de(32));
+    if de_32.len() >= de_24.len() && !de_32.is_empty() { (32, de_32) } else if !de_24.is_empty() { (24, de_24) } else { (16, de(16)) }
+}
+
+/// ¿Sirve para el modo exclusivo? Si no, por qué
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Compatible {
     /// null = falta preguntarle sus frecuencias
     pub si: Option<bool>,
     pub motivo: String,
-    /// Cuál de las salidas: (interfaz, alterno)
-    pub con: Option<(u8, u8)>,
+    pub frecuencias: Vec<u32>,
 }
 
 pub fn compatible(d: &Dac, c: Option<&Consulta>) -> Compatible {
-    let no = |m: &str| Compatible { si: Some(false), motivo: m.into(), con: None };
+    let no = |m: &str| Compatible { si: Some(false), motivo: m.into(), frecuencias: Vec::new() };
     if d.clase == Clase::Uac3 { return no("Es USB Audio 3, que todavía no se sabe leer"); }
     if d.salidas.is_empty() { return no("No tiene por dónde sonar"); }
-    let estereo: Vec<&Salida> = d.salidas.iter().filter(|s| s.formato == Formato::Pcm && s.canales == 2).collect();
-    if estereo.is_empty() { return no("No tiene una salida PCM estéreo"); }
-    let de_24: Vec<&&Salida> = estereo.iter().filter(|s| s.bits >= 24 && (3..=4).contains(&s.bytes_por_muestra)).collect();
-    if de_24.is_empty() { return no("Solo recibe 16 bits"); }
-    let mut falta = false;
-    for s in de_24 {
-        let tiene = match &s.frecuencias {
-            Frecuencias::Lista(l) => Some(l.contains(&48_000)),
-            Frecuencias::Rango { minima, maxima } => Some((*minima..=*maxima).contains(&48_000)),
-            Frecuencias::DelReloj(r) => c.and_then(|c| c.relojes.get(r)).map(|r| r.acepta(48_000)),
-            Frecuencias::NoDice => None,
-        };
-        match tiene {
-            Some(true) => return Compatible { si: Some(true), motivo: "24 bits a 48 kHz, estéreo".into(), con: Some((s.interfaz, s.alterno)) },
-            None => falta = true,
-            Some(false) => {}
-        }
+    if !d.salidas.iter().any(|s| s.formato == Formato::Pcm && s.canales == 2) { return no("No tiene una salida PCM estéreo"); }
+    let sirven: Vec<&Salida> = d.salidas.iter().filter(|s| entrega(s).is_some()).collect();
+    if sirven.is_empty() { return no("No recibe 16, 24 ni 32 bits de una forma conocida"); }
+    let (bits, l) = modos(d, c);
+    if !l.is_empty() {
+        let khz = l.iter().map(|m| (m.hz as f64 / 1000.0).to_string()).collect::<Vec<_>>().join(", ");
+        return Compatible { si: Some(true), motivo: format!("{bits} bits, estéreo, a {khz} kHz"), frecuencias: l.iter().map(|m| m.hz).collect() };
     }
-    if falta { Compatible { si: None, motivo: "Sus frecuencias se sabrán al entrar al modo exclusivo".into(), con: None } } else { no("No acepta 48 kHz a 24 bits") }
+    if sirven.iter().any(|s| acepta(s, c, FRECUENCIAS[0]).is_none()) {
+        return Compatible { si: None, motivo: "Sus frecuencias se sabrán al entrar al modo exclusivo".into(), frecuencias: Vec::new() };
+    }
+    no("No acepta ninguna frecuencia de música")
 }

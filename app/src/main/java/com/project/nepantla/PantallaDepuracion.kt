@@ -69,7 +69,7 @@ private const val CADA_MS = 1_000L
 private const val VENTANA_CARGA = 10
 
 // Lo que se ve en un momento
-private class VistaMotor(val foto: JSONObject?, val carga: Double?, val velocidad: List<Double?>, val bufer: List<Double?>, val lineas: List<LineaConsola>, val temperatura: String?)
+private class VistaMotor(val foto: JSONObject?, val carga: Double?, val velocidad: List<Double?>, val bufer: List<Double?>, val lineas: List<LineaConsola>, val temperatura: String?, val dac: String?)
 
 @Composable
 fun AjustesDepuracion(onOculta: () -> Unit) {
@@ -107,7 +107,7 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
                 velocidad.agregar(velocidadDecodificacion(foto)); bufer.agregar(ocupacionBufer(foto))
                 VistaMotor(
                     foto, cargaDelMotor(fotos.firstOrNull(), foto), velocidad.lista(), bufer.lista(),
-                    (motor + ConsolaDepuracion.deLaApp()).sortedBy { it.ms }, temperaturaBateria(context)
+                    (motor + ConsolaDepuracion.deLaApp()).sortedBy { it.ms }, temperaturaBateria(context), UsbDac.ahora()
                 )
             }
         }
@@ -237,7 +237,7 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
     SeccionDeFilas("DAC USB") {
         fila("leer-dac") {
             FilaAjuste(
-                "Leer el DAC", UsbDac.aviso ?: "Qué formatos acepta y si servirá para el modo exclusivo. Todavía no suena por ahí", habilitada = !UsbDac.ocupado,
+                "Leer el DAC", UsbDac.aviso ?: "Qué formatos acepta y si sirve para el modo exclusivo. No corta la música", habilitada = !UsbDac.ocupado,
                 onClick = { alcance.launch { UsbDac.leer(context) } }, icono = R.drawable.ic_usb
             )
         }
@@ -245,10 +245,11 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
         fila("exclusivo") {
             FilaInterruptor(
                 "Modo exclusivo (prototipo)",
-                UsbDac.exclusivo?.let { "$it, directo a 24 bits y 48 kHz. Al apagarlo hay que reconectar el DAC" } ?: "Empieza bajo: quítate los audífonos la primera vez. Android se queda sin ese DAC",
+                UsbDac.exclusivo?.let { "$it, directo a ${UsbDac.resumenFormato() ?: "su formato"}. Al apagarlo hay que reconectar el DAC" } ?: "Empieza bajo: quítate los audífonos la primera vez. Android se queda sin ese DAC",
                 UsbDac.exclusivo != null, icono = R.drawable.ic_waveform
             ) { si -> if (si) alcance.launch { UsbDac.entrar(context) } else UsbDac.salir() }
         }
+        if (UsbDac.exclusivo != null) v?.dac?.let { fila("ahora-dac") { FilaAjuste("Ahora", it) } }
         if (UsbDac.exclusivo != null) fila("volumen-dac") {
             FilaAjuste("Volumen: ${textoVolumen(UsbDac.volumen)}", "También con las teclas y la barra del reproductor", icono = R.drawable.ic_volume_up) {
                 OutlinedButton(onClick = { ReproductorEnUso.fijarVolumenRemoto(UsbDac.volumen - 1) }) { Text("−") }
@@ -382,6 +383,7 @@ private suspend fun exportar(context: Context, v: VistaMotor?) {
                 appendLine("\nPEDIDO Y OBTENIDO"); pedidoYObtenido(v?.foto).forEach { appendLine("${it.nombre}: ${it.pedido} → ${it.obtenido}") }
                 contadores(v?.foto).forEach { g -> appendLine("\n${g.titulo.uppercase()}"); g.filas.forEach { (a, b) -> appendLine("$a: $b") } }
                 if (UsbDac.informe.isNotEmpty() || UsbDac.aviso != null) { appendLine("\nDAC USB"); UsbDac.informe.forEach { appendLine(it) }; UsbDac.aviso?.let { appendLine(it) } }
+                v?.dac?.let { appendLine("\nUSB EXCLUSIVO"); appendLine(it) }
                 if (Consumo.mediciones.isNotEmpty()) { appendLine("\nCONSUMO"); Consumo.mediciones.forEach { appendLine(textoMedicion(it)); appendLine(detalleMedicion(it)) } }
                 appendLine("\nCONSOLA"); v?.lineas.orEmpty().takeLast(500).forEach { appendLine("${hora(it.ms)} ${it.fuente.titulo} ${it.codigo} ${it.texto}") }
             }
