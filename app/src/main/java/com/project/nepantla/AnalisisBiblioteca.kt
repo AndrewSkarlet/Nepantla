@@ -16,7 +16,7 @@ enum class ClaseAnalisis(val version: Int) {
     RANGO(1),       // rango dinámico (dB, medidor DR)
     ENERGIA(1),     // 0 a 1
     HUELLA(1),      // Chromaprint (AcoustID)
-    BPM(2),         // detectado;confianza;el de la etiqueta;detector
+    BPM(3),         // detectado;confianza;el de la etiqueta;detector;el otro;confianza en la cuenta. 3 = trae los dos últimos
     TONALIDAD(2)    // detectada;confianza;la de la etiqueta;detector. 2 = Nepantla Cuiclatl en lugar de stratum-dsp
 }
 
@@ -41,7 +41,12 @@ data class RevisionArchivo(
 data class SonoridadMedida(val lufs: Double?, val rangoLu: Double?, val picoReal: Double?, val picoMuestra: Double?)
 
 // Lo que dijo el detector y lo que dice la etiqueta del archivo, si trae
-data class Deteccion<T>(val valor: T?, val confianza: Double, val etiqueta: T?, val detector: String?)
+data class Deteccion<T>(
+    val valor: T?, val confianza: Double, val etiqueta: T?, val detector: String?,
+    // Solo el BPM: el que sigue si se contó mal (el doble, la mitad o tres por cada dos), y de 0 a 1 qué tan seguro es que `valor`
+    // sea el bueno. `confianza` dice otra cosa: qué tan marcado está el ritmo
+    val otro: T? = null, val confianzaCuenta: Double? = null
+)
 
 // ---------- Del informe de Core a las filas ----------
 
@@ -57,7 +62,7 @@ fun filasDeInforme(j: JSONObject): Map<ClaseAnalisis, String> {
         ClaseAnalisis.RANGO to j.campo("rango_dinamico_db"),
         ClaseAnalisis.ENERGIA to j.campo("energia"),
         ClaseAnalisis.HUELLA to j.campo("huella"),
-        ClaseAnalisis.BPM to juntos("bpm", "bpm_confianza", "bpm_etiqueta", "detector"),
+        ClaseAnalisis.BPM to juntos("bpm", "bpm_confianza", "bpm_etiqueta", "detector", "bpm_otro", "bpm_confianza_cuenta"),
         ClaseAnalisis.TONALIDAD to juntos("tonalidad", "tonalidad_confianza", "tonalidad_etiqueta", "detector")
     )
 }
@@ -83,17 +88,14 @@ fun leerSonoridad(texto: String): SonoridadMedida {
 }
 
 private fun <T> leerDeteccion(texto: String, valor: (String) -> T?): Deteccion<T> {
-    val c = texto.split(';', limit = 4)
+    val c = texto.split(';')
     fun de(i: Int) = c.getOrNull(i)?.takeIf { it.isNotEmpty() }
-    return Deteccion(de(0)?.let(valor), de(1)?.toDoubleOrNull() ?: 0.0, de(2)?.let(valor), de(3))
+    return Deteccion(de(0)?.let(valor), de(1)?.toDoubleOrNull() ?: 0.0, de(2)?.let(valor), de(3), de(4)?.let(valor), de(5)?.toDoubleOrNull())
 }
 
-// Por debajo de esto, el detector suele haber contado la mitad de los golpes: vale el doble. En la base queda lo que
-// dijo Core, así que cambiarlo no obliga a analizar otra vez. La etiqueta y lo corregido a mano no pasan por aquí
-const val BPM_MINIMO_DETECTADO = 70.0
-
+// Hasta la 0.34.6 se doblaba lo menor de 70, porque el detector de antes solía contar la mitad. Cuiclatl ya prefiere lo cercano a
+// 125: si aun así dice 60, casi siempre es una canción lenta
 fun leerBpm(texto: String): Deteccion<Double> = leerDeteccion(texto) { it.toDoubleOrNull() }
-    .let { d -> if (d.valor != null && d.valor < BPM_MINIMO_DETECTADO) d.copy(valor = d.valor * 2) else d }
 
 fun leerTonalidad(texto: String): Deteccion<Tonalidad> = leerDeteccion(texto) { Tonalidad.deTexto(it) }
 

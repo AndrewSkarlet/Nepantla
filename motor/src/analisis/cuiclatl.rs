@@ -7,13 +7,14 @@ pub struct Cuiclatl;
 
 impl DetectorMusical for Cuiclatl {
     fn nombre(&self) -> &'static str {
-        "cuiclatl 0.3.0"
+        "cuiclatl 0.4.0"
     }
 
     fn detectar(&self, mono: &[f32]) -> Musica {
         let a = nepantla_cuiclatl::analizar(mono, FRECUENCIA);
         Musica {
             bpm: a.bpm.map(|b| (b.valor, b.confianza)),
+            otro_bpm: a.otro_bpm.map(|o| (o.valor, o.confianza_en_el_elegido)),
             tonalidad: a.tonalidad.map(|t| (Tonalidad { tonica: t.valor.tonica, menor: t.valor.menor }, t.confianza)),
         }
     }

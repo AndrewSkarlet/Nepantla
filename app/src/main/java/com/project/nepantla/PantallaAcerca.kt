@@ -54,7 +54,7 @@ val COMMIT_SYMPHONIA: String? = "a0fded4"
 
 // Nuestras librerías, con la versión que lleva el motor: la de motor/Cargo.lock (lo comprueba AcercaTest)
 const val VERSION_CODECS = "0.1.0"
-const val VERSION_CUICLATL = "0.3.0"
+const val VERSION_CUICLATL = "0.4.0"
 
 // Lo de otros que usan la app y el motor, con su licencia. Al añadir o subir una dependencia, va aquí, y se corre
 // tools/licencias/generar.py para su texto. Sin `version`: la pone el sistema, o son varias piezas y cada una lleva la suya
@@ -187,6 +187,10 @@ val NOVEDADES = listOf(
     "Motor 0.35.0" to listOf(
         "USB exclusivo (prototipo, apagado al abrir la app): la música va directo al DAC, cada canción en su frecuencia si el DAC la tiene.",
         "Empieza a −40 dB, y si el DAC se desconecta, pausa sin pasar a la bocina."
+    ),
+    "Motor 0.34.7" to listOf(
+        "Una canción detectada a menos de 70 BPM ya no se muestra al doble.",
+        "Se guarda la segunda opción de BPM, por si se contó el doble o la mitad: tu música se vuelve a analizar."
     ),
     "Motor 0.34.6" to listOf("Salida por AudioTrack, opcional. Si no abre, la música sigue por AAudio."),
     "Motor 0.34.5" to listOf(
