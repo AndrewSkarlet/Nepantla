@@ -144,9 +144,9 @@ fun PantallaReproductor(
     // cover.mp4, si el álbum lo trae
     val video = rememberVideoPortada(idPortada)
     var videoCubre by remember { mutableStateOf(false) }
-    val semilla = if (marcador != null && PreferenciasVisuales.origenColor == OrigenColor.PORTADA) colorSinPortada(tituloMarcador) else semillaPortada
+    val semilla = if (marcador != null && PreferenciasVisuales.origenColor == OrigenColor.PORTADA && acentoDeTema(temaOscuro) == null) colorSinPortada(tituloMarcador) else semillaPortada
     val primarioTema = MaterialTheme.colorScheme.primary
-    val esquema = remember(semilla, primarioTema, temaOscuro, PreferenciasVisuales.amoled) {
+    val esquema = remember(semilla, primarioTema, temaOscuro, PreferenciasVisuales.amoled, TemasUsuario.elegido) {
         esquemaDesdeSemilla(
             semilla ?: primarioTema,
             if (temaOscuro) darkColorScheme() else lightColorScheme(),

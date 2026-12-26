@@ -428,7 +428,7 @@ fun Modifier.vidrioEsmerilado(estado: HazeState?): Modifier {
     val colores = MaterialTheme.colorScheme
     val oscuro = colores.onSurface.luminance() > 0.5f
     val base = if (oscuro && PreferenciasVisuales.amoled) lerp(Color.Black, colores.primary, 0.05f)
-    else if (oscuro) lerp(Color(0xFF121215), colores.primary, 0.10f)
+    else fondoDeTema(oscuro)?.let { lerp(it, colores.primary, 0.08f) } ?: if (oscuro) lerp(Color(0xFF121215), colores.primary, 0.10f)
     else lerp(Color(0xFFF4F3F6), colores.primary, 0.06f)
     return this.then(
         if (estado != null) {

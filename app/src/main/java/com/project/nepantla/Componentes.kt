@@ -326,12 +326,12 @@ fun GrupoConectado(
             val resorte = spring<Dp>(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow)
 
             val izquierda by animateDpAsState(
-                targetValue = if (seleccionado || i == 0) 23.dp else 7.dp,
+                targetValue = esquina(if (seleccionado || i == 0) 23 else 7),
                 animationSpec = resorte,
                 label = "izq$i"
             )
             val derecha by animateDpAsState(
-                targetValue = if (seleccionado || i == opciones.lastIndex) 23.dp else 7.dp,
+                targetValue = esquina(if (seleccionado || i == opciones.lastIndex) 23 else 7),
                 animationSpec = resorte,
                 label = "der$i"
             )
@@ -349,8 +349,8 @@ fun GrupoConectado(
                 label = "texto$i"
             )
             val forma = RoundedCornerShape(
-                topStart = izquierda, bottomStart = izquierda,
-                topEnd = derecha, bottomEnd = derecha
+                topStart = izquierda.coerceAtLeast(0.dp), bottomStart = izquierda.coerceAtLeast(0.dp), // el rebote pasa de 0 con un tema sin esquinas
+                topEnd = derecha.coerceAtLeast(0.dp), bottomEnd = derecha.coerceAtLeast(0.dp)
             )
 
             Box(

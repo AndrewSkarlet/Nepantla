@@ -93,6 +93,14 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.7.0 Beta" to listOf(
+        "Temas: cambia los colores, el fondo, la letra, las esquinas y la portada de fondo de toda la app.",
+        "Haz el tuyo, ábrelo o compártelo en un archivo .neptema. Vienen cinco de muestra. De fábrica no hay ninguno puesto."
+    ),
+    "Interfaz 0.10.0" to listOf(
+        "Los temas están en Ajustes › Apariencia y en Ajustes › Extensiones y temas, con vista previa de noche y de día.",
+        "Si un tema trae colores que no se leerían, Nepantla los ajusta."
+    ),
     "Nepantla 0.6.0 Beta" to listOf(
         "Numeración nueva: la app, el motor y la interfaz llevan cada uno su versión, y sube la de lo que cambia.",
         "La interfaz 1.6.1 ahora es la 0.8.1. Las de antes conservan aquí el número que tenían.",

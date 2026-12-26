@@ -9,7 +9,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import com.project.nepantla.PreferenciasVisuales
+import com.project.nepantla.TemaPropio
+import com.project.nepantla.TemasUsuario
 import com.project.nepantla.conNegro
+import com.project.nepantla.conTema
+import com.project.nepantla.formasDeTema
+import com.project.nepantla.letraDeTema
 import com.project.nepantla.temaOscuro
 
 private val DarkColorScheme = darkColorScheme(
@@ -29,6 +34,8 @@ fun NepantlaTheme(
     darkTheme: Boolean = temaOscuro(),
     negro: Boolean = PreferenciasVisuales.amoled,
     dynamicColor: Boolean = true,
+    // null = sin tema: como viene Nepantla
+    tema: TemaPropio? = TemasUsuario.elegido,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
@@ -41,8 +48,9 @@ fun NepantlaTheme(
     }
 
     MaterialTheme(
-        colorScheme = conNegro(colorScheme, darkTheme, negro),
-        typography = Typography,
+        colorScheme = conNegro(conTema(colorScheme, darkTheme, tema), darkTheme, negro),
+        shapes = formasDeTema(tema, MaterialTheme.shapes),
+        typography = letraDeTema(tema, Typography),
         content = content
     )
 }

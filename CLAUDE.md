@@ -7,6 +7,7 @@ Aquí van solo las reglas que no cambian. **Lo que está en marcha se dice en lo
 - Nepantla Red (biblioteca compartida y control remoto): [docs/ESTADO-red.md](docs/ESTADO-red.md)
 - Candado, ∞, playlists automáticas y hojas `.cue`: [docs/ESTADO-funciones.md](docs/ESTADO-funciones.md)
 - PlaylistDJ, la consola de DJ (experimento): [docs/ESTADO-dj.md](docs/ESTADO-dj.md)
+- Temas hechos por la gente (`.neptema`): [docs/ESTADO-temas.md](docs/ESTADO-temas.md)
 - Versiones: qué número sube con cada cambio: [docs/ESTADO-versiones.md](docs/ESTADO-versiones.md)
 - DSP en 64 bits, EQ de 12 bandas, crossfeed y dither: [docs/ESTADO-dsp.md](docs/ESTADO-dsp.md)
 - USB exclusivo: [docs/ESTADO-usb.md](docs/ESTADO-usb.md)

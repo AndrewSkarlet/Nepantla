@@ -51,6 +51,8 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
             TipoAjuste.TEXTO, "modo_audio", "remuestreo_tipo", "remuestreo_calidad", "remuestreo_fase", "bits_salida", "rg_modo", AjustesAudio.CLAVE_CROSSFEED,
             "perfilNombre", "estiloColor", "tema", "origen_color", "backend_salida"
         ),
+    // Cada tema se vuelve a revisar al abrir la app (TemasUsuario)
+    "nepantla_temas" to deTipo(TipoAjuste.TEXTO, "guardados", "elegido") + deTipo(TipoAjuste.SI_NO, "usar_acento"),
     "nepantla_biblioteca" to deTipo(TipoAjuste.TEXTO, "orden_albumes", "orden_canciones", "orden_artistas") +
         deTipo(TipoAjuste.ENTERO, "col_albumes", "col_canciones", "col_artistas"),
     "nepantla_artistas" to deTipo(TipoAjuste.SI_NO, "portadasDeAlbum"),
@@ -371,7 +373,7 @@ class Respaldo(
         }
 
         // org.json baja por recursión y sin tope: uno muy anidado acabaría con la pila
-        private fun pocoProfundo(texto: String): Boolean {
+        internal fun pocoProfundo(texto: String): Boolean {
             var nivel = 0
             var enTexto = false
             var i = 0
