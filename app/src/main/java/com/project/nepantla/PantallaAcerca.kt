@@ -154,6 +154,12 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.36.0" to listOf(
+        "Un disco en un solo FLAC con su hoja .cue por dentro sale separado en sus canciones.",
+        "Suenan los DFF comprimidos con DST, y las grabaciones 3GP con AMR.",
+        "Los MKA y WebM hechos con ffmpeg muestran su título, su artista, su álbum y su portada.",
+        "PlaylistDJ ya no puede cerrarse al quitar los audífonos o al salir de la consola."
+    ),
     "Motor 0.34.6" to listOf("Salida por AudioTrack, opcional. Si no abre, la música sigue por AAudio."),
     "Motor 0.34.5" to listOf(
         "Lee el índice de pistas de las ISO de SACD.",

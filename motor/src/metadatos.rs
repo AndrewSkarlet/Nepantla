@@ -59,6 +59,10 @@ pub struct Metadatos {
     /// Las canciones de un disco en un solo archivo (0.34.4): hoy, solo la ISO de un SACD. Sin índice no se escribe
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pistas: Vec<PistaDelIndice>,
+    /// La hoja `.cue` que algunos programas guardan dentro del archivo, en la etiqueta CUESHEET (0.36.0). Tal como está: la
+    /// separa la app, que ya sabe leerlas
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cue: Option<String>,
     #[serde(skip)]
     pub imagen: Option<Vec<u8>>,
 }
@@ -67,7 +71,7 @@ impl Metadatos {
     /// Lo que falta, de otra fuente (no pisa lo que ya hay)
     fn completar(&mut self, o: Metadatos) {
         macro_rules! si_falta { ($($c:ident),*) => { $( if self.$c.is_none() { self.$c = o.$c; } )* } }
-        si_falta!(titulo, artista, album, artista_album, pista, disco, anio, genero, duracion_ms, frecuencia, canales, bits, codec, tipo_lanzamiento, medio, bpm, tonalidad, fuente, imagen);
+        si_falta!(titulo, artista, album, artista_album, pista, disco, anio, genero, duracion_ms, frecuencia, canales, bits, codec, tipo_lanzamiento, medio, bpm, tonalidad, fuente, cue, imagen);
         if self.pistas.is_empty() { self.pistas = o.pistas; }
         self.sin_audio |= o.sin_audio;
         self.portada = self.imagen.is_some();
@@ -77,6 +81,9 @@ impl Metadatos {
 /// Portada más grande que esto no se copia: una imagen enorme en las etiquetas duplicaba memoria
 /// (y luego cruzaba JNI) solo para mostrar una miniatura
 pub const PORTADA_MAX: usize = 16 * 1024 * 1024;
+
+/// Una hoja `.cue` no pasa de unos KB (el mismo tope que tienen en la app las que van aparte)
+const CUE_MAX: usize = 1024 * 1024;
 
 /// Lee todo lo que se pueda; nunca falla del todo (un archivo sin etiquetas da vacío)
 pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
@@ -226,6 +233,9 @@ fn etiquetas_de(formato: &mut dyn FormatReader, ext: &str, m: &mut Metadatos) {
         if let Some(r) = meta.current() {
             let tags = r.media.tags.iter().chain(r.per_track.iter().flat_map(|p| p.metadata.tags.iter()));
             for t in tags {
+                if let (None, true, RawValue::String(s)) = (&m.cue, t.raw.key.eq_ignore_ascii_case("CUESHEET"), &t.raw.value) {
+                    m.cue = Some(s.to_string()).filter(|s| !s.trim().is_empty() && s.len() <= CUE_MAX);
+                }
                 de_lanzamiento(m, t);
                 de_musica(m, t.raw.key.rsplit(':').next().unwrap_or(""), &match &t.raw.value {
                     RawValue::String(s) => s.to_string(),

@@ -164,7 +164,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
         Log.i(TAG, "Hojas .cue: ${ahora.size}")
     }
 
-    // Las pistas de las ISO de SACD, en memoria (con `candado`)
+    // Las pistas que dicen las ISO de SACD y los FLAC con su hoja dentro, en memoria (con `candado`)
     private var indices: List<IndiceDeDisco>? = null
     private fun cargarIndices(): List<IndiceDeDisco> = indices ?: tablas.indices().also { indices = it }
 
@@ -173,16 +173,16 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
         val antes = cargarIndices().associateBy { it.id }
         val nuevos = cargadas().values.filter { llevaIndice(it) && antes[it.id]?.firma != firmaDeIndice(it) }.mapNotNull { f ->
             // null: no se pudo abrir. Se intenta la próxima vez
-            MotorNepantla.metadatos(app, uriDe(f.id, f.uri))?.let { m -> IndiceDeDisco(f.id, firmaDeIndice(f), m.optJSONArray("pistas")?.toString().orEmpty()) }
+            MotorNepantla.metadatos(app, uriDe(f.id, f.uri))?.let { m -> IndiceDeDisco(f.id, firmaDeIndice(f), textoDeIndice(m)) }
         }
         if (nuevos.isEmpty()) return
         tablas.ponerIndices(nuevos)
         indices = null
         revision++
-        Log.i(TAG, "Índices de SACD leídos: ${nuevos.size}")
+        Log.i(TAG, "Índices de discos leídos: ${nuevos.size}")
     }
 
-    // Las pistas de los .cue y de los SACD, directo de la base (como `propia`: las pide la cola al restaurarse)
+    // Las pistas de los .cue, de los SACD y de los FLAC con su hoja dentro, directo de la base (como `propia`: las pide la cola al restaurarse)
     fun pistasDeCue(): Map<Long, Cancion> = discos().flatMap { it.pistas }.associateBy { it.id }
 
     fun discos(): List<DiscoDeCue> {

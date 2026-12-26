@@ -2102,6 +2102,19 @@ fn matroska_cortado_conserva_sus_etiquetas() {
     assert_eq!(leer(&bytes[..bytes.len() * 2 / 3]), entero);
 }
 
+/// Un disco entero en un FLAC, con su hoja en la etiqueta CUESHEET: la app la recibe tal como está
+#[test]
+fn la_hoja_que_va_dentro_de_un_flac() {
+    let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/metadatos/cue.flac")).unwrap();
+    let m = crate::metadatos::leer(lector(bytes), "flac");
+    let cue = m.cue.as_deref().unwrap();
+    assert!(cue.starts_with("PERFORMER \"Ana\"\n") && cue.contains("\n    TITLE \"La otra canción\"\n    INDEX 01 00:01:00"), "{cue}");
+    assert_eq!(serde_json::to_value(&m).unwrap()["cue"], cue);
+    // Lo normal es que no traiga: entonces no se escribe
+    let sin = crate::metadatos::leer(lector(bytes_de("flac24.flac")), "flac");
+    assert!(serde_json::to_value(&sin).unwrap().get("cue").is_none());
+}
+
 /// ffmpeg, al copiar un archivo con portada, la deja como una pista de video de una sola imagen
 #[test]
 fn matroska_con_la_portada_en_una_pista() {
