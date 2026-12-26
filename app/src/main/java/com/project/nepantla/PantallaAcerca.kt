@@ -158,6 +158,7 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.35.1" to listOf("Al salir del modo USB exclusivo, el DAC recupera el volumen que tenía. Antes se quedaba con el de Nepantla, y Android sonaba casi mudo."),
     "Motor 0.35.0" to listOf(
         "USB exclusivo (prototipo, apagado al abrir la app): la música va directo al DAC, cada canción en su frecuencia si el DAC la tiene.",
         "Empieza a −40 dB, y si el DAC se desconecta, pausa sin pasar a la bocina."

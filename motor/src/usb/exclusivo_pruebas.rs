@@ -23,6 +23,7 @@ impl Puerto for Falso {
         let v = self.visto.lock().unwrap();
         let r: Vec<u8> = match (self.uac2, pedido, valor >> 8, indice >> 8) {
             (false, 0x81, 2, 2) | (true, 1, 2, 2) => v.db[(valor & 3) as usize].to_le_bytes().to_vec(),
+            (false, 0x81, 1, 2) => vec![0],
             (false, 0x82, 2, 2) => (-50 * 256i16).to_le_bytes().to_vec(),
             (false, 0x83, 2, 2) => 0i16.to_le_bytes().to_vec(),
             (false, 0x84, 2, 2) => 256i16.to_le_bytes().to_vec(),
@@ -256,8 +257,40 @@ fn entrar_y_salir() {
     assert!(db > -40 * 256 && db < -30 * 256, "va subiendo: {db}");
     salir();
     assert!(activo().is_none());
-    assert_eq!(visto.lock().unwrap().hechos.last().unwrap(), "alterno 1.0", "queda callado");
+    {
+        let v = visto.lock().unwrap();
+        assert_eq!(v.hechos.iter().rfind(|h| h.starts_with("alterno")).unwrap(), "alterno 1.0", "queda callado");
+        assert_eq!(v.db, [0; 3], "Android lo recibe con el volumen que tenía");
+        let ultimo = |t: &str| v.hechos.iter().rposition(|h| h.starts_with(t)).unwrap();
+        assert!(ultimo("alterno") < ultimo("volumen"), "después de callarlo: {:?}", v.hechos);
+    }
     salir();
+}
+
+/// El volumen que tenía no siempre es el máximo. Y si no se pudo entrar, también se devuelve
+#[test]
+fn devuelve_el_volumen_que_tenia() {
+    let suyo = [0, -3 * 256, -5 * 256];
+    let (p, visto) = falso(true, usize::MAX);
+    visto.lock().unwrap().db = suyo;
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p.clone()).unwrap();
+    e.fijar_volumen(-2_400);
+    while e.actual.load(Relaxed) != -2_400 { e.ajustar_volumen(); }
+    assert_eq!(visto.lock().unwrap().db[1], -24 * 256);
+    e.devolver();
+    assert_eq!(visto.lock().unwrap().db, suyo);
+    // Lo que quedara pendiente ya no lo mueve
+    e.fijar_volumen(-1_000);
+    e.ajustar_volumen();
+    assert_eq!(visto.lock().unwrap().db, suyo);
+
+    // Un paquete tan chico que no caben 48 kHz: no entra
+    let mut chico = super::super::pruebas::uac1();
+    let extremo = [5u8, 0x01, 0x05, 0x46, 0x02];
+    let i = chico.windows(5).position(|w| w == extremo).unwrap();
+    chico[i + 3..i + 5].copy_from_slice(&[10, 0]);
+    assert!(Exclusivo::preparar(&chico, p).err().unwrap().contains("No caben"));
+    assert_eq!(visto.lock().unwrap().db, suyo);
 }
 
 #[test]

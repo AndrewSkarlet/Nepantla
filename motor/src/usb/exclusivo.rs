@@ -122,6 +122,34 @@ fn mover(actual: i32, objetivo: i32) -> i32 {
     if objetivo <= actual { objetivo } else { actual.max(PISO).saturating_add(SUBIDA_MAXIMA).min(objetivo) }
 }
 
+/// El volumen y el silencio que tenía el DAC antes de tocarlos: (valor, índice, bytes) de cada pedido que los devuelve. Android baja la música en el
+/// teléfono y cuenta con que el DAC siga arriba: si se queda en el de Nepantla, después todo suena casi mudo hasta reconectarlo
+struct Originales(Vec<(u16, u16, Vec<u8>)>);
+
+impl Originales {
+    fn leer(p: &dyn Puerto, d: &Dac, s: &Salida) -> Self {
+        // El actual: 0x81 en USB Audio 1, 0x01 en el 2
+        let pedido = if d.clase == Clase::Uac1 { 0x81 } else { 0x01 };
+        let mut l = Vec::new();
+        for v in &s.volumen {
+            let indice = (v.unidad as u16) << 8 | d.interfaz_control as u16;
+            let pedidos = v.canales.iter().map(|c| (2 << 8 | *c as u16, 2)).chain(v.silencio.iter().map(|c| (1 << 8 | *c as u16, 1)));
+            for (valor, largo) in pedidos {
+                let mut b = vec![0u8; largo];
+                // Lo que no se pudo leer no se inventa: se queda como esté
+                if p.leer(0xA1, pedido, valor, indice, &mut b) == Ok(largo) { l.push((valor, indice, b)); }
+            }
+        }
+        Self(l)
+    }
+
+    fn devolver(&self, p: &dyn Puerto) {
+        for (valor, indice, b) in &self.0 {
+            if let Err(e) = p.escribir(0x21, 0x01, *valor, *indice, b) { log::warn!("No se pudo devolver el volumen del DAC ({valor:04x}): {e}"); }
+        }
+    }
+}
+
 // ---------- El modo ----------
 
 pub struct Exclusivo {
@@ -135,6 +163,7 @@ pub struct Exclusivo {
     por_segundo: AtomicU32,
     /// Hablarle del volumen, de uno en uno
     turno_volumen: Mutex<()>,
+    originales: Originales,
     perilla: Option<Perilla>,
     /// Centésimas de dB
     objetivo: AtomicI32,
@@ -164,6 +193,7 @@ impl Exclusivo {
         let (bits, modos) = descriptores::modos(&d, Some(&c));
         let Some(primero) = modos.iter().find(|m| m.hz == FRECUENCIA_INICIAL).or(modos.first()).copied() else { return Err(descriptores::compatible(&d, Some(&c)).motivo) };
         let s = d.salidas[primero.salida].clone();
+        let originales = Originales::leer(p, &d, &s);
         // Callado mientras se prepara
         p.alterno(s.interfaz, 0)?;
         let mut perilla = Perilla::nueva(&d, &s, &c);
@@ -174,16 +204,24 @@ impl Exclusivo {
         }
         let propio = repartir(perilla.as_ref(), VOLUMEN_INICIAL).1;
         let e = Self {
-            puerto: puerto.clone(), dac: d, bits, modos, hz: AtomicU32::new(0), por_segundo: AtomicU32::new(0), turno_volumen: Mutex::new(()), perilla,
+            puerto: puerto.clone(), dac: d, bits, modos, hz: AtomicU32::new(0), por_segundo: AtomicU32::new(0), turno_volumen: Mutex::new(()), originales, perilla,
             objetivo: AtomicI32::new(VOLUMEN_INICIAL), actual: AtomicI32::new(VOLUMEN_INICIAL), propio: AtomicU64::new(propio.to_bits()), perdido: AtomicBool::new(false),
             vivo: AtomicBool::new(true), enviados: AtomicU64::new(0), fallidos: AtomicU64::new(0), vaciados: AtomicU32::new(0), peor_espera_ms: AtomicU32::new(0), uno: Mutex::new(()),
         };
-        e.poner_frecuencia(primero.hz)?;
+        if let Err(m) = e.poner_frecuencia(primero.hz) { e.devolver(); return Err(m); }
         // El silencio, al final: con el volumen ya bajo
         if let Some(v) = s.volumen.iter().find(|v| !v.silencio.is_empty()) {
             for canal in &v.silencio { let _ = p.escribir(0x21, 0x01, 1 << 8 | *canal as u16, (v.unidad as u16) << 8 | e.dac.interfaz_control as u16, &[0]); }
         }
         Ok(Arc::new(e))
+    }
+
+    /// Callado, y con el volumen que tenía antes de entrar
+    fn devolver(&self) {
+        let _turno = self.turno_volumen.lock().unwrap_or_else(|x| x.into_inner());
+        self.vivo.store(false, Relaxed);
+        if let Some(s) = self.modos.first().and_then(|m| self.dac.salidas.get(m.salida)) { let _ = self.puerto.alterno(s.interfaz, 0); }
+        self.originales.devolver(self.puerto.as_ref());
     }
 
     fn salida_de(&self, hz: u32) -> Option<&Salida> { self.modos.iter().find(|m| m.hz == hz).and_then(|m| self.dac.salidas.get(m.salida)) }
@@ -237,6 +275,8 @@ impl Exclusivo {
     /// Un paso hacia el volumen pedido. En su propio hilo: hablarle al DAC tarda
     fn ajustar_volumen(&self) {
         let _turno = self.turno_volumen.lock().unwrap_or_else(|x| x.into_inner());
+        // Al salir ya se le devolvió el suyo
+        if !self.vivo.load(Relaxed) { return; }
         let (actual, objetivo) = (self.actual.load(Relaxed), self.objetivo.load(Relaxed));
         if actual == objetivo { return; }
         let nuevo = mover(actual, objetivo);
@@ -282,7 +322,7 @@ pub fn salir() {
     // Espera a que termine el flujo, si había
     drop(e.uno.lock().unwrap_or_else(|p| p.into_inner()));
     std::thread::sleep(PASO_VOLUMEN);
-    if !e.perdido.load(Relaxed) { if let Some(m) = e.modos.first() { let _ = e.puerto.alterno(e.dac.salidas[m.salida].interfaz, 0); } }
+    if !e.perdido.load(Relaxed) { e.devolver(); }
 }
 
 // ---------- El flujo ----------
