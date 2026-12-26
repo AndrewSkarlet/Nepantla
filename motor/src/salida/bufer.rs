@@ -28,7 +28,7 @@ pub fn crear(muestras: usize, frecuencia: u32) -> (Escritor, Lector) {
     let (audio_p, audio_c) = HeapRb::<f64>::new(muestras).split();
     let (marcas_p, marcas_c) = HeapRb::<Marca>::new(MARCAS).split();
     (Escritor { audio: audio_p, marcas: marcas_p, escritas: 0, dither: false },
-     Lector { audio: audio_c, marcas: marcas_c, leidas: 0, dither: false, ruido: Ruido::nuevo(frecuencia) })
+     Lector { audio: audio_c, marcas: marcas_c, leidas: 0, dither: false, ruido: Ruido::nuevo(frecuencia), volumen: 1.0, volumen_a: 1.0, volumen_paso: 1.0 / (frecuencia as f64 * 0.1) })
 }
 
 /// Lado de la sesión
@@ -63,10 +63,25 @@ pub struct Lector {
     leidas: u64,
     dither: bool,
     ruido: Ruido,
+    /// Volumen de Nepantla, solo en USB exclusivo (con Android lo pone Android): el de ahora y al que va, sin saltos. 1 = no toca nada
+    volumen: f64,
+    volumen_a: f64,
+    /// Lo más que se mueve por muestra: de un extremo al otro en 50 ms
+    volumen_paso: f64,
 }
 
 impl Lector {
     pub fn occupied_len(&self) -> usize { self.audio.occupied_len() }
+
+    pub fn fijar_volumen(&mut self, v: f64) { self.volumen_a = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }; }
+    /// Lo que sigue entra desde el silencio
+    pub fn callar(&mut self) { self.volumen = 0.0; }
+
+    #[inline]
+    fn con_volumen(&mut self, g: f64) -> f64 {
+        if self.volumen != self.volumen_a { self.volumen += (self.volumen_a - self.volumen).clamp(-self.volumen_paso, self.volumen_paso); }
+        g * self.volumen
+    }
 
     /// Tira `n` muestras; devuelve cuántas había
     pub fn saltar(&mut self, n: usize) -> usize {
@@ -101,7 +116,7 @@ impl Lector {
             let leidas = self.audio.pop_slice(&mut tramo[..n]);
             for (k, v) in tramo[..leidas].iter().enumerate() {
                 self.al_dia();
-                let g = ganancia((hechas + k) / 2);
+                let g = self.con_volumen(ganancia((hechas + k) / 2));
                 destino[hechas + k] = if g == 1.0 { self.convertir(*v, hechas + k, false) } else { self.convertir(*v * g, hechas + k, true) };
                 self.leidas += 1;
             }
@@ -120,7 +135,8 @@ impl Lector {
         for (i, d) in destino.iter_mut().enumerate() {
             let (vieja, nueva) = (self.mirar(i), self.mirar(distancia + i));
             let g = (i / 2 + 1) as f64 / frames;
-            *d = self.convertir((vieja * (1.0 - g) + nueva * g) * ganancia(i / 2), i, true);
+            let v = self.con_volumen(ganancia(i / 2));
+            *d = self.convertir((vieja * (1.0 - g) + nueva * g) * v, i, true);
         }
         self.saltar(distancia + destino.len());
     }

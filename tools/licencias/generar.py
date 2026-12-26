@@ -54,6 +54,7 @@ INTERFAZ = [
     ("Guava y Error Prone", "Apache-2.0", "https://github.com/google/guava", "Apache-2.0.txt", "Copyright The Guava Authors y The Error Prone Authors.", ["com.google.guava", "com.google.errorprone"]),
     ("JSpecify", "Apache-2.0", "https://github.com/jspecify/jspecify", "Apache-2.0.txt", "Copyright The JSpecify Authors.", ["org.jspecify"]),
     ("ZXing", "Apache-2.0", "https://github.com/zxing/zxing", "Apache-2.0.txt", "Copyright ZXing authors.", ["com.google.zxing"]),
+    ("Shizuku API", "MIT", "https://github.com/RikkaApps/Shizuku-API", "shizuku.txt", None, ["dev.rikka.shizuku"]),
 ]
 
 

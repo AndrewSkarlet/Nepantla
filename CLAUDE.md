@@ -9,6 +9,7 @@ Aquí van solo las reglas que no cambian. **Lo que está en marcha se dice en lo
 - PlaylistDJ, la consola de DJ (experimento): [docs/ESTADO-dj.md](docs/ESTADO-dj.md)
 - Versiones: qué número sube con cada cambio: [docs/ESTADO-versiones.md](docs/ESTADO-versiones.md)
 - DSP en 64 bits, EQ de 12 bandas, crossfeed y dither: [docs/ESTADO-dsp.md](docs/ESTADO-dsp.md)
+- USB exclusivo: [docs/ESTADO-usb.md](docs/ESTADO-usb.md)
 
 ## Con Andrew
 

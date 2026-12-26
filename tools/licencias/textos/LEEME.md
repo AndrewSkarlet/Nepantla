@@ -8,5 +8,6 @@
 | `chromaprint.txt` | La parte MIT de `LICENSE.md` de Chromaprint, de `chromaprint-sys-next` 1.6.0. No se usa su parte LGPL (FFmpeg) |
 | `bouncycastle.txt` | `META-INF/LICENSE.md` de `bcprov-jdk18on` 1.87 |
 | `monkeys-audio.txt` | La BSD de 3 cláusulas con la línea de autor de https://www.monkeysaudio.com/license.html (25 dic 2026) |
+| `shizuku.txt` | `LICENSE` de https://github.com/RikkaApps/Shizuku-API (26 dic 2026). Los paquetes de Maven no lo traen |
 
 `generar.py` dice cuándo correrlo.

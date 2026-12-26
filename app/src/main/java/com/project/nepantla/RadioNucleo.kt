@@ -64,6 +64,10 @@ object RadioNucleo : FuenteRadio {
         volverConElFoco = null
         // La música primero: pausa y suelta la sesión
         val musica = ReproductorNepantla.activo?.get()?.cederMotor()
+        if (UsbDac.faltaReconectar(context)) {
+            poner(RadioAhora(EstadoRadio.SIN_CONEXION, estacion = estacion, motivo = "$RECONECTAR."))
+            return
+        }
         if (!focoConcedido(audio(context)?.requestAudioFocus(solicitudFoco))) {
             poner(RadioAhora(EstadoRadio.SIN_CONEXION, estacion = estacion, motivo = "Otra app tiene el audio (¿una llamada?)."))
             return

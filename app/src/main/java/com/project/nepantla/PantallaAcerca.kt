@@ -69,7 +69,8 @@ val CREDITOS_INTERFAZ = listOf(
     Credito("Iconos de Material Design", null, "Apache 2.0", "De Google"),
     Credito("Haze, de Chris Banes", "1.7.2", "Apache 2.0", "Efecto de vidrio"),
     Credito("Bouncy Castle", "1.87", "MIT", "Emparejar teléfonos con un código"),
-    Credito("ZXing", "3.6.0", "Apache 2.0", "Código QR para emparejar")
+    Credito("ZXing", "3.6.0", "Apache 2.0", "Código QR para emparejar"),
+    Credito("Shizuku API", "13.1.5", "MIT", "De RikkaW. Devolverle el DAC a Android sin reconectarlo")
 )
 
 val CREDITOS_MOTOR = listOf(
@@ -96,6 +97,18 @@ val NOVEDADES = listOf(
         "Numeración nueva: la app, el motor y la interfaz llevan cada uno su versión, y sube la de lo que cambia.",
         "La interfaz 1.6.1 ahora es la 0.8.1. Las de antes conservan aquí el número que tenían.",
         "«Acerca de» separa el ecosistema Nepantla de las tecnologías externas, con la versión de cada una."
+    ),
+    "Interfaz 0.9.0" to listOf(
+        "Al apagar el modo exclusivo en un teléfono con MediaTek, Nepantla puede avisarle a Android para no tener que reconectar el DAC. Es una prueba y necesita Shizuku: se activa en Nepantla Depuración › DAC USB."
+    ),
+    "Interfaz 0.8.5" to listOf(
+        "Al apagar el modo exclusivo solo se pide reconectar el DAC en los teléfonos con MediaTek, donde de verdad hace falta.",
+        "Nepantla Depuración › DAC USB: una prueba para reiniciar el DAC al salir."
+    ),
+    "Interfaz 0.8.4" to listOf("Al encender el modo exclusivo, los datos del DAC son los del que está conectado, y no los del anterior."),
+    "Interfaz 0.8.3" to listOf(
+        "Nepantla Depuración › DAC USB muestra a qué va el DAC, su búfer y si hubo cortes.",
+        "Al salir del modo exclusivo no se reproduce nada hasta reconectar el DAC, y se dice por qué."
     ),
     "Interfaz 0.8.2" to listOf(
         "Al buscar fotos, descripciones o artistas, el texto del avance ya no parpadea ni dice que espera el Wi-Fi cuando no es eso.",
@@ -153,6 +166,13 @@ val NOVEDADES = listOf(
         "Seis modos de repetición, discos y lados de vinilo, y etiquetas de Single y EP.",
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
+    ),
+    "Motor 0.35.3" to listOf("Al salir del modo USB exclusivo se comprueba en qué frecuencia quedó el reloj del DAC, y se anota en el diagnóstico."),
+    "Motor 0.35.2" to listOf("Al salir del modo USB exclusivo, el DAC recupera también la frecuencia de su reloj."),
+    "Motor 0.35.1" to listOf("Al salir del modo USB exclusivo, el DAC recupera el volumen que tenía. Antes se quedaba con el de Nepantla, y Android sonaba casi mudo."),
+    "Motor 0.35.0" to listOf(
+        "USB exclusivo (prototipo, apagado al abrir la app): la música va directo al DAC, cada canción en su frecuencia si el DAC la tiene.",
+        "Empieza a −40 dB, y si el DAC se desconecta, pausa sin pasar a la bocina."
     ),
     "Motor 0.34.6" to listOf("Salida por AudioTrack, opcional. Si no abre, la música sigue por AAudio."),
     "Motor 0.34.5" to listOf(
