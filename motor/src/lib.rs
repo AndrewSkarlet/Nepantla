@@ -821,10 +821,10 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbEntrar(m
     })
 }
 
-/// Calla el DAC y suelta el modo. Al volver, la app ya puede cerrar la conexión
+/// Calla el DAC y suelta el modo. Al volver, la app ya puede cerrar la conexión. Dice cómo quedó el reloj del DAC, o "" si no tiene
 #[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbSalir(mut env: EnvUnowned, _yo: JObject) {
-    nativa(&mut env, "nativeUsbSalir", || (), |_| protegido("nativeUsbSalir", (), usb::exclusivo::salir))
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbSalir(mut env: EnvUnowned, _yo: JObject) -> jstring {
+    nativa_texto(&mut env, "nativeUsbSalir", String::new(), |_| protegido("nativeUsbSalir", String::new(), usb::exclusivo::salir))
 }
 
 /// Reinicia el DAC después de nativeUsbSalir y de soltar sus interfaces, con la conexión todavía abierta. "" = bien; si no, por qué no

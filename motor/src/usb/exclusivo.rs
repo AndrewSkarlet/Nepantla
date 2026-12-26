@@ -127,7 +127,8 @@ fn mover(actual: i32, objetivo: i32) -> i32 {
 struct Originales(Vec<(u8, u16, u16, Vec<u8>)>);
 
 impl Originales {
-    fn leer(p: &dyn Puerto, d: &Dac, s: &Salida) -> Self {
+    /// `si_no_dice`: la frecuencia en que se deja un reloj de USB Audio 2 que no contesta cuál tenía. Algo hay que ponerle: la de la última canción no es la de Android
+    fn leer(p: &dyn Puerto, d: &Dac, s: &Salida, si_no_dice: u32) -> Self {
         // El actual: 0x81 en USB Audio 1, 0x01 en el 2
         let pedido = if d.clase == Clase::Uac1 { 0x81 } else { 0x01 };
         // El reloj, primero. En USB Audio 2 es de todo el DAC, y se queda con la última frecuencia; en el 1 es de la salida, y con ella cerrada puede no contestar
@@ -140,6 +141,7 @@ impl Originales {
             let mut b = vec![0u8; largo];
             // Cero no es una frecuencia: es que no la sabe
             if p.leer(tipo | 0x80, pedido, 1 << 8, indice, &mut b) == Ok(largo) && b.iter().any(|x| *x != 0) { l.push((tipo, 1 << 8, indice, b)); }
+            else if largo == 4 { l.push((tipo, 1 << 8, indice, si_no_dice.to_le_bytes().to_vec())); }
         }
         for v in &s.volumen {
             let indice = (v.unidad as u16) << 8 | d.interfaz_control as u16;
@@ -153,10 +155,17 @@ impl Originales {
         Self(l)
     }
 
-    fn devolver(&self, p: &dyn Puerto) {
+    /// Dice en qué quedó el reloj, leído del DAC: es lo único que no se puede ver desde Android. Vacío si no tiene
+    fn devolver(&self, p: &dyn Puerto) -> String {
         for (tipo, valor, indice, b) in &self.0 {
             if let Err(e) = p.escribir(*tipo, 0x01, *valor, *indice, b) { log::warn!("No se pudo devolver el DAC a como estaba ({tipo:02x} {valor:04x}): {e}"); }
         }
+        // El silencio y el volumen ocupan 1 y 2 bytes
+        let Some((_, valor, indice, puesto)) = self.0.iter().find(|x| x.3.len() == 4) else { return String::new() };
+        let hz = |b: &[u8]| b.iter().rev().fold(0u32, |n, x| n << 8 | *x as u32);
+        let mut b = [0u8; 4];
+        let quedo = if p.leer(0xA1, 0x01, *valor, *indice, &mut b) == Ok(4) { format!("quedó en {} Hz", hz(&b)) } else { "no contestó en cuál quedó".into() };
+        format!("Reloj del DAC: se le puso {} Hz y {quedo}", hz(puesto))
     }
 }
 
@@ -203,7 +212,7 @@ impl Exclusivo {
         let (bits, modos) = descriptores::modos(&d, Some(&c));
         let Some(primero) = modos.iter().find(|m| m.hz == FRECUENCIA_INICIAL).or(modos.first()).copied() else { return Err(descriptores::compatible(&d, Some(&c)).motivo) };
         let s = d.salidas[primero.salida].clone();
-        let originales = Originales::leer(p, &d, &s);
+        let originales = Originales::leer(p, &d, &s, primero.hz);
         // Callado mientras se prepara
         p.alterno(s.interfaz, 0)?;
         let mut perilla = Perilla::nueva(&d, &s, &c);
@@ -227,11 +236,11 @@ impl Exclusivo {
     }
 
     /// Callado, y con el reloj y el volumen que tenía antes de entrar
-    fn devolver(&self) {
+    fn devolver(&self) -> String {
         let _turno = self.turno_volumen.lock().unwrap_or_else(|x| x.into_inner());
         self.vivo.store(false, Relaxed);
         if let Some(s) = self.modos.first().and_then(|m| self.dac.salidas.get(m.salida)) { let _ = self.puerto.alterno(s.interfaz, 0); }
-        self.originales.devolver(self.puerto.as_ref());
+        self.originales.devolver(self.puerto.as_ref())
     }
 
     fn salida_de(&self, hz: u32) -> Option<&Salida> { self.modos.iter().find(|m| m.hz == hz).and_then(|m| self.dac.salidas.get(m.salida)) }
@@ -325,14 +334,14 @@ pub fn entrar(e: Arc<Exclusivo>) {
     });
 }
 
-/// Calla el DAC y suelta el modo. Al volver ya no se usa la conexión: la app puede cerrarla
-pub fn salir() {
-    let Some(e) = ACTIVO.lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
+/// Calla el DAC y suelta el modo. Al volver ya no se usa la conexión: la app puede cerrarla. Dice cómo quedó el reloj del DAC
+pub fn salir() -> String {
+    let Some(e) = ACTIVO.lock().unwrap_or_else(|p| p.into_inner()).take() else { return String::new() };
     e.vivo.store(false, Relaxed);
     // Espera a que termine el flujo, si había
     drop(e.uno.lock().unwrap_or_else(|p| p.into_inner()));
     std::thread::sleep(PASO_VOLUMEN);
-    if !e.perdido.load(Relaxed) { e.devolver(); }
+    if e.perdido.load(Relaxed) { String::new() } else { e.devolver() }
 }
 
 // ---------- El flujo ----------

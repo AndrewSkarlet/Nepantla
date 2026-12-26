@@ -1,4 +1,4 @@
-# Estado de USB exclusivo (motor 0.35.2)
+# Estado de USB exclusivo (motor 0.35.3)
 
 Al **26 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Fuera de la RC, por decisión de Andrew (25 dic 2026). Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
 
@@ -76,6 +76,8 @@ Leídos con el bloque 1:
   reconectar. Android abre los EarPods igual antes y después (48 kHz, 16 bits), así que la causa no se sabe todavía. Lo más probable es
   que el reloj del DAC se quede en la frecuencia de la última canción: la 0.35.2 también lo guarda y lo devuelve. Si no basta, en Nepantla Depuración hay una prueba para reiniciar
   el DAC al salir (`USBDEVFS_RESET`), apagada al abrir la app.
+- **Medido por el otro hilo en el G8** (26 dic 2026, EarPods, 0.35.1): el volumen vuelve a 104 de 120, el que tenía. Tras una canción de 44.1 y tras una de 48, todo lo que se ve desde
+  Android es igual y sin errores, pero Andrew lo oye **raspar solo tras la de 44.1**: Android abre a 48 kHz y el DAC se queda en 44.1. El reloj no se ve desde ahí: desde la 0.35.3 se lee después de devolverlo y queda en el diagnóstico (`USB_RELOJ`). Si no contestó cuál tenía, se deja en 48 kHz.
 - **Reconectar ya solo se pide en los teléfonos con MediaTek** (Andrew pidió quitarlo el 26 dic 2026, para probar en el G8). Se reconocen por el fabricante del procesador (`quedaMudoAlSalir`).
 - Si Android mata la app con el modo encendido, el volumen no se devuelve: hay que reconectar el DAC.
 

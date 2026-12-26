@@ -154,10 +154,21 @@ fn devuelve_el_reloj_que_tenia() {
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
     assert_eq!(p.reloj.load(Relaxed), 44_100);
     visto.lock().unwrap().hechos.clear();
-    e.devolver();
+    assert_eq!(e.devolver(), "Reloj del DAC: se le puso 96000 Hz y quedó en 96000 Hz");
     assert_eq!(p.reloj.load(Relaxed), 96_000);
     let v = visto.lock().unwrap();
     assert_eq!(v.hechos[..3], ["alterno 1.0", "escribir 21 0100 [0, 119, 1, 0]", "volumen"]);
+}
+
+/// Un reloj que no dice cuál tenía no se queda en el de la última canción
+#[test]
+fn un_reloj_que_no_contesta_vuelve_a_48() {
+    let visto = Arc::new(Mutex::new(Visto::default()));
+    let p = Arc::new(Falso { visto, obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(0) });
+    let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone()).unwrap();
+    sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
+    e.devolver();
+    assert_eq!(p.reloj.load(Relaxed), 48_000);
 }
 
 #[test]

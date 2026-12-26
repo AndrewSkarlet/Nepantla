@@ -189,7 +189,7 @@ object UsbDac {
         ocupado = true
         // Callar el DAC espera a que termine lo que va en camino
         thread(name = "nepantla-usb-salir") {
-            MotorNepantla.usbSalir()
+            MotorNepantla.usbSalir()?.let { DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_RELOJ", it) }
             soltar(t.con, t.interfaces, reiniciar)
             val queja = if (avisar) AvisoDac.avisar(t.app, nombre.orEmpty(), t.dispositivo.deviceName) else null
             Handler(Looper.getMainLooper()).post {

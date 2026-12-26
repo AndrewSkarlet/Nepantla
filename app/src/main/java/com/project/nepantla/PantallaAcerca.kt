@@ -167,6 +167,7 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.35.3" to listOf("Al salir del modo USB exclusivo se comprueba en qué frecuencia quedó el reloj del DAC, y se anota en el diagnóstico."),
     "Motor 0.35.2" to listOf("Al salir del modo USB exclusivo, el DAC recupera también la frecuencia de su reloj."),
     "Motor 0.35.1" to listOf("Al salir del modo USB exclusivo, el DAC recupera el volumen que tenía. Antes se quedaba con el de Nepantla, y Android sonaba casi mudo."),
     "Motor 0.35.0" to listOf(
