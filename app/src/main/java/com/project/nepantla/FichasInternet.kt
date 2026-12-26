@@ -12,6 +12,8 @@ import com.project.nepantla.artistas.Artista
 import com.project.nepantla.artistas.BibliotecaArtistas
 import com.project.nepantla.artistas.fichas.BuscadorFichas
 import com.project.nepantla.artistas.fichas.CodecFicha
+import com.project.nepantla.artistas.fichas.DescargaFichas
+import com.project.nepantla.artistas.fichas.EstadoFichas
 import com.project.nepantla.artistas.fichas.Ficha
 import com.project.nepantla.artistas.fichas.RedFichasHttp
 import com.project.nepantla.artistas.fichas.ResultadoFicha
@@ -19,30 +21,20 @@ import com.project.nepantla.artistas.fichas.TipoFicha
 import com.project.nepantla.artistas.fichas.claveFichaAlbum
 import com.project.nepantla.artistas.fichas.hayQueConsultar
 import com.project.nepantla.artistas.musicbrainz.ClienteMusicBrainzHttp
-import com.project.nepantla.artistas.musicbrainz.LimiteMB
-import com.project.nepantla.artistas.musicbrainz.SinConexionMB
 import com.project.nepantla.red.PortadasRemotas
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
-
-class EstadoFichas(
-    val activa: Boolean = false, val actual: String? = null, val hechos: Int = 0, val total: Int = 0,
-    val conError: Int = 0,
-    val aviso: String? = null          // por qué espera o por qué se detuvo
-)
 
 // ---------- Fotos y descripciones de internet, en el teléfono (opcional) ----------
 //
@@ -54,7 +46,12 @@ object FichasInternet {
     private val fichas = mutableStateMapOf<String, Ficha>()
     private var carga: Job? = null
     private var buscador: BuscadorFichas? = null
-    private val deUnaEnUna = Mutex()
+    // Uno por ficha: abrir un artista mientras se descargan todos no lo pide dos veces
+    private val turnos = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    private fun turno(llave: String): Mutex = turnos.getOrPut(llave) { Mutex() }
+    // Guardar y borrar no se cruzan. Lo que se pidió antes de borrar ya no se guarda
+    private val guardando = Mutex()
+    @Volatile private var borradas = 0
     // Lo que falló hace poco no se repite cada vez que se abre la pantalla
     private val fallos = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private const val DESCANSO_TRAS_FALLO_MS = 10 * 60 * 1000L
@@ -161,10 +158,11 @@ object FichasInternet {
         val app = context.applicationContext
         iniciar(app); carga?.join()
         val llave = llave(TipoFicha.ARTISTA, artista.clave)
-        deUnaEnUna.withLock {
+        val vez = borradas
+        turno(llave).withLock {
             if (!hayQueConsultar(fichas[llave], false, System.currentTimeMillis())) return
             val mbid = EnriquecimientoArtistas.identificar(app, artista) ?: return
-            guardar(app, buscador(app).artista(artista.clave, mbid))
+            guardar(app, buscador(app).artista(artista.clave, mbid), vez)
         }
     }
 
@@ -174,18 +172,20 @@ object FichasInternet {
         val app = context.applicationContext
         iniciar(app); carga?.join()
         val clave = claveDe(grupo)
-        deUnaEnUna.withLock {
-            val tiene = fichas[llave(TipoFicha.ALBUM, clave)]
-            // La de otro teléfono pudo no llegar todavía: eso no es que no tenga
-            val sinPortada = tiene?.conImagen != true && !PortadasRemotas.conoce(primera.id) && Caratulas.cargar(app, primera.id, 256) == null
+        val llave = llave(TipoFicha.ALBUM, clave)
+        val vez = borradas
+        turno(llave).withLock {
+            val tiene = fichas[llave]
+            // Si ya se buscó una, es que no tenía. La de otro teléfono pudo no llegar todavía: eso no es que no tenga
+            val sinPortada = tiene?.imagenBuscada == true || !PortadasRemotas.conoce(primera.id) && Caratulas.cargar(app, primera.id, 256) == null
             if (!hayQueConsultar(tiene, sinPortada, System.currentTimeMillis())) return
-            guardar(app, buscador(app).album(clave, grupo.artista, grupo.nombre, grupo.pistas.size, sinPortada || tiene?.conImagen == true))
+            guardar(app, buscador(app).album(clave, grupo.artista, grupo.nombre, grupo.pistas.size, sinPortada), vez)
         }
     }
 
-    private suspend fun guardar(app: Context, r: ResultadoFicha) = withContext(Dispatchers.IO) {
-        // Se apagó mientras contestaban: lo que llegue ya no se quiere
-        if (!AjustesArtistas.fotosDeInternet) return@withContext
+    private suspend fun guardar(app: Context, r: ResultadoFicha, vez: Int) = withContext(Dispatchers.IO) { guardando.withLock {
+        // Se apagó o se borró mientras contestaban: lo que llegue ya no se quiere
+        if (!AjustesArtistas.fotosDeInternet || vez != borradas) return@withContext
         val llave = llave(r.ficha.tipo, r.ficha.clave)
         // Lo que no se puede abrir como imagen no cuenta como imagen
         val imagen = r.imagen?.takeIf { b -> BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(b, 0, b.size, it) }.outWidth > 0 }
@@ -197,7 +197,7 @@ object FichasInternet {
         fallos.remove(llave)
         fichas[llave] = ficha
         if (ficha.tipo == TipoFicha.ALBUM && ficha.conImagen && repartirPortadas()) Caratulas.portadasNuevas()
-    }
+    } }
 
     private fun escribir(destino: File, bytes: ByteArray) {
         val temporal = File(destino.path + ".tmp")
@@ -215,38 +215,11 @@ object FichasInternet {
     fun descargarTodas(context: Context, artistas: BibliotecaArtistas, albumes: List<GrupoAlbum>) {
         if (!AjustesArtistas.fotosDeInternet || descarga?.isActive == true) return
         val app = context.applicationContext
-        val trabajos: List<Pair<String, suspend () -> Unit>> =
-            artistas.artistas.filter { it.verificado }.map { a -> a.nombre to suspend { consultarArtista(app, a) } } +
-                albumes.map { g -> g.nombre to suspend { consultarAlbum(app, g) } }
-        _estado.value = EstadoFichas(true, null, 0, trabajos.size)
-        descarga = alcance.launch {
-            var errores = 0
-            trabajos.forEachIndexed { i, (nombre, consultar) ->
-                var sinRespuesta = 0
-                while (isActive) {
-                    _estado.value = EstadoFichas(true, nombre, i, trabajos.size, errores)
-                    try {
-                        consultar()
-                        break
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: SinConexionMB) {
-                        val permitida = EnriquecimientoArtistas.redPermitida(app)
-                        // Con red y sin respuesta tres veces, este se deja y se sigue con el próximo
-                        if (permitida && ++sinRespuesta >= 3) { errores++; break }
-                        _estado.value = EstadoFichas(true, nombre, i, trabajos.size, errores, if (permitida) "No responden, se vuelve a intentar" else "Esperando conexión")
-                        delay(15_000)
-                    } catch (e: LimiteMB) {
-                        _estado.value = EstadoFichas(true, nombre, i, trabajos.size, errores, "Pidieron esperar un momento")
-                        delay(e.esperaMs)
-                    } catch (_: Exception) {
-                        errores++
-                        break
-                    }
-                }
-            }
-            _estado.value = EstadoFichas(false, null, trabajos.size, trabajos.size, errores)
-        }
+        val trabajos: List<suspend () -> Unit> =
+            artistas.artistas.filter { it.verificado }.map { a -> suspend { consultarArtista(app, a) } } +
+                albumes.map { g -> suspend { consultarAlbum(app, g) } }
+        _estado.value = EstadoFichas(true, 0, trabajos.size)
+        descarga = alcance.launch { DescargaFichas({ EnriquecimientoArtistas.redPermitida(app) }) { _estado.value = it }.correr(trabajos) }
     }
 
     @Synchronized
@@ -260,8 +233,8 @@ object FichasInternet {
         detener()
         val app = context.applicationContext
         alcance.launch {
-            // Espera a la que se esté guardando, para que no reaparezca
-            deUnaEnUna.withLock {
+            guardando.withLock {
+                borradas++
                 carpeta(app).listFiles()?.forEach { it.delete() }
                 fichas.clear(); fallos.clear(); fotos.evictAll()
                 repartirPortadas()

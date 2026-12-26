@@ -51,6 +51,9 @@ usan respuestas inventadas con la forma que documenta cada uno.
 - Se guarda en `noBackupFilesDir/fichas`: no entra en la copia de Android ni en los archivos de música.
 - **Por aprobar por Andrew:** el texto nuevo de la política de privacidad («Fotos y descripciones»).
 - **Límites:** «Descargar las que faltan» sigue solo mientras Android no cierre la app. Las portadas de Cover Art Archive son de sus discográficas.
+- **Ritmo** (interfaz 0.8.2, pedido de Andrew, 26 dic 2026): el límite de MusicBrainz se cuenta de inicio a inicio, y se bajan hasta tres fichas a la vez para que Wikipedia conteste
+  mientras MusicBrainz obliga a esperar. A cada servicio, de una en una. Si pide esperar, esperan todos y se va más despacio un rato. En pantalla solo se cuenta una
+  espera de más de 10 segundos: antes, cada «espera» de MusicBrainz salía como «Esperando conexión Wi-Fi».
 
 ## Qué debes conectar
 

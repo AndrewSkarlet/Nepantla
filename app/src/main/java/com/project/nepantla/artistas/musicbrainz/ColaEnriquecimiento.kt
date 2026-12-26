@@ -13,7 +13,8 @@ import kotlinx.coroutines.launch
 class TrabajoMB(val clave: String, val albumes: List<String>)
 
 // SIN_RESPUESTA: la red está y se permite, pero MusicBrainz no contesta (DNS, certificado, tiempo agotado)
-enum class FaseCola { INACTIVA, EJECUTANDO, PAUSADA, ESPERANDO_RED, SIN_RESPUESTA, TERMINADA }
+// OCUPADO: contestó, y pidió esperar (429/503). No tiene que ver con el Wi-Fi
+enum class FaseCola { INACTIVA, EJECUTANDO, PAUSADA, ESPERANDO_RED, SIN_RESPUESTA, OCUPADO, TERMINADA }
 
 class EstadoCola(
     val fase: FaseCola = FaseCola.INACTIVA,
@@ -94,17 +95,22 @@ class ColaEnriquecimiento(
 
     private suspend fun consultar(t: TrabajoMB, hechos: Int, total: Int) {
         val previo = almacen[t.clave]
+        // Al reintentar se sigue diciendo por qué se espera, hasta que algo salga bien: si no, el texto parpadea con cada intento
+        var esperando = false
         while (true) {
             if (pausada.value) {
                 fase(FaseCola.PAUSADA, t.clave, hechos, total)
                 pausada.first { !it }
+                esperando = false
             }
             if (!redPermitida()) {
                 fase(FaseCola.ESPERANDO_RED, t.clave, hechos, total)
-                esperar(esperaRedMs)
+                esperando = true
+                // Mirar si hay red no la gasta: se nota enseguida cuando vuelve
+                esperar(minOf(esperaRedMs, 3_000L))
                 continue
             }
-            fase(FaseCola.EJECUTANDO, t.clave, hechos, total)
+            if (!esperando) fase(FaseCola.EJECUTANDO, t.clave, hechos, total)
             try {
                 val e = resolutor.resolver(t.clave, t.albumes, ahora(), previo?.intentos ?: 0)
                 almacen.guardar(e)
@@ -112,12 +118,14 @@ class ColaEnriquecimiento(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SinConexionMB) {
+                esperando = true
                 // Con la red permitida no es «esperando Wi-Fi»: MusicBrainz no respondió. Se dice y se reintenta igual
                 if (redPermitida()) fase(FaseCola.SIN_RESPUESTA, t.clave, hechos, total, e.message)
                 else fase(FaseCola.ESPERANDO_RED, t.clave, hechos, total)
                 esperar(esperaRedMs)
             } catch (e: LimiteMB) {
-                fase(FaseCola.ESPERANDO_RED, t.clave, hechos, total)
+                esperando = true
+                fase(FaseCola.OCUPADO, t.clave, hechos, total)
                 esperar(e.esperaMs)
             } catch (e: Exception) {
                 val intentos = (previo?.intentos ?: 0) + 1

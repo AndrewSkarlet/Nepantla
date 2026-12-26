@@ -210,4 +210,41 @@ class FichasTest {
         assertNull(RedFichasHttp.leerHasta(ByteArray(100).inputStream(), 99))
         assertEquals(100, RedFichasHttp.leerHasta(ByteArray(100).inputStream(), 100)!!.size)
     }
+
+    // ----- Descargar todas -----
+
+    @Test fun `la descarga hace todos los trabajos, cuenta los fallos y no parpadea al reintentar`() = runBlocking {
+        val estados = java.util.Collections.synchronizedList(ArrayList<EstadoFichas>())
+        val hechos = java.util.Collections.synchronizedList(ArrayList<Int>())
+        var intentos = 0
+        val trabajos = List<suspend () -> Unit>(20) { i ->
+            {
+                if (i == 5) throw RespuestaInvalidaMB("x")
+                if (i == 7) throw SinConexionMB("no contesta")
+                if (i == 0 && intentos++ < 4) throw LimiteMB(10)
+                hechos += i
+            }
+        }
+        DescargaFichas({ true }, { }, aLaVez = 1) { estados += it }.correr(trabajos)
+        assertEquals((0 until 20) - setOf(5, 7), hechos)
+        assertEquals("cuatro esperas seguidas son un solo cambio", listOf(null, AvisoDescarga.OCUPADO, null), estados.take(3).map { it.aviso })
+        assertEquals(listOf(false, 20, 20, 2), estados.last().let { listOf(it.activa, it.hechos, it.total, it.conError) })
+    }
+
+    @Test fun `sin wifi no se intenta nada y al volver se termina`() = runBlocking {
+        var vueltas = 0
+        var hecho = 0
+        val avisos = ArrayList<AvisoDescarga?>()
+        DescargaFichas({ vueltas >= 5 }, { vueltas++ }, aLaVez = 1) { avisos += it.aviso }.correr(listOf(suspend { assertTrue(vueltas >= 5); hecho++; Unit }))
+        assertEquals(1, hecho)
+        assertEquals(listOf(null, AvisoDescarga.SIN_RED, null, null), avisos)
+    }
+
+    @Test fun `varias a la vez no repiten ni se saltan ninguna`() = runBlocking {
+        val hechos = java.util.concurrent.ConcurrentLinkedQueue<Int>()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            DescargaFichas({ true }) { }.correr(List(500) { i -> { kotlinx.coroutines.yield(); hechos += i } })
+        }
+        assertEquals((0 until 500).toList(), hechos.sorted())
+    }
 }

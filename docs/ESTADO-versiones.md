@@ -9,7 +9,7 @@ Decisión de Andrew, 26 de diciembre de 2026: la app, el motor y la interfaz lle
 |---|---|---|---|
 | Nepantla (la app) | 0.6.0 Beta | Algo nuevo de la app: una función | `versionName`, en `app/build.gradle.kts` |
 | Motor (Nepantla Core) | 0.34.6 | El sonido: formatos, salida, procesamiento y análisis | `version`, en `motor/Cargo.toml` (y `Cargo.lock`) |
-| Interfaz | 0.8.1 | Las pantallas | `VERSION_INTERFAZ`, en `app/build.gradle.kts` |
+| Interfaz | 0.8.2 | Las pantallas | `VERSION_INTERFAZ`, en `app/build.gradle.kts` |
 | Nepantla Codecs | 0.1.0 | Su propio repositorio | `VERSION_CODECS`, en `PantallaAcerca.kt` |
 | Nepantla Cuiclatl | 0.3.0 | Su propio repositorio | `VERSION_CUICLATL`, en `PantallaAcerca.kt` |
 

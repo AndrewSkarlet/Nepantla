@@ -12,20 +12,25 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-// Siempre por HTTPS, de una en una y diciendo qué aplicación es, como piden MusicBrainz y Wikimedia
+// Siempre por HTTPS, de una en una a cada servicio y diciendo qué aplicación es, como piden MusicBrainz y Wikimedia
 class RedFichasHttp(
     private val userAgent: String,
     private val ritmoMusicBrainz: LimitadorRitmo,   // el mismo de toda la app: una solicitud por segundo
     private val redPermitida: () -> Boolean,
     private val abrir: (String) -> HttpURLConnection = { URL(it).openConnection() as HttpURLConnection }
 ) : RedFichas {
-    private val ritmoOtros = LimitadorRitmo(intervaloMs = 250L)
+    private val ritmoWikimedia = LimitadorRitmo(intervaloMs = 250L)
+    private val ritmoPortadas = LimitadorRitmo(intervaloMs = 250L)
 
     override suspend fun texto(url: String): String? = pedir(url, "application/json", MAX_TEXTO)?.toString(Charsets.UTF_8)
     override suspend fun imagen(url: String): ByteArray? = pedir(url, "image/*", MAX_IMAGEN)?.takeIf { it.isNotEmpty() }
 
     private suspend fun pedir(url: String, acepta: String, tope: Int): ByteArray? {
-        val ritmo = if (url.startsWith("https://musicbrainz.org/")) ritmoMusicBrainz else ritmoOtros
+        val ritmo = when {
+            url.startsWith("https://musicbrainz.org/") -> ritmoMusicBrainz
+            url.startsWith("https://coverartarchive.org/") -> ritmoPortadas
+            else -> ritmoWikimedia
+        }
         return ritmo.conRitmo { withContext(Dispatchers.IO) { bajar(url, acepta, tope) } }
     }
 

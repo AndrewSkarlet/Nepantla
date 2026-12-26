@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import androidx.compose.runtime.key
+import com.project.nepantla.artistas.fichas.AvisoDescarga
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.togetherWith
@@ -458,17 +459,34 @@ internal fun AjustesDeArtistas(canciones: List<Cancion>) {
     }
 }
 
+// Una espera de unos segundos es normal (los servicios la piden seguido) y contarla hace parpadear el texto: solo se dice la que dura
+@Composable
+private fun avisoQueDura(aviso: String?): String? {
+    var visible by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(aviso) {
+        if (aviso != null) delay(10_000)
+        visible = aviso
+    }
+    return visible
+}
+
 // Bajar las de toda la biblioteca, con su avance. Sin tocarla, se bajan al abrir cada artista o álbum
 @Composable
 private fun FilaDescargarFichas(artistas: com.project.nepantla.artistas.BibliotecaArtistas, canciones: List<Cancion>) {
     val context = LocalContext.current
     val estado by FichasInternet.estado.collectAsState()
+    val aviso = avisoQueDura(when (estado.aviso) {
+        AvisoDescarga.SIN_RED -> if (AjustesArtistas.permitirDatosMoviles) "Esperando conexión" else "Esperando conexión Wi-Fi"
+        AvisoDescarga.SIN_RESPUESTA -> "No responden, se vuelve a intentar"
+        AvisoDescarga.OCUPADO -> "Los servicios están ocupados, sigue en un momento"
+        null -> null
+    })
     if (estado.activa) {
         FilaAjuste("Detener la descarga", "Lo que ya se bajó se queda", icono = R.drawable.ic_stop, onClick = { FichasInternet.detener() })
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             LinearProgressIndicator(progress = { estado.hechos.toFloat() / estado.total.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
             Text(
-                (estado.aviso ?: estado.actual.orEmpty()) + " (${estado.hechos} de ${estado.total})",
+                (aviso ?: "Buscando fotos y descripciones") + " · ${estado.hechos} de ${estado.total}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -479,8 +497,8 @@ private fun FilaDescargarFichas(artistas: com.project.nepantla.artistas.Bibliote
             when {
                 estado.total > 0 && estado.conError > 0 -> "Terminó: $guardadas con foto o descripción, y ${estado.conError} no respondieron"
                 estado.total > 0 -> "Terminó: $guardadas con foto o descripción. De los demás no se encontró, o hubo duda sobre cuál es"
-                guardadas > 0 -> "$guardadas con foto o descripción. Va de una en una, y puede tardar varios segundos en cada una"
-                else -> "Las de toda tu biblioteca. Va de una en una, y puede tardar varios segundos en cada una"
+                guardadas > 0 -> "$guardadas con foto o descripción. Puede tardar unos segundos por cada una"
+                else -> "Las de toda tu biblioteca. Puede tardar unos segundos por cada una"
             },
             icono = R.drawable.ic_file_download,
             onClick = { FichasInternet.descargarTodas(context, artistas, agruparAlbumes(canciones)) }
@@ -505,9 +523,15 @@ private fun filasDeMusicBrainz(artistas: com.project.nepantla.artistas.Bibliotec
     val fase = avance.fase
     val activa = fase == com.project.nepantla.artistas.musicbrainz.FaseCola.EJECUTANDO ||
         fase == com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED ||
-        fase == com.project.nepantla.artistas.musicbrainz.FaseCola.SIN_RESPUESTA
+        fase == com.project.nepantla.artistas.musicbrainz.FaseCola.SIN_RESPUESTA ||
+        fase == com.project.nepantla.artistas.musicbrainz.FaseCola.OCUPADO
     val pausada = fase == com.project.nepantla.artistas.musicbrainz.FaseCola.PAUSADA
-    val permitirDatos = AjustesArtistas.permitirDatosMoviles
+    val aviso = avisoQueDura(when (fase) {
+        com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED -> if (AjustesArtistas.permitirDatosMoviles) "Esperando conexión" else "Esperando conexión Wi-Fi"
+        com.project.nepantla.artistas.musicbrainz.FaseCola.SIN_RESPUESTA -> "MusicBrainz no responde, se vuelve a intentar" + (avance.motivo?.let { " (${it.take(80)})" } ?: "")
+        com.project.nepantla.artistas.musicbrainz.FaseCola.OCUPADO -> "MusicBrainz está ocupado, sigue en un momento"
+        else -> null
+    })
 
     val detalle = buildList {
         if (resumen.ambiguos > 0) add("${resumen.ambiguos} ambiguos")
@@ -528,14 +552,7 @@ private fun filasDeMusicBrainz(artistas: com.project.nepantla.artistas.Bibliotec
                         )
                     }
                     Text(
-                        when (fase) {
-                            com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED ->
-                                if (permitirDatos) "Esperando conexión…" else "Esperando conexión Wi-Fi…"
-                            com.project.nepantla.artistas.musicbrainz.FaseCola.SIN_RESPUESTA ->
-                                "MusicBrainz no responde, se vuelve a intentar" + (avance.motivo?.let { " · ${it.take(80)}" } ?: "")
-                            com.project.nepantla.artistas.musicbrainz.FaseCola.PAUSADA -> "En pausa"
-                            else -> "Consultando · ${avance.actual?.let { nombres[it] ?: it } ?: ""}"
-                        } + " (${avance.hechosEstaVez} de ${avance.totalEstaVez})",
+                        (if (pausada) "En pausa" else aviso ?: "Buscando artistas") + " · ${avance.hechosEstaVez} de ${avance.totalEstaVez}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

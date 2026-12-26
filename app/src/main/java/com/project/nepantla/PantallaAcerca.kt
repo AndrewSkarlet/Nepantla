@@ -97,6 +97,10 @@ val NOVEDADES = listOf(
         "La interfaz 1.6.1 ahora es la 0.8.1. Las de antes conservan aquí el número que tenían.",
         "«Acerca de» separa el ecosistema Nepantla de las tecnologías externas, con la versión de cada una."
     ),
+    "Interfaz 0.8.2" to listOf(
+        "Al buscar fotos, descripciones o artistas, el texto del avance ya no parpadea ni dice que espera el Wi-Fi cuando no es eso.",
+        "La búsqueda va más rápido, sin pasar del límite de MusicBrainz."
+    ),
     "Interfaz 0.8.1" to listOf(
         "Ajustes › Respaldo: guarda en un archivo .nep tus ajustes, ecualizadores, favoritos, listas e historial, y restáuralos en este teléfono o en otro.",
         "Fotos y descripciones de artistas y álbumes, con su fuente y su licencia. Vienen apagadas: se encienden en Ajustes › Biblioteca › Artistas.",

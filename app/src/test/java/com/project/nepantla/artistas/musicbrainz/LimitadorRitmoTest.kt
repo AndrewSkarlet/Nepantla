@@ -35,12 +35,25 @@ class LimitadorRitmoTest {
         assertTrue(t.esperas.single() in 1..1100)
     }
 
-    @Test fun `una respuesta lenta cuenta y no se puede hacer rafaga despues`() = runBlocking {
+    @Test fun `lo que tardo la respuesta cuenta como espera, y una lenta no permite rafagas`() = runBlocking {
         val t = TiempoFalso()
         val l = LimitadorRitmo(1100, t.reloj, t.espera)
         l.conRitmo { t.ms += 900 } // la respuesta tardó 0,9 s
         l.conRitmo { }
-        assertEquals(listOf(1100L), t.esperas) // desde que terminó la anterior
+        assertEquals(listOf(200L), t.esperas) // el límite es una por segundo, de inicio a inicio
+        l.conRitmo { t.ms += 5_000 }
+        val horas = ArrayList<Long>()
+        repeat(3) { l.conRitmo { horas += t.ms } }
+        horas.zipWithNext().forEach { (a, b) -> assertTrue(b - a >= 1100) }
+    }
+
+    @Test fun `si piden esperar esperan todos y despues se va mas despacio un rato`() = runBlocking {
+        val t = TiempoFalso()
+        val l = LimitadorRitmo(1000, t.reloj, t.espera)
+        val horas = ArrayList<Long>()
+        runCatching { l.conRitmo { horas += t.ms; throw LimiteMB(7_000) } }
+        repeat(8) { l.conRitmo { horas += t.ms } }
+        assertEquals(listOf(7000L, 1800L, 1600L, 1400L, 1200L, 1000L, 1000L, 1000L), horas.zipWithNext { a, b -> b - a })
     }
 
     @Test fun `llamadas simultaneas se ponen en fila`() = runBlocking {

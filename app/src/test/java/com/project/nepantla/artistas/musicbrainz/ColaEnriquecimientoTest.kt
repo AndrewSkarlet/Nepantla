@@ -119,10 +119,13 @@ class ColaEnriquecimientoTest {
         val cliente = ClienteFalso(artistas = { n ->
             if (primera) { primera = false; throw LimiteMB(7_000) } else listOf(candidato("id-$n", n.replaceFirstChar { it.uppercase() }))
         }, reloj = tiempo.reloj)
-        val c = cola(cliente, esperarRed = { esperas += it })
+        val fases = ArrayList<FaseCola>()
+        lateinit var c: ColaEnriquecimiento
+        c = cola(cliente, esperarRed = { esperas += it; fases += c.estado.value.fase })
         c.iniciar(alcance, trabajos("alfa"))
         esperarFin(c)
         assertEquals(listOf(7_000L), esperas)
+        assertEquals("el Wi-Fi no tiene la culpa", listOf(FaseCola.OCUPADO), fases)
         assertEquals(EstadoMB.RESUELTO, almacen["alfa"]!!.estado)
     }
 
