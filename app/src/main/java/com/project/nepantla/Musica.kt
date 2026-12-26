@@ -108,6 +108,9 @@ object Caratulas {
     }
     private val sinCaratula = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
 
+    // Al buscar cambios: la portada se pudo poner después en la carpeta
+    fun olvidarLasQueFaltan() = sinCaratula.clear()
+
     // Lee de antemano las portadas que se verán primero (p. ej. al volver arriba de una
     // lista larga). Con tope de tiempo: nunca retrasa mucho lo que el usuario pidió.
     suspend fun precargar(context: Context, ids: List<Long>, tamano: Int = 256) {

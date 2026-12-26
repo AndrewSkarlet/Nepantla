@@ -29,6 +29,37 @@ fun elegirPortadaDeCarpeta(nombres: List<String>): String? {
     return nombres.filter { !it.startsWith(".") }.mapNotNull { n -> rango(n)?.let { n to it } }.minByOrNull { it.second }?.first
 }
 
+// ----- Un disco en un solo archivo -----
+//
+// La ISO de un SACD nunca trae portada, y la imagen que la acompaña casi nunca se llama «cover»: «Artista - Álbum.jpg», o dentro de
+// una carpeta de escaneos. Como todo lo que hay ahí es de ese disco, se puede buscar con menos cuidado que entre canciones sueltas.
+
+private val CARPETAS_DE_IMAGENES = setOf("scans", "scan", "artwork", "art", "covers", "cover", "booklet", "images", "portada", "portadas", "caratula", "carátula", "imagenes", "imágenes")
+private val DE_FRENTE = Regex("""cover|front|portada|car[aá]tula|frente""", RegexOption.IGNORE_CASE)
+private val DE_OTRO_LADO = Regex("""back|rear|inside|inlay|tray|booklet|obi|trasera|contraportada|interior|reverso""", RegexOption.IGNORE_CASE)
+
+fun esDiscoEnUnArchivo(archivo: String?, nombres: Collection<String>): Boolean =
+    archivo != null && extensionDeNombre(archivo) == "iso" || nombres.any { extensionDeNombre(it) == "cue" }
+
+// `archivo`: el nombre del disco. null = se está mirando una carpeta de escaneos
+fun elegirPortadaDeDisco(nombres: List<String>, archivo: String?): String? {
+    val imagenes = nombres.filter { !it.startsWith(".") && extensionDeNombre(it) in EXTENSIONES_PORTADA }
+    fun base(n: String) = n.substringBeforeLast('.').lowercase()
+    if (archivo != null) imagenes.firstOrNull { base(it) == base(archivo) }?.let { return it }
+    elegirPortadaDeCarpeta(nombres)?.let { return it }
+    // Con varios discos en la misma carpeta no se sabe de cuál es: mejor ninguna que la de otro
+    if (archivo != null && nombres.count { extensionDeNombre(it) == extensionDeNombre(archivo) } > 1) return null
+    return imagenes.sorted().firstOrNull { DE_FRENTE.containsMatchIn(it) && !DE_OTRO_LADO.containsMatchIn(it) } ?: imagenes.singleOrNull()
+}
+
+// La imagen, y en qué carpeta de imágenes está (null = junto al disco). `dentroDe`: lo que hay en una de esas carpetas
+fun buscarPortada(nombres: List<String>, archivo: String?, dentroDe: (String) -> List<String>): Pair<String?, String>? {
+    if (!esDiscoEnUnArchivo(archivo, nombres)) return elegirPortadaDeCarpeta(nombres)?.let { null to it }
+    elegirPortadaDeDisco(nombres, archivo)?.let { return null to it }
+    if (archivo != null && nombres.count { extensionDeNombre(it) == extensionDeNombre(archivo) } > 1) return null
+    return nombres.filter { it.lowercase() in CARPETAS_DE_IMAGENES }.sorted().firstNotNullOfOrNull { c -> elegirPortadaDeDisco(dentroDe(c), null)?.let { c to it } }
+}
+
 // «primary:Música/Álbum/01.ape» → «primary:Música/Álbum»; en la raíz, «primary:»
 fun carpetaPadre(idDocumento: String): String {
     val vol = idDocumento.substringBefore(':')
@@ -43,7 +74,7 @@ object PortadaCarpeta {
     fun leer(context: Context, id: Long, uri: Uri): ByteArray? = runCatching {
         when {
             uri.scheme == "file" -> deArchivo(uri)
-            DocumentsContract.isDocumentUri(context, uri) && esDeArbol(uri) -> deArbol(context, uri, carpetaPadre(DocumentsContract.getDocumentId(uri)))
+            DocumentsContract.isDocumentUri(context, uri) && esDeArbol(uri) -> DocumentsContract.getDocumentId(uri).let { deArbol(context, uri, carpetaPadre(it), it.substringAfter(':').substringAfterLast('/')) }
             !UrisCanciones.esPropia(id) -> deMediaStore(context, uri)
             else -> null
         }
@@ -80,9 +111,10 @@ object PortadaCarpeta {
     private fun esDeArbol(uri: Uri) = uri.pathSegments.firstOrNull() == "tree"
 
     private fun deArchivo(uri: Uri): ByteArray? {
-        val dir = File(uri.path ?: return null).parentFile ?: return null
-        val nombre = elegirPortadaDeCarpeta(dir.list()?.toList().orEmpty()) ?: return null
-        val f = File(dir, nombre)
+        val cancion = File(uri.path ?: return null)
+        val dir = cancion.parentFile ?: return null
+        val (dentro, nombre) = buscarPortada(dir.list()?.toList().orEmpty(), cancion.name) { File(dir, it).list()?.toList().orEmpty() } ?: return null
+        val f = File(if (dentro == null) dir else File(dir, dentro), nombre)
         return if (f.length() in 1..MAX_BYTES) f.readBytes() else null
     }
 
@@ -100,10 +132,13 @@ object PortadaCarpeta {
         return encontrados
     }
 
-    private fun deArbol(context: Context, uriArbol: Uri, carpeta: String): ByteArray? {
+    private fun deArbol(context: Context, uriArbol: Uri, carpeta: String, archivo: String?): ByteArray? {
         val encontrados = hijos(context, uriArbol, carpeta)
-        val nombre = elegirPortadaDeCarpeta(encontrados.keys.toList()) ?: return null
-        val doc = DocumentsContract.buildDocumentUriUsingTree(uriArbol, encontrados.getValue(nombre))
+        val imagenes = HashMap<String, Map<String, String>>()
+        val (dentro, nombre) = buscarPortada(encontrados.keys.toList(), archivo) { c ->
+            hijos(context, uriArbol, encontrados.getValue(c)).also { imagenes[c] = it }.keys.toList()
+        } ?: return null
+        val doc = DocumentsContract.buildDocumentUriUsingTree(uriArbol, (if (dentro == null) encontrados else imagenes.getValue(dentro)).getValue(nombre))
         return context.contentResolver.openInputStream(doc)?.use { e ->
             val b = e.readBytes()
             b.takeIf { it.isNotEmpty() && it.size <= MAX_BYTES }
@@ -112,9 +147,12 @@ object PortadaCarpeta {
 
     // Canción de MediaStore: su carpeta, si cae dentro de una carpeta elegida en Ajustes
     private fun deMediaStore(context: Context, uri: Uri): ByteArray? =
-        carpetaDeMediaStore(context, uri)?.let { (arbol, carpeta) -> deArbol(context, arbol, carpeta) }
+        carpetaDeMediaStore(context, uri)?.let { (arbol, carpeta) -> deArbol(context, arbol, carpeta, nombreDeMediaStore(context, uri)) }
             // Lo que escribió esta misma app se ve por su ruta (lo recibido de otro teléfono)
             ?: rutaDeMediaStore(context, uri)?.let { deArchivo(Uri.fromFile(File(it))) }
+
+    private fun nombreDeMediaStore(context: Context, uri: Uri): String? =
+        context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
 
     private fun rutaDeMediaStore(context: Context, uri: Uri): String? = @Suppress("DEPRECATION")
         context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }

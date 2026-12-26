@@ -252,8 +252,10 @@ private suspend fun leerDetalles(context: Context, cancion: Cancion, info: InfoA
         filas += "Artista" to cancion.artista
         filas += "Álbum" to cancion.album
         val mmr = MediaMetadataRetriever()
+        var loAbreAndroid = false
         try {
             mmr.setDataSource(context, cancion.uri)
+            loAbreAndroid = true
             fun meta(clave: Int) = try { mmr.extractMetadata(clave)?.trim()?.takeIf { it.isNotEmpty() } } catch (_: Exception) { null }
             filas += "Artista del álbum" to meta(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
             filas += "Género" to meta(MediaMetadataRetriever.METADATA_KEY_GENRE)
@@ -274,7 +276,20 @@ private suspend fun leerDetalles(context: Context, cancion: Cancion, info: InfoA
         } finally {
             try { mmr.release() } catch (_: Exception) {}
         }
-        // Fuera de lo de arriba: Android no sabe abrir la ISO de un SACD
+        // La ISO de un SACD, DSD, APE…: Android no sabe abrirlos, y lo que dicen lo lee Core
+        if (!loAbreAndroid) MotorNepantla.metadatos(context, cancion.uri)?.let { m ->
+            filas += "Artista del álbum" to m.textoONulo("artista_album")
+            filas += "Género" to m.textoONulo("genero")
+            filas += "Fecha" to m.textoONulo("anio")
+            if (cancion.tramo == null) {
+                filas += "Pista #" to m.largoONulo("pista")?.toString()
+                filas += "Disco #" to m.largoONulo("disco")?.toString()
+            }
+            filas += "Medio" to m.textoONulo("medio")
+            filas += "Formato" to (info?.formato ?: m.textoONulo("codec"))
+            filas += "Canales" to m.largoONulo("canales")?.let { when (it) { 1L -> "Mono"; 2L -> "Estéreo"; else -> "$it canales" } }
+            if (cancion.tramo == null) filas += "Duración" to duracionMs.takeIf { it > 0 }?.let { textoDuracion(it) }
+        }
         if (cancion.tramo != null) {
             filas += "Pista #" to cancion.pista.takeIf { it > 0 }?.toString()
             filas += "Disco #" to cancion.disco.takeIf { it > 0 }?.toString()

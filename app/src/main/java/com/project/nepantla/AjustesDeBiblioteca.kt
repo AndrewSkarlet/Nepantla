@@ -124,6 +124,7 @@ private fun EstadoDeLaBiblioteca() {
         try {
             BibliotecaCompartida.de(context).actualizar().join()
             // Un archivo pudo cambiar de etiquetas o de portada: se vuelven a leer cuando se vean
+            Caratulas.olvidarLasQueFaltan()
             ContenidoExplicito.olvidar()
             VideosPortada.olvidar()
             resultado = textoResultadoActualizacion(antes, BibliotecaCompartida.de(context).estado.value)

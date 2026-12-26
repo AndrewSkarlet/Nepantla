@@ -87,6 +87,10 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
+    "Interfaz 1.5.5" to listOf(
+        "Las ISO de SACD encuentran su portada aunque la imagen no se llame «cover», también en una carpeta de escaneos.",
+        "«Detalles» muestra el año, el artista del álbum y el formato de los archivos que Android no sabe abrir."
+    ),
     "Interfaz 1.5.4" to listOf(
         "Los discos en un solo archivo con hoja .cue, y las ISO de SACD, salen separados en sus canciones, en su álbum y en orden."
     ),

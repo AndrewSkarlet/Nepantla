@@ -215,6 +215,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             try {
                 repositorio.actualizar().join()
                 // Un archivo pudo cambiar de etiquetas: se vuelven a leer cuando se vean
+                Caratulas.olvidarLasQueFaltan()
                 ContenidoExplicito.olvidar()
                 VideosPortada.olvidar()
                 if (pedida) {
