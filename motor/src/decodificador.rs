@@ -519,8 +519,8 @@ pub const EXTENSIONES_SOPORTADAS: &[(&str, &str)] = &[
     ("ac3", "AC-3 (Nepantla Codecs)"), ("eac3", "E-AC-3 (Nepantla Codecs)"), ("ec3", "E-AC-3 (Nepantla Codecs)"),
     ("dts", "DTS (Nepantla Codecs)"), ("dtshd", "DTS-HD (Nepantla Codecs)"),
     ("mpc", "Musepack (Nepantla Codecs)"), ("spx", "Speex (Nepantla Codecs)"),
-    ("amr", "AMR (Nepantla Codecs)"), ("awb", "AMR-WB (Nepantla Codecs)"),
-    ("dsf", "DSD (DSF) → PCM en Core"), ("dff", "DSD (DSDIFF, sin DST) → PCM en Core"), ("iso", "SACD → PCM en Core"),
+    ("amr", "AMR (Nepantla Codecs)"), ("awb", "AMR-WB (Nepantla Codecs)"), ("3gp", "AMR y AAC (3GP)"),
+    ("dsf", "DSD (DSF) → PCM en Core"), ("dff", "DSD (DSDIFF, también con DST) → PCM en Core"), ("iso", "SACD → PCM en Core"),
 ];
 
 pub fn formatos_soportados() -> serde_json::Value {

@@ -88,6 +88,8 @@ Conectadas en la interfaz 1.5.4 y el motor 0.34.4 (pedido de Andrew, 25 dic 2026
       `DatosBiblioteca.desde`). El disco entero ya no sale en las listas, pero sigue en `porId`: una playlist o una fila de antes que lo tenga no lo pierde.
 - [x] Lo mismo con las ISO de SACD: Core lee su índice (`pistas` en `nativeMetadatos`) y se guarda en la tabla `indices`. Las que ya estaban en la
       biblioteca se leen solas al volver a recorrer las carpetas. Si la ISO tiene además su `.cue`, manda la hoja.
+- [x] **La hoja dentro del FLAC** (etiqueta CUESHEET, motor 0.36.0, 26 dic 2026): Core la entrega (`cue`) y sigue el camino del índice de una ISO. Solo se abren los FLAC
+      de 10 minutos o más. Si hay además un `.cue` aparte, manda ese. Una canción ya separada que conserva la hoja del disco entero no se toca. **Sin probar en un teléfono.**
 - [x] Varios discos del mismo álbum que no dicen su número se numeran por el nombre del archivo («CD1», «CD2»). Un disco de varios artistas es un solo álbum.
 - [x] «Agregar carpeta», en Ajustes › Biblioteca, dice que hace falta para las ISO y los `.cue`.
 - [x] «Eliminar» explica que no se borra por pistas; «Compartir» avisa que va el disco completo, y «Detalles» dice en qué archivo está.
@@ -122,7 +124,7 @@ funcionan sin cambios.
 - **Codificación de un `.cue`**: se leen UTF-8, UTF-16, Windows-1252 y Shift-JIS. Una hoja no dice cuál usa: gana aquella
   con la que existe el archivo que nombra y, si el nombre no lo aclara, la que parece por su contenido. Otras (chino,
   coreano, cirílico antiguos) salen con letras cambiadas.
-- **`.cue` dentro del FLAC** (etiqueta CUESHEET): no se lee, solo el archivo aparte.
+- **`.cue` dentro del archivo**: solo en FLAC y como etiqueta CUESHEET. Ni en APE o WavPack, ni en el bloque CUESHEET propio del FLAC, que no lleva títulos.
 - **ReplayGain de un `.cue`**: todas las pistas usan el del archivo entero, como un álbum. No se leen los `REM REPLAYGAIN`.
 - **Análisis de un `.cue`**: el BPM, la tonalidad y la energía son del archivo entero, así que sus pistas no salen en las
   playlists automáticas ni como parecidas.

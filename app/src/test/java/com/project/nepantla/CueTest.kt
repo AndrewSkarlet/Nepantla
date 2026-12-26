@@ -145,6 +145,33 @@ class CueTest {
     }
 
     @Test
+    fun la_hoja_que_va_dentro_de_un_flac_sale_en_pistas() {
+        fun dentro(vararg minutos: Int) = "PERFORMER \"Ana\"\r\nTITLE \"Luz\"\r\nREM DISCNUMBER 2\r\nFILE \"CDImage.wav\" WAVE\r\n" +
+            minutos.withIndex().joinToString("") { (i, m) -> "  TRACK 0${i + 1} AUDIO\r\n    TITLE \"Canción ${i + 1}\"\r\n    INDEX 01 $m:00:00\r\n" }
+        val disco = flac(5, "/storage/emulated/0/Music/Luz.flac", minutos = 60)
+        fun de(texto: String, c: Cancion = disco) = unirIndices(listOf(IndiceDeDisco(5, "f", texto)), listOf(c)).singleOrNull()?.second
+
+        val pistas = de(dentro(0, 20, 50))!!
+        assertEquals(listOf("Canción 1", "Canción 2", "Canción 3"), pistas.map { it.titulo })
+        assertEquals(listOf(20, 30, 10).map { it * 60_000L }, pistas.map { it.duracionMs })
+        assertEquals("la última llega hasta el final", TramoCue(50 * 60 * 75, null), pistas[2].tramo)
+        assertTrue(pistas.all { it.album == "Luz" && it.artistaAlbum == "Ana" && it.artista == "Ana" && it.disco == 2 && it.id < 0 })
+        // Una canción ya separada, con la hoja del disco entero copiada; una sola pista; y lo que no es una hoja
+        assertNull(de(dentro(0, 20, 60)))
+        for (t in listOf(dentro(0), "", "nada", "{}", dentro(0, 5) + dentro(0, 5))) assertNull(t, de(t))
+
+        // Sus pistas son las mismas que con la hoja aparte, y si están las dos manda la de aparte
+        val aparte = hoja("/storage/emulated/0/Music/Luz.cue", dentro(0, 10))
+        val conLasDos = discosEnPistas(listOf(aparte), listOf(IndiceDeDisco(5, "f", dentro(0, 20, 50))), listOf(disco)).single().second
+        assertEquals(listOf(10, 50).map { it * 60_000L }, conLasDos.map { it.duracionMs })
+        assertEquals(pistas[0].id, conLasDos[0].id)
+
+        assertEquals(dentro(0, 1), textoDeIndice(JSONObject().put("cue", dentro(0, 1))))
+        assertEquals(pistasDeIndice(indice), pistasDeIndice(textoDeIndice(JSONObject("""{"pistas":$indice}"""))))
+        assertEquals("", textoDeIndice(JSONObject()))
+    }
+
+    @Test
     fun varios_discos_del_mismo_album_se_numeran() {
         fun discos(vararg rutas: String, texto: String = indice) = discosEnPistas(emptyList(), rutas.indices.map { IndiceDeDisco(it + 1L, "f", texto) }, rutas.mapIndexed { i, r -> iso(i + 1L, r) })
         fun numeros(l: List<Pair<Cancion, List<PistaVirtual>>>) = l.map { (_, p) -> p.map { it.disco }.distinct().single() }
@@ -162,6 +189,9 @@ class CueTest {
     fun el_indice_se_guarda_y_se_va_con_su_archivo() {
         fun fila(id: Long, nombre: String, tamano: Long = 5) = filaPropia(ArchivoEncontrado("content://$id", nombre, tamano, 1000, "primary:Music", "primary:Music/$nombre"), null).copy(id = id)
         assertTrue(llevaIndice(fila(1, "a.ISO")) && !llevaIndice(fila(1, "a.flac")) && !llevaIndice(fila(1, "a.iso").copy(musica = false)))
+        // De los FLAC, solo los que duran como un disco
+        assertTrue(llevaIndice(fila(1, "a.flac").copy(duracionMs = 3_600_000)) && !llevaIndice(fila(1, "a.flac").copy(duracionMs = 240_000)))
+        assertTrue(!llevaIndice(fila(1, "a.mp3").copy(duracionMs = 3_600_000)))
         assertTrue("si el archivo cambia, se vuelve a leer", firmaDeIndice(fila(1, "a.iso")) != firmaDeIndice(fila(1, "a.iso", 6)))
         BaseSqlPrueba().use { b ->
             val t = TablasBiblioteca(b)

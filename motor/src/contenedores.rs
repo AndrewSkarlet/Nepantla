@@ -16,7 +16,7 @@ use symphonia::core::errors::{Error as ErrorSym, Result, SeekErrorKind};
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{Attachment, FileAttachment, FormatInfo, FormatOptions, FormatReader, MediaInfo, SeekMode, SeekTo, SeekedTo, Track, TrackFlags};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
-use symphonia::core::meta::{ChapterGroup, Metadata, MetadataLog, MetadataOptions};
+use symphonia::core::meta::{ChapterGroup, Metadata, MetadataBuilder, MetadataInfo, MetadataLog, MetadataOptions, MetadataRevision, StandardTag, StandardVisualKey, Tag, Visual};
 use symphonia::core::packet::Packet;
 use symphonia::core::units::{Duration, TimeBase, Timestamp};
 
@@ -953,7 +953,8 @@ impl FormatReader for PcmPropio {
 // ---------- Matroska ----------
 
 /// En Symphonia, buscar en un Matroska caía en otro sitio, no se leía cuánto sobra al final y uno cortado no abría. Este
-/// es el de Nepantla Codecs; de Symphonia salen solo las etiquetas y las imágenes, si puede leerlas
+/// es el de Nepantla Codecs. Sus etiquetas también se confundían (`etiquetas_mka`): de Symphonia salen solo los capítulos
+/// y los adjuntos, si puede leerlos
 struct Mka {
     lector: matroska::Reader<Flujo>,
     info: MediaInfo,
@@ -981,12 +982,15 @@ const DANOS_SEGUIDOS_MAX: usize = 1_000;
 impl Mka {
     fn abrir(flujo: Flujo, extension: &str) -> Result<Self> {
         let mut lector = matroska::Reader::open(flujo).map_err(error)?;
-        let (mut etiquetas, mut capitulos, mut adjuntos) = (MetadataLog::default(), None, Vec::new());
+        // Lo que no se pueda leer de ellas no impide que suene
+        let mut etiquetas = MetadataLog::default();
+        let (leidas, imagenes) = (lector.tags().unwrap_or_default(), lector.pictures().unwrap_or_default());
+        etiquetas.push(etiquetas_mka(lector.title(), &leidas, imagenes, lector.tracks()));
+        let (mut capitulos, mut adjuntos) = (None, Vec::new());
         // Sin su audio, Symphonia también las lee de uno cortado
         if let Ok(b) = lector.without_packets() {
             let flujo = MediaSourceStream::new(Box::new(std::io::Cursor::new(b)), Default::default());
-            if let Ok(mut f) = con_symphonia(flujo, extension) {
-                etiquetas = etiquetas_leidas(&mut *f);
+            if let Ok(f) = con_symphonia(flujo, extension) {
                 (capitulos, adjuntos) = (f.chapters().cloned(), f.attachments().iter().filter_map(copia).collect());
             }
         }
@@ -1124,6 +1128,77 @@ fn streaminfo(b: &[u8]) -> Option<&[u8]> {
     }
 }
 
+/// Las etiquetas de un Matroska, con los nombres que entiende el resto del motor.
+///
+/// En la norma, lo que no dice de qué nivel es habla del álbum. ffmpeg no lo dice nunca y escribe juntas las de la canción y las del
+/// álbum: leído al pie de la letra (como hace Symphonia), el artista salía como el del disco, y el título y el álbum se perdían.
+/// Aquí lo que no dice su nivel es de la canción, y solo es del álbum si su nombre lo dice.
+fn etiquetas_mka(titulo: Option<&str>, etiquetas: &[matroska::Tag], imagenes: Vec<matroska::Picture>, pistas: &[matroska::Track]) -> MetadataRevision {
+    const ALBUM: Option<u64> = Some(50);
+    const PARTE: Option<u64> = Some(40);
+    const CANCION: Option<u64> = Some(30);
+    // Las de un capítulo o las del video no hablan de la canción
+    let es_audio = |n: u64| pistas.iter().any(|p| p.number == n && p.kind == matroska::TrackKind::Audio);
+    let sirven: Vec<_> = etiquetas.iter().filter(|e| match e.target {
+        matroska::Target::File => true,
+        matroska::Target::Track(n) => es_audio(n),
+        matroska::Target::Other => false,
+    }).filter(|e| !e.value.trim().is_empty()).collect();
+    let en = |nombres: &[&str], nivel: Option<u64>| sirven.iter()
+        .find(|e| e.level == nivel && nombres.iter().any(|n| e.name.eq_ignore_ascii_case(n))).map(|e| e.value.trim());
+    let cualquiera = |nombres: &[&str]| [CANCION, None, ALBUM].iter().find_map(|n| en(nombres, *n));
+
+    let mut revision = MetadataBuilder::new(MetadataInfo {
+        metadata: symphonia::core::meta::well_known::METADATA_ID_MATROSKA, short_name: "matroska", long_name: "Matroska",
+    });
+    let mut poner = |nombre: &str, valor: Option<&str>, estandar: fn(Arc<String>) -> StandardTag| if let Some(v) = valor {
+        revision.add_tag(Tag::new_from_parts(nombre, v, Some(estandar(Arc::new(v.to_string())))));
+    };
+    let titulo = titulo.map(str::trim).filter(|t| !t.is_empty());
+    let del_album = cualquiera(&["ALBUM"]).or(en(&["TITLE"], ALBUM));
+    poner("TITLE", en(&["TITLE"], CANCION).or(titulo).or(en(&["TITLE"], None)).or(en(&["TITLE"], ALBUM)), StandardTag::TrackTitle);
+    poner("ALBUM", del_album, StandardTag::Album);
+    // El del álbum vale para la canción si ella no dice el suyo
+    poner("ARTIST", cualquiera(&["ARTIST"]).or_else(|| cualquiera(&["LEAD_PERFORMER"])), StandardTag::Artist);
+    poner("ALBUM_ARTIST", cualquiera(&["ALBUM_ARTIST", "ALBUMARTIST", "ALBUM ARTIST"]).or(en(&["ARTIST"], ALBUM)), StandardTag::AlbumArtist);
+    poner("GENRE", cualquiera(&["GENRE"]), StandardTag::Genre);
+    poner("COMPOSER", cualquiera(&["COMPOSER"]), StandardTag::Composer);
+    poner("DATE", ["DATE", "DATE_RELEASED", "DATE_RECORDED", "YEAR"].iter().find_map(|n| cualquiera(&[*n])), StandardTag::ReleaseDate);
+    // «3/12» es la 3
+    let numero = |v: Option<&str>| v?.split('/').next()?.trim().parse::<u64>().ok();
+    let pista = en(&["PART_NUMBER"], CANCION).or(en(&["PART_NUMBER"], None)).or_else(|| cualquiera(&["TRACKNUMBER", "TRACK"]));
+    if let Some(n) = numero(pista) {
+        revision.add_tag(Tag::new_from_parts("PART_NUMBER", n, Some(StandardTag::TrackNumber(n))));
+    }
+    if let Some(n) = numero(cualquiera(&["DISC", "DISCNUMBER"]).or(en(&["PART_NUMBER"], PARTE))) {
+        revision.add_tag(Tag::new_from_parts("DISC", n, Some(StandardTag::DiscNumber(n))));
+    }
+    // Todas, con su nombre: de ahí salen el BPM, la advertencia, el medio… La ganancia de la norma no dice en su nombre de qué es
+    for e in &sirven {
+        let (nombre, del_disco) = (e.name.to_ascii_uppercase(), e.level == ALBUM);
+        let valor = Arc::new(e.value.clone());
+        let estandar = match nombre.as_str() {
+            "REPLAYGAIN_GAIN" if del_disco => Some(StandardTag::ReplayGainAlbumGain(valor)),
+            "REPLAYGAIN_PEAK" if del_disco => Some(StandardTag::ReplayGainAlbumPeak(valor)),
+            "REPLAYGAIN_GAIN" | "REPLAYGAIN_TRACK_GAIN" => Some(StandardTag::ReplayGainTrackGain(valor)),
+            "REPLAYGAIN_PEAK" | "REPLAYGAIN_TRACK_PEAK" => Some(StandardTag::ReplayGainTrackPeak(valor)),
+            "REPLAYGAIN_ALBUM_GAIN" => Some(StandardTag::ReplayGainAlbumGain(valor)),
+            "REPLAYGAIN_ALBUM_PEAK" => Some(StandardTag::ReplayGainAlbumPeak(valor)),
+            _ => None,
+        };
+        revision.add_tag(Tag::new_from_parts(e.name.as_str(), e.value.as_str(), estandar));
+    }
+    // La portada se llama «cover»; lo demás puede ser cualquier imagen
+    for i in imagenes.into_iter().filter(|i| i.data.len() <= crate::metadatos::PORTADA_MAX) {
+        let frente = i.name.is_empty() || i.name.to_ascii_lowercase().starts_with("cover.");
+        revision.add_visual(Visual {
+            media_type: Some(i.media_type), dimensions: None, color_mode: None, usage: frente.then_some(StandardVisualKey::FrontCover),
+            tags: Vec::new(), data: i.data.into_boxed_slice(),
+        });
+    }
+    revision.build()
+}
+
 impl FormatReader for Mka {
     fn format_info(&self) -> &FormatInfo {
         &FormatInfo { format: symphonia::core::formats::well_known::FORMAT_ID_MKV, short_name: "matroska", long_name: "Matroska / WebM" }
@@ -1192,6 +1267,42 @@ mod pruebas {
         let mut p = m.lector.next_packet().unwrap().unwrap();
         p.time = i64::MIN;
         assert_eq!(m.paquete(p).pts.get(), i64::MIN);
+    }
+
+    /// Las etiquetas de cada nivel van a su sitio, y las de un capítulo o del video no se mezclan
+    #[test]
+    fn las_etiquetas_de_matroska_segun_su_nivel() {
+        use matroska::{Tag as E, Target, Track as P, TrackKind};
+        let e = |name: &str, value: &str, level, target| E { name: name.into(), value: value.into(), level, target };
+        let pista = |number, kind| {
+            let mut p = P::default();
+            (p.number, p.kind) = (number, kind);
+            p
+        };
+        let pistas = [pista(1, TrackKind::Audio), pista(2, TrackKind::Video)];
+        let leer = |titulo, etiquetas: &[E]| {
+            let r = etiquetas_mka(titulo, etiquetas, Vec::new(), &pistas);
+            let rg = crate::replaygain::de_etiquetas(r.media.tags.iter());
+            let std: Vec<_> = r.media.tags.into_iter().filter_map(|t| t.std).map(|t| format!("{t:?}")).filter(|t| !t.starts_with("ReplayGain")).collect();
+            (std, rg)
+        };
+        // Como lo escribe quien sigue la norma
+        let (std, rg) = leer(Some("Archivo"), &[
+            e("TITLE", "El disco", Some(50), Target::File), e("ARTIST", "La banda", Some(50), Target::File), e("REPLAYGAIN_GAIN", "-7.00 dB", Some(50), Target::File),
+            e("TITLE", "Capítulo", Some(30), Target::Other), e("TITLE", "Video", Some(30), Target::Track(2)),
+            e("TITLE", "Canción", Some(30), Target::Track(1)), e("ARTIST", "Quien canta", Some(30), Target::Track(1)),
+            e("PART_NUMBER", "2", Some(40), Target::File), e("PART_NUMBER", "5", Some(30), Target::Track(1)), e("REPLAYGAIN_GAIN", "-4.00 dB", Some(30), Target::Track(1)),
+        ]);
+        assert_eq!(std, ["TrackTitle(\"Canción\")", "Album(\"El disco\")", "Artist(\"Quien canta\")", "AlbumArtist(\"La banda\")", "TrackNumber(5)", "DiscNumber(2)"]);
+        assert_eq!((rg.pista_db, rg.album_db), (Some(-4.0), Some(-7.0)));
+        // Como lo escribe ffmpeg: sin decir el nivel, y el título aparte
+        let (std, rg) = leer(Some("Canción"), &[
+            e("ARTIST", "Quien canta", None, Target::File), e("ALBUM", "El disco", None, Target::File), e("DISC", "1/2", None, Target::File),
+            e("REPLAYGAIN_TRACK_GAIN", "-4.00 dB", None, Target::File), e("GENRE", " ", None, Target::File),
+        ]);
+        assert_eq!(std, ["TrackTitle(\"Canción\")", "Album(\"El disco\")", "Artist(\"Quien canta\")", "DiscNumber(1)"]);
+        assert_eq!((rg.pista_db, rg.album_db), (Some(-4.0), None));
+        assert!(leer(None, &[]).0.is_empty());
     }
 
     #[test]

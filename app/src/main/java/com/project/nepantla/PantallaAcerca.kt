@@ -53,7 +53,7 @@ const val VERSION_SYMPHONIA = "0.6.1"
 val COMMIT_SYMPHONIA: String? = "a0fded4"
 
 // Nuestras librerías, con la versión que lleva el motor: la de motor/Cargo.lock (lo comprueba AcercaTest)
-const val VERSION_CODECS = "0.1.0"
+const val VERSION_CODECS = "0.2.0"
 const val VERSION_CUICLATL = "0.4.0"
 
 // Lo de otros que usan la app y el motor, con su licencia. Al añadir o subir una dependencia, va aquí, y se corre
@@ -93,6 +93,10 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.8.0 Beta" to listOf(
+        "Todo junto en una sola app: el modo USB exclusivo (prototipo, en Nepantla Depuración), los temas, el reporte completo y los arreglos del motor."
+    ),
+    "Interfaz 0.11.0" to listOf("«Exportar reporte» dice también qué DAC está conectado y cómo va el modo USB exclusivo."),
     "Nepantla 0.7.0 Beta" to listOf(
         "Temas: cambia los colores, el fondo, la letra, las esquinas y la portada de fondo de toda la app.",
         "Haz el tuyo, ábrelo o compártelo en un archivo .neptema. Vienen cinco de muestra. De fábrica no hay ninguno puesto."
@@ -180,6 +184,13 @@ val NOVEDADES = listOf(
         "Seis modos de repetición, discos y lados de vinilo, y etiquetas de Single y EP.",
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
+    ),
+    "Motor 0.37.0" to listOf("Junta el USB exclusivo (0.35), la segunda opción de BPM (0.34.7) y los formatos nuevos (0.36.0)."),
+    "Motor 0.36.0" to listOf(
+        "Un disco en un solo FLAC con su hoja .cue por dentro sale separado en sus canciones.",
+        "Suenan los DFF comprimidos con DST, y las grabaciones 3GP con AMR.",
+        "Los MKA y WebM hechos con ffmpeg muestran su título, su artista, su álbum y su portada.",
+        "PlaylistDJ ya no puede cerrarse al quitar los audífonos o al salir de la consola."
     ),
     "Motor 0.35.3" to listOf("Al salir del modo USB exclusivo se comprueba en qué frecuencia quedó el reloj del DAC, y se anota en el diagnóstico."),
     "Motor 0.35.2" to listOf("Al salir del modo USB exclusivo, el DAC recupera también la frecuencia de su reloj."),

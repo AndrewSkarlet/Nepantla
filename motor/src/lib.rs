@@ -10,6 +10,7 @@
 pub mod analisis;
 pub mod contratos;
 pub mod decodificador;
+mod dff_dst;
 pub mod dsd;
 pub mod en_vivo;
 pub mod crossfeed;

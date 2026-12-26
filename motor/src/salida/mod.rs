@@ -368,6 +368,10 @@ pub(crate) fn bufer_agrandado(actual: i32, rafaga: i32, capacidad: i32) -> Optio
 /// Cuánto se guarda la memoria de un flujo cerrado antes de liberarla
 pub const GUARDAR_RETIRADOS: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Entre parar y cerrar un flujo (lo mismo que espera Oboe). La usan el reproductor y la consola
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub const ESPERA_ANTES_DE_CERRAR: std::time::Duration = std::time::Duration::from_millis(10);
+
 /// Lo que un callback atrasado de Android todavía podría leer. Se libera cuando se retira otra cosa y ya
 /// pasó GUARDAR_RETIRADOS
 pub struct Retirados<T>(std::sync::Mutex<Vec<(std::time::Instant, T)>>);

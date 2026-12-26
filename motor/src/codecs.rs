@@ -22,7 +22,7 @@ use crate::replaygain::EtiquetasRg;
 type Fuente = Box<dyn MediaSource>;
 
 /// La versión la compara una prueba con Cargo.lock
-pub const BIBLIOTECA: &str = "Nepantla Codecs 0.1.0";
+pub const BIBLIOTECA: &str = "Nepantla Codecs 0.2.0";
 
 // ---------- Archivos enteros ----------
 
@@ -101,6 +101,13 @@ impl<L: LectorDeArchivo> FuentePropia for Archivo<L> {
     }
 }
 
+/// Un MP4 (o 3GP) cuyo audio es AMR, que Symphonia no conoce. Si lleva también otro audio que sí, que lo abra ella
+pub fn es_mp4_con_amr(fuente: &mut dyn MediaSource) -> bool {
+    let pistas = nepantla_codecs::mp4::tracks(fuente).unwrap_or_default();
+    let mut audio = pistas.iter().filter(|p| &p.handler == b"soun").peekable();
+    audio.peek().is_some() && audio.all(|p| [b"samr", b"sawb"].contains(&&p.codec))
+}
+
 pub fn abrir(tipo: Tipo, fuente: Fuente) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
     match tipo {
         Tipo::Ac3 => {
@@ -136,7 +143,9 @@ pub fn abrir(tipo: Tipo, fuente: Fuente) -> Result<(Box<dyn FuentePropia>, Descr
         Tipo::Amr => {
             let l = amr::Reader::open(fuente).map_err(|e| error("AMR", e))?;
             let (nombre, frecuencia, frames) = (if l.band() == amr::Band::Wide { "AMR-WB" } else { "AMR" }, l.band().sample_rate(), l.frames());
-            listo(archivo(l, nombre, nombre, frecuencia, Canales::FRONT_CENTER, Some(frames), None))
+            // Las grabaciones de muchos teléfonos: el mismo AMR, dentro de un MP4
+            let contenedor = if l.is_mp4() { "MP4" } else { nombre };
+            listo(archivo(l, contenedor, nombre, frecuencia, Canales::FRONT_CENTER, Some(frames), None))
         }
         Tipo::Adpcm => {
             let mut l = adpcm::Reader::open(fuente).map_err(|e| error("ADPCM", e))?;
