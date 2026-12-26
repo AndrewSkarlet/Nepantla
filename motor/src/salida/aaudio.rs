@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use super::aaudio_ffi::{self as af, ffi};
 use super::bufer::Lector;
 use super::codigos::*;
-use super::{llenar_crudo, ClaveFlujo, Compartido, FlujoActivo, Peticion, Retirados, ESPERA_ESTACIONADO_MS};
+use super::{llenar_crudo, ClaveFlujo, Compartido, FlujoActivo, Peticion, Retirados, ESPERA_ANTES_DE_CERRAR, ESPERA_ESTACIONADO_MS};
 use crate::contratos::{ErrorMotor, InfoSalida};
 
 /// Lo que el callback lee de la sesión que suena. Se cambia al reutilizar el flujo.
@@ -80,9 +80,6 @@ impl Drop for Crudo {
         RETIRADOS.retirar(DatosRetirados(self.datos), Instant::now());
     }
 }
-
-/// Entre parar y cerrar un flujo (lo mismo que espera Oboe)
-const ESPERA_ANTES_DE_CERRAR: Duration = Duration::from_millis(10);
 
 /// Los datos de un flujo ya cerrado. Al soltarlos se libera su memoria
 struct DatosRetirados(*mut DatosFlujo);
