@@ -344,13 +344,27 @@ internal fun DuracionDeMezcla(titulo: String, detalle: String? = null, minimo: I
 private fun VolumenParejo(simple: Boolean) {
     val modo = AjustesAudio.modoRg
     if (simple) TarjetaFuncion("Volumen parejo", "Para que unas canciones no suenen mucho más fuerte que otras.") {
-        // Encendido conserva «por álbum» si ya estaba así
+        // Encendido conserva «por álbum» o «por canción» si ya estaba así
         GrupoConectado(listOf("Encendido", "Apagado"), if (modo == ModoRg.APAGADO) 1 else 0, {
-            if (it == 1) AjustesAudio.cambiarModoRg(ModoRg.APAGADO) else if (modo == ModoRg.APAGADO) AjustesAudio.cambiarModoRg(ModoRg.PISTA)
+            if (it == 1) AjustesAudio.cambiarModoRg(ModoRg.APAGADO) else if (modo == ModoRg.APAGADO) AjustesAudio.cambiarModoRg(ModoRg.AUTOMATICO)
         }, fondoSinElegir = colorSobreTarjeta())
-    } else TarjetaFuncion("Volumen parejo", "ReplayGain. No modifica tus archivos.") {
-        GrupoConectado(listOf("Por álbum", "Por canción", "Apagado"), modo.ordinal, { AjustesAudio.cambiarModoRg(ModoRg.entries[it]) }, fondoSinElegir = colorSobreTarjeta())
+    } else TarjetaFuncion("Volumen parejo", "${ayudaModoRg(modo)}. ReplayGain no modifica tus archivos.") { OpcionesReplayGain() }
+}
+
+// También en Motor y mezcla (Avanzado)
+@Composable
+internal fun OpcionesReplayGain() {
+    val modos = ModoRg.entries - ModoRg.APAGADO
+    GrupoConDesactivado(modos.map { Opcion(it.nombre) }, modos.indexOf(AjustesAudio.modoRg)) {
+        AjustesAudio.cambiarModoRg(modos.getOrElse(it) { ModoRg.APAGADO })
     }
+}
+
+internal fun ayudaModoRg(modo: ModoRg): String = when (modo) {
+    ModoRg.AUTOMATICO -> "Por álbum cuando oyes un disco en su orden, y por canción cuando vas mezclando"
+    ModoRg.ALBUM -> "La ganancia del álbum (si falta, la de la canción): respeta las diferencias entre canciones"
+    ModoRg.PISTA -> "La ganancia de cada canción: todas suenan parejo"
+    ModoRg.APAGADO -> "Cada canción suena con el volumen con que se grabó"
 }
 
 // Para audífonos: se elige aquí, y solo se aplica si la salida lo es

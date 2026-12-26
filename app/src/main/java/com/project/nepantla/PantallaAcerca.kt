@@ -94,8 +94,11 @@ val CREDITOS_MOTOR = listOf(
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
     "Nepantla 0.8.0 Beta" to listOf(
-        "Todo junto en una sola app: el modo USB exclusivo (prototipo, en Nepantla Depuración), los temas, el reporte completo y los arreglos del motor."
+        "Todo junto en una sola app: el modo USB exclusivo (prototipo, en Nepantla Depuración), los temas, el reporte completo y los arreglos del motor.",
+        "Volumen parejo tiene un modo Automático, que viene puesto: por álbum cuando oyes un disco en su orden, y por canción cuando vas mezclando.",
+        "El volumen de la canción que suena se mide sin esperar a que termine el análisis de tu música."
     ),
+    "Interfaz 0.12.0" to listOf("«Volumen parejo» explica cada modo, y se puede desactivar."),
     "Interfaz 0.11.1" to listOf("Al corregir el BPM de una canción, «÷2» y «×2» lo cambian a la mitad o al doble con un toque."),
     "Interfaz 0.11.0" to listOf("«Exportar reporte» dice también qué DAC está conectado y cómo va el modo USB exclusivo."),
     "Nepantla 0.7.0 Beta" to listOf(

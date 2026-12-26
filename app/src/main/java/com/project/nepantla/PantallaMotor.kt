@@ -108,23 +108,11 @@ internal fun AjustesMotor() {
     }
 
     SeccionDeFilas("ReplayGain") {
-        val modos = ModoRg.entries
         fila("modo") {
             FilaControl(
                 "Modo",
-                when (AjustesAudio.modoRg) {
-                    ModoRg.ALBUM -> "Ganancia del álbum (si falta, la de la pista): respeta las diferencias entre canciones"
-                    ModoRg.PISTA -> "Ganancia de cada pista: todas suenan parejo"
-                    ModoRg.APAGADO -> "Sin ReplayGain: Core no aplica ninguna ganancia"
-                } + ". Sin etiquetas, Core mide la sonoridad (EBU R128) en segundo plano y la usa desde la siguiente reproducción; nunca se escribe en tus archivos."
-            ) {
-                GrupoConectado(
-                    fondoSinElegir = colorSobreTarjeta(),
-                    opciones = modos.map { it.nombre },
-                    seleccion = modos.indexOf(AjustesAudio.modoRg),
-                    onSeleccion = { AjustesAudio.cambiarModoRg(modos[it]) }
-                )
-            }
+                ayudaModoRg(AjustesAudio.modoRg) + ". Sin etiquetas, Core mide la sonoridad (EBU R128) en segundo plano y la usa desde la siguiente reproducción; nunca se escribe en tus archivos."
+            ) { OpcionesReplayGain() }
         }
         if (AjustesAudio.modoRg != ModoRg.APAGADO) {
             fila("preamp") {

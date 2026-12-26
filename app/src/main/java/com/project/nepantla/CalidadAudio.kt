@@ -222,7 +222,7 @@ object AjustesAudio {
         private set
 
     // ----- ReplayGain (bloque 4) -----
-    var modoRg by mutableStateOf(ModoRg.ALBUM)
+    var modoRg by mutableStateOf(ModoRg.AUTOMATICO)
         private set
     var preampRg by mutableStateOf(0.0)
         private set
@@ -345,7 +345,7 @@ object AjustesAudio {
     fun cambiarModoRg(valor: ModoRg) {
         if (valor == modoRg) return
         modoRg = valor
-        prefs?.edit()?.putString("rg_modo", valor.clave)?.apply()
+        prefs?.edit()?.putString(CLAVE_RG_MODO, valor.clave)?.apply()
         alCambiarGanancia?.invoke()
     }
 
@@ -402,7 +402,7 @@ object AjustesAudio {
     fun reiniciarAudio() {
         reiniciarSalida()
         cambiarCrossfade(segundos = 0, lineal = false, respetaAlbumes = true)
-        cambiarModoRg(ModoRg.ALBUM)
+        cambiarModoRg(ModoRg.AUTOMATICO)
         cambiarPildoraMuestraRuta(false)
     }
 
@@ -529,7 +529,7 @@ object AjustesAudio {
         bitsSalida = BitsSalida.desdeClave(p.getString("bits_salida", null))
         frecuenciaSalida = frecuenciaValida(p.getInt("frecuencia_salida", FRECUENCIA_AUTOMATICA))
         backendSalida = BackendSalida.desdeClave(p.getString("backend_salida", null))
-        modoRg = ModoRg.desdeClave(p.getString("rg_modo", null))
+        modoRg = ModoRg.desdeClave(p.getString(CLAVE_RG_MODO, null))
         preampRg = p.getFloat("rg_preamp", 0f).toDouble().coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
         referenciaRg = p.getFloat("rg_referencia", REFERENCIA_RG_PREDETERMINADA.toFloat()).toDouble()
             .takeIf { it in REFERENCIAS_RG } ?: REFERENCIA_RG_PREDETERMINADA
@@ -559,6 +559,8 @@ object AjustesAudio {
     // TEMPORAL (0.23.0): crossfade
     const val CLAVE_CROSSFADE = "crossfade_s"
     const val CLAVE_CROSSFADE_LINEAL = "crossfade_lineal"
+    // Antes era rg_modo: con otra clave, todos empiezan en Automático (decisión de Andrew, 26 dic 2026)
+    const val CLAVE_RG_MODO = "replaygain_modo"
     const val CLAVE_CROSSFADE_ALBUMES = "crossfade_respeta_albumes"
     const val CLAVE_BITPERFECT_PRUEBA = "bitperfect_prueba"
     // Velocidad y tono (0.23.0)
