@@ -87,6 +87,9 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
+    "Interfaz 1.6.0" to listOf(
+        "Ajustes › Respaldo: guarda en un archivo .nep tus ajustes, ecualizadores, favoritos, listas e historial, y restáuralos en este teléfono o en otro."
+    ),
     "Interfaz 1.5.5" to listOf(
         "Las ISO de SACD encuentran su portada aunque la imagen no se llame «cover», también en una carpeta de escaneos.",
         "«Detalles» muestra el año, el artista del álbum y el formato de los archivos que Android no sabe abrir."

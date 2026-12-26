@@ -117,6 +117,7 @@ internal enum class SeccionAjustes(
     CONECTAR("Conectar teléfonos", "Comparte música o úsalo de control", R.drawable.ic_conectar, "Entre teléfonos"),
     BIBLIOTECA("Biblioteca", "Carpetas y artistas", R.drawable.ic_album, "Tu app"),
     APARIENCIA("Apariencia", "Color, tema y portada", R.drawable.ic_grid, "Tu app"),
+    RESPALDO("Respaldo", "Guarda y restaura lo tuyo", R.drawable.ic_file_download, "Tu app"),
     EXTENSIONES("Extensiones y temas", PROXIMAMENTE, R.drawable.ic_add, "Tu app", soloAvanzado = true),
     ACERCA("Acerca de", "Versiones, ayuda y créditos", R.drawable.ic_info, "Información"),
     // Solo se ve si se activó (Depuracion.kt)
@@ -198,6 +199,7 @@ fun PantallaAjustes(
                     SeccionAjustes.CONECTAR -> AjustesConectar()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia()
                     SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones) { abierta = SeccionAjustes.ANALIZADOR }
+                    SeccionAjustes.RESPALDO -> AjustesRespaldo()
                     SeccionAjustes.ANALIZADOR -> AjustesAnalizador()
                     SeccionAjustes.ACERCA -> AjustesAcercaDe { abierta = it }
                     SeccionAjustes.NOVEDADES -> AjustesNovedades()

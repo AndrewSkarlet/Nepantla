@@ -256,11 +256,18 @@ class TablasBiblioteca(private val base: BaseSql) {
 
     fun desaparecidos(): List<SenasArchivo> = senas("SELECT $SENAS FROM desaparecidos ORDER BY id")
 
-    private fun apuntar(p: PlanMudanza) {
-        for (l in p.olvidar.chunked(500)) base.ejecutar("DELETE FROM desaparecidos WHERE id IN (${l.joinToString(",")})")
-        for (s in p.recordar) base.ejecutar(
+    private fun ponerDesaparecidos(l: List<SenasArchivo>) {
+        for (s in l) base.ejecutar(
             "INSERT OR REPLACE INTO desaparecidos ($SENAS) VALUES (${huecos(SENAS)})", s.id, s.nombre, s.tamano, s.segundos, s.duracionMs, s.titulo, s.artista, s.ruta
         )
+    }
+
+    // Las de un respaldo que no están aquí: si llegan, se reconocen como las que se movieron
+    fun recordar(l: List<SenasArchivo>) = base.transaccion { ponerDesaparecidos(l) }
+
+    private fun apuntar(p: PlanMudanza) {
+        for (l in p.olvidar.chunked(500)) base.ejecutar("DELETE FROM desaparecidos WHERE id IN (${l.joinToString(",")})")
+        ponerDesaparecidos(p.recordar)
         if (p.ids.isEmpty()) return
         val lote = base.consultar("SELECT IFNULL(MAX(lote), 0) + 1 FROM mudanzas").single()[0].largo()
         for ((viejo, nuevo) in p.ids) base.ejecutar("INSERT INTO mudanzas (lote, viejo, nuevo) VALUES (?, ?, ?)", lote, viejo, nuevo)

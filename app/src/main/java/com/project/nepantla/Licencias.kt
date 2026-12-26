@@ -153,7 +153,7 @@ internal fun AjustesCodigoFuente() {
 //
 // El texto lo escribió Andrew (25 dic 2026): no se cambia lo que dice sin preguntarle. Si algo nuevo sale del teléfono, se guarda o
 // pide un permiso, se cambia aquí en el mismo commit. Lo que empieza con «- » se dibuja como viñeta
-const val FECHA_PRIVACIDAD = "25 de diciembre de 2026"
+const val FECHA_PRIVACIDAD = "26 de diciembre de 2026"
 const val LEMA_PRIVACIDAD = "Tu música, tu dispositivo, tu privacidad."
 
 // El público de Nepantla: lo dio Andrew para esto
@@ -237,6 +237,13 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "La información respaldada y su tratamiento dependen de la configuración y las políticas de Android y de tu cuenta de Google.",
         "Tus archivos de música no se incluyen automáticamente en estas copias de seguridad.",
         "Puedes administrar o desactivar los respaldos desde los ajustes de Android."
+    ),
+    "Respaldos .nep" to listOf(
+        "Puedes guardar un archivo .nep con tus ajustes, ecualizadores, favoritos, listas, historial, estaciones de radio, perfil e imágenes elegidas.",
+        "Solo se crea cuando tú lo pides, en el lugar que eliges. Nepantla no lo envía a nadie.",
+        "El archivo no va cifrado. Incluye los nombres y las carpetas de las canciones que aparecen en tus listas, favoritos e historial, y los nombres de los dispositivos de audio con ecualizador propio.",
+        "No incluye tus archivos de música ni los dispositivos vinculados.",
+        "Al restaurar, Nepantla conserva en tu teléfono una copia de lo que tenías, para que puedas deshacerlo."
     ),
     "Permisos" to listOf(
         "Nepantla solicita permisos únicamente cuando una función los necesita.",
