@@ -70,8 +70,8 @@ fun colorSobreTarjeta(): Color {
     return if (c.onSurface.luminance() > 0.5f) c.surfaceContainerHigh else c.surfaceContainerLowest
 }
 
-// Forma de una tarjeta dentro de un grupo: exteriores 24 dp, interiores 4 dp
-fun formaEnGrupo(i: Int, total: Int, exterior: Dp = 24.dp, interior: Dp = 4.dp): RoundedCornerShape {
+// Forma de una tarjeta dentro de un grupo: exteriores 24 dp, interiores 4 dp, o lo que diga el tema
+fun formaEnGrupo(i: Int, total: Int, exterior: Dp = esquina(24), interior: Dp = esquina(4)): RoundedCornerShape {
     val arriba = if (i == 0) exterior else interior
     val abajo = if (i == total - 1) exterior else interior
     return RoundedCornerShape(topStart = arriba, topEnd = arriba, bottomStart = abajo, bottomEnd = abajo)

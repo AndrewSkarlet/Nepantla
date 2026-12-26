@@ -1537,6 +1537,8 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
 
 - **Color** (`OrigenColor`): de la portada, del sistema (Android 12 o más) o el ámbar de Nepantla. Los dos últimos valen en todas las pantallas
   (`semillaFija`). La **intensidad** son tres de los `EstiloColor` que ya había; los seis siguen en «Estilo de color».
+- **Temas** (`TemasUsuario.elegido`; `null`, de fábrica): los colores, la letra y las formas llegan solos por `MaterialTheme`. Una tarjeta con esquinas propias usa
+  `esquina(24)` en vez de `24.dp`. Una pantalla que calcule su fondo mira antes `fondoDeTema(oscuro)`, y su acento, `acentoDeTema(oscuro)`. El formato, en `FORMATO_NEPTEMA.md`.
 - **Animaciones** (`EscalaAnimaciones`): apagadas, la escala de duración de Compose es 0 en toda la app y `RelojAnimacion` no avanza. Encendidas, se
   respeta la del sistema. Una animación nueva hecha con Compose no necesita nada más.
 - **Mostrar al ajolote** (`PreferenciasVisuales.ajolote`): todo dibujo de la mascota debe mirarlo.

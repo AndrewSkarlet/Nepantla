@@ -109,9 +109,9 @@ fun PantallaArtista(
     val semilla = rememberSemillaPortada(imagen.idColor)
     val esquema = remember(semilla, base, oscuro, PreferenciasVisuales.amoled) { semilla?.let { esquemaDesdeSemilla(it, base, oscuro) } ?: base }
     val negro = oscuro && PreferenciasVisuales.amoled
-    val fondo = remember(semilla, oscuro, negro) {
+    val fondo = remember(semilla, oscuro, negro, TemasUsuario.elegido) {
         val tinte = semilla ?: base.primary
-        if (negro) Color.Black else if (oscuro) lerp(Color(0xFF111114), tinte, 0.10f) else lerp(Color(0xFFF6F5F8), tinte, 0.06f)
+        if (negro) Color.Black else fondoDeTema(oscuro) ?: if (oscuro) lerp(Color(0xFF111114), tinte, 0.10f) else lerp(Color(0xFFF6F5F8), tinte, 0.06f)
     }
     val conPortada = PreferenciasVisuales.fondoConPortada
     val colorArriba = if (conPortada) lerp(semilla ?: fondo, Color.Black, 0.28f) else fondo

@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 // ---------- Ajustes › Apariencia (Interfaz 1.2.0 #15) ----------
 
 @Composable
-internal fun AjustesApariencia() {
+internal fun AjustesApariencia(onTemas: () -> Unit) {
     val visuales = PreferenciasVisuales
     var eligiendoEstilo by remember { mutableStateOf(false) }
 
@@ -73,14 +73,22 @@ internal fun AjustesApariencia() {
     }
 
     SeccionDeFilas("Color") {
+        // Aquí también porque en el modo Simple no se ve «Extensiones y temas»
+        fila("temas") {
+            FilaAjuste("Temas", TemasUsuario.elegido?.nombre ?: "Ninguno: como viene Nepantla", icono = R.drawable.ic_palette, onClick = onTemas) {
+                Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         fila("color") {
+            // El acento lo pone el tema: ninguno de los tres va marcado, y tocar uno lo cambia sin quitar lo demás
+            val deTema = acentoDeTema(MaterialTheme.colorScheme.onSurface.luminance() > 0.5f) != null
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 GrupoConectado(
-                    opciones = OrigenColor.entries.map { it.titulo }, seleccion = visuales.origenColor.ordinal, fondoSinElegir = colorSobreTarjeta(),
-                    deshabilitadas = origenesNoDisponibles(Build.VERSION.SDK_INT), onSeleccion = { visuales.cambiarOrigenColor(OrigenColor.entries[it]) }
+                    opciones = OrigenColor.entries.map { it.titulo }, seleccion = if (deTema) -1 else visuales.origenColor.ordinal, fondoSinElegir = colorSobreTarjeta(),
+                    deshabilitadas = origenesNoDisponibles(Build.VERSION.SDK_INT), onSeleccion = { TemasUsuario.cambiarUsarAcento(false); visuales.cambiarOrigenColor(OrigenColor.entries[it]) }
                 )
                 Text(
-                    visuales.origenColor.ayuda, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    if (deTema) "El color lo pone el tema «${TemasUsuario.elegido?.nombre}». Toca uno de estos para usar otro." else visuales.origenColor.ayuda, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text("Intensidad", style = MaterialTheme.typography.titleSmall)
                 GrupoConectado(

@@ -30,8 +30,9 @@ class ActividadConsola : ComponentActivity() {
         }
         val biblioteca = BibliotecaCompartida.de(this)
         setContent {
+            // Sin el tema elegido: todo cabe justo, y sus colores distinguen los dos platos
             // Siempre oscura, como las consolas: se usa con poca luz y las ondas se distinguen mejor
-            NepantlaTheme(darkTheme = true) {
+            NepantlaTheme(darkTheme = true, tema = null) {
                 val estado by remember { biblioteca.estado }.collectAsState()
                 PantallaConsolaDj(estado.datos.canciones, onSalir = ::finish)
             }

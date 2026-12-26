@@ -291,7 +291,7 @@ internal fun VolumenDelOtro(v: VolumenRemoto) {
 @Composable
 private fun Tarjeta(contenido: @Composable ColumnScope.() -> Unit) = Column(
     verticalArrangement = Arrangement.spacedBy(10.dp),
-    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colorTarjeta()).padding(16.dp), content = contenido
+    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(esquina(24))).background(colorTarjeta()).padding(16.dp), content = contenido
 )
 
 @Composable
@@ -518,7 +518,7 @@ fun AvisoSincronizando(s: Sincronizacion?, modifier: Modifier = Modifier) {
     }
     // El avance cambia sin volver a empezar la espera
     val v = visto?.let { if (actual?.paso == it.paso) actual else it } ?: return
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(esquina(24))).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val color = MaterialTheme.colorScheme.onSecondaryContainer
         Text(textoSincronizacion(v), color = color, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (v.paso == Sincronizacion.Paso.COPIANDO) {

@@ -151,7 +151,7 @@ fun TarjetaFuncion(titulo: String, ayuda: String? = null, lados: Dp = 16.dp, con
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         // `lados`: 0 dentro de una hoja, que ya pone sus márgenes
-        modifier = Modifier.padding(horizontal = lados, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colorTarjeta()).padding(16.dp)
+        modifier = Modifier.padding(horizontal = lados, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().clip(RoundedCornerShape(esquina(24))).background(colorTarjeta()).padding(16.dp)
     ) {
         Text(titulo, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         contenido()
@@ -215,7 +215,7 @@ fun BotonReiniciar(
 fun DialogoPregunta(titulo: String, texto: String, aceptar: String, rechazar: String, peligro: Boolean = false, onRechazar: () -> Unit, onAceptar: () -> Unit) {
     Dialog(onDismissRequest = onRechazar) {
         BarrasDeHoja(ajustarBordes = false)
-        Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(max = 420.dp)) {
+        Surface(shape = RoundedCornerShape(esquina(32)), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(max = 420.dp)) {
             Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(titulo, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Text(texto, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)

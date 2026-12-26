@@ -81,6 +81,7 @@ object PreferenciasVisuales {
         if (prefs != null) return
         val p = context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
         prefs = p
+        TemasUsuario.iniciar(context)
         p.getString("estiloColor", null)
             ?.let { nombre -> EstiloColor.entries.firstOrNull { it.name == nombre } }
             ?.let { estilo = it }
@@ -158,8 +159,10 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
     // Color "semilla" de la portada; null = usar los colores normales del tema
     val estilo = PreferenciasVisuales.estilo
     val origen = PreferenciasVisuales.origenColor
-    val dePortada by produceState<Color?>(initialValue = null, idCancion, estilo, origen, Caratulas.version) {
-        value = if (idCancion != null && origen == OrigenColor.PORTADA) {
+    val tema = TemasUsuario.elegido
+    val deTema = acentoDeTema(oscuro)
+    val dePortada by produceState<Color?>(initialValue = null, idCancion, estilo, origen, deTema == null, Caratulas.version) {
+        value = if (idCancion != null && origen == OrigenColor.PORTADA && deTema == null) {
             val guardado = semillasCalculadas[idCancion]
             if (guardado != null) {
                 if (guardado == SIN_COLOR) null else Color(guardado)
@@ -171,14 +174,14 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
         } else null
     }
 
-    val semilla = if (origen == OrigenColor.PORTADA) dePortada else semillaFija(context, origen)
+    val semilla = deTema ?: if (origen == OrigenColor.PORTADA) dePortada else semillaFija(context, origen)
 
     // El tema cambia UNA sola vez por canción (animar los colores del tema cuadro por
     // cuadro reconstruía toda la app y la trababa).
     // Botones con el color de la portada y, detrás, la portada borrosa. Sin ella las superficies van sólidas.
     // `base` ya trae las superficies negras si toca (NepantlaTheme)
     val conPortada = PreferenciasVisuales.fondoConPortada
-    val esquema = remember(semilla, base, estilo, conPortada) {
+    val esquema = remember(semilla, base, estilo, conPortada, tema) {
         val s = semilla
         if (s == null) base else soloAcentos(s, base, oscuro).let { if (conPortada) superficiesTranslucidas(it) else it }
     }
@@ -211,10 +214,12 @@ val LocalFondoBase = compositionLocalOf<Color?> { null }
 internal fun FondoDifuminado(idCancion: Long?, fondoBase: Color, oscuro: Boolean) {
     // Liso: el del tema, que con negro AMOLED es negro puro
     if (!PreferenciasVisuales.fondoConPortada) {
-        Box(Modifier.fillMaxSize().background(fondoBase))
+        Box(Modifier.fillMaxSize().background(fondoBase).then(fondoDeTemaEnUso(oscuro, 1f)?.let { Modifier.background(it.fondo) } ?: Modifier))
         return
     }
     val context = LocalContext.current
+    val veloBase = if (Build.VERSION.SDK_INT >= 31) 0.55f else 0.75f
+    val deTema = fondoDeTemaEnUso(oscuro, veloBase)
     // Se conserva la portada anterior hasta que cargue la nueva (evita parpadeos)
     var portada by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(idCancion) {
@@ -225,6 +230,7 @@ internal fun FondoDifuminado(idCancion: Long?, fondoBase: Color, oscuro: Boolean
         Modifier
             .fillMaxSize()
             .background(fondoBase)
+            .then(deTema?.let { Modifier.background(it.fondo) } ?: Modifier)
     ) {
         Crossfade(
             targetState = portada,
@@ -240,20 +246,28 @@ internal fun FondoDifuminado(idCancion: Long?, fondoBase: Color, oscuro: Boolean
                         .fillMaxSize()
                         // El desenfoque real existe desde Android 12; antes se ve nítida
                         // pero el velo de abajo la oscurece más para que no distraiga.
-                        .blur(60.dp)
+                        .blur(deTema?.desenfoque ?: 60.dp)
                 )
             }
         }
-        val veloBase = if (Build.VERSION.SDK_INT >= 31) 0.55f else 0.75f
         Box(
             Modifier
                 .fillMaxSize()
-                .background(
-                    if (oscuro) Color.Black.copy(alpha = veloBase)
-                    else Color.White.copy(alpha = veloBase)
+                .then(
+                    if (deTema != null) Modifier.background(deTema.velo)
+                    else Modifier.background(if (oscuro) Color.Black.copy(alpha = veloBase) else Color.White.copy(alpha = veloBase))
                 )
         )
     }
+}
+
+// El negro AMOLED manda sobre el fondo del tema
+@Composable
+private fun fondoDeTemaEnUso(oscuro: Boolean, velo: Float): FondoTema? {
+    val tema = TemasUsuario.elegido
+    val texto = MaterialTheme.colorScheme.onSurface
+    val negro = oscuro && PreferenciasVisuales.amoled
+    return remember(tema, oscuro, texto, velo, negro) { if (negro) null else fondoCompletoDeTema(tema, oscuro, texto, velo) }
 }
 
 // Saca el color más representativo de la portada
@@ -361,9 +375,12 @@ private fun superficiesTranslucidas(e: ColorScheme): ColorScheme = e.copy(
 
 // Construye un esquema completo a partir de un solo color
 fun esquemaDesdeSemilla(semilla: Color, base: ColorScheme, oscuro: Boolean): ColorScheme =
-    conNegro(esquemaDeColor(semilla, base, oscuro), oscuro, PreferenciasVisuales.amoled)
+    conNegro(
+        conTema(esquemaDeColor(semilla, base, oscuro), oscuro, TemasUsuario.elegido, semilla) { esquemaDeColor(it, base, oscuro) },
+        oscuro, PreferenciasVisuales.amoled
+    )
 
-private fun esquemaDeColor(semilla: Color, base: ColorScheme, oscuro: Boolean): ColorScheme {
+internal fun esquemaDeColor(semilla: Color, base: ColorScheme, oscuro: Boolean): ColorScheme {
     val estilo = PreferenciasVisuales.estilo
     if (estilo != EstiloColor.CLASICO) return esquemaHct(semilla, base, oscuro, estilo)
     val hsl = hslDe(semilla)
@@ -428,6 +445,7 @@ fun rememberSemillaPortada(id: Long?): Color? {
     val context = LocalContext.current
     // Con los colores del sistema o los de Nepantla, todas las pantallas llevan el mismo
     val origen = PreferenciasVisuales.origenColor
+    acentoDeTema(MaterialTheme.colorScheme.onSurface.luminance() > 0.5f)?.let { return it }
     if (origen != OrigenColor.PORTADA) return semillaFija(context, origen)
     val semilla by produceState<Color?>(initialValue = id?.let { semillasCalculadas[it] }?.takeIf { it != SIN_COLOR }?.let { Color(it) }, id, PreferenciasVisuales.estilo, Caratulas.version) {
         value = if (id == null) null else {
