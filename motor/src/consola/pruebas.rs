@@ -606,6 +606,9 @@ fn un_callback_atrasado_encuentra_silencio() {
     assert!(datos.quitar().is_none());
     parar.store(true, std::sync::atomic::Ordering::Relaxed);
     assert!(hilo.join().unwrap().iter().all(|x| *x == 0.0));
+    // El otro hilo pide sin pausa: en una PC cargada, los 20 ms alcanzan para acabarse la canción
+    c.mandar("saltar", 0, 0.0);
+    c.mandar("sonar", 0, 1.0);
     assert!(correr(&mut m, 0.1).iter().any(|x| x.abs() > 0.1));
 
     // Con la salida caída también es silencio
