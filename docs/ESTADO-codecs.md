@@ -133,6 +133,13 @@ En el servidor, con archivos generados y una prueba para cada una. **Sin probar 
 - **Hecho el 26 dic 2026 (lo aprobó Andrew):** medir el volumen de la canción que suena ya no espera a que el análisis de la biblioteca acabe con la suya. La biblioteca
   la deja a medias y la repite después (`TurnoDeAnalisis.kt`). Solo cede ante la que suena: el resto del álbum espera su turno. La medida se sigue usando desde la
   siguiente vez que suena. Hay prueba en la JVM; **falta en un teléfono:** con el análisis de la biblioteca en marcha, poner una canción sin etiquetas y ver que se mide pronto.
+- **ReplayGain automático, hecho el 26 dic 2026 (lo pidió Andrew):** es el modo de fábrica, y al actualizar queda
+  puesto aunque antes hubiera otro (lo guardado de versiones anteriores y sus `.nep` no cuenta: también lo decidió él). Por álbum cuando se oye un disco en su orden, y por canción al mezclar. En la
+  pantalla, Automático, Por álbum y Por canción arriba, y abajo «Desactivado», a todo lo ancho.
+  - Elegido por Claude, fácil de cambiar: en Simple, «Encendido» usa Automático; y cuenta como disco tener tres o más canciones
+    seguidas del mismo álbum en orden (o dos, si no hay más en la fila), sin aleatorio y con número de pista.
+  - Se decide al preparar cada canción, y al reabrir la que suena se conserva: el volumen no salta a la mitad. Core no cambia: recibe Álbum o Pista.
+  - **Falta en un teléfono:** oír un disco y luego una lista variada, y ver las opciones en Simple, A tu gusto y Avanzado.
 
 ## Falta
 

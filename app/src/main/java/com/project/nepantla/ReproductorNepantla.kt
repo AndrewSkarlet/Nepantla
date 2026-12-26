@@ -50,6 +50,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // Nepantla Red #6: la copia que se abrió de verdad, y si la del otro teléfono ya falló una vez
         var usada: android.net.Uri? = null
         var soloLaDeAqui = false
+        // Lo que decidió el modo Automático de ReplayGain al mandarla al motor
+        var modoRg: ModoRg? = null
     }
 
     // ----- Gapless: tokens de pista -----
@@ -204,9 +206,17 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // ReplayGain de una pista: ajustes y el análisis guardado (solo memoria: hilo principal).
     // El ecualizador se agrega en hiloMotor (conEqDePista): lee la base de los EQ.
     // De una pista de un .cue, el trozo del archivo que toca, y la sonoridad del archivo.
-    private fun ganancia(el: Elemento): String = peticionConTramo(
-        Sonoridad.peticion(el.item.mediaId.toLongOrNull()?.let(UrisCanciones::archivoDe), el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM)), el.item.tramoCue
-    )
+    // `yaSonaba`: se reabre la misma canción (otra salida, un ajuste). En Automático conserva su modo aunque la fila haya
+    // cambiado: el volumen no salta a la mitad.
+    private fun ganancia(el: Elemento, yaSonaba: Boolean = false): String {
+        val modo = AjustesAudio.modoRg.let { m ->
+            if (m != ModoRg.AUTOMATICO) m
+            else el.modoRg?.takeIf { yaSonaba } ?: modoAutomatico(aleatorio, lista.size, lista.indexOf(el)) { lista[it].item.lugarEnAlbum }.also { el.modoRg = it }
+        }
+        return peticionConTramo(
+            Sonoridad.peticion(el.item.mediaId.toLongOrNull()?.let(UrisCanciones::archivoDe), el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM), modo), el.item.tramoCue
+        )
+    }
 
     // ----- EQ por canción (0.16.0 #4D) -----
     // El perfil efectivo de cada canción (playlist de origen > canción > álbum > global > ninguno)
@@ -881,7 +891,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         saltoPedidoEn = ahora()
         saltoDesde = saltoPedidoEn
         val sesion = sesionPropia
-        val gan = ganancia(el)
+        val gan = ganancia(el, yaSonaba = pedida != null)
         enHiloMotor {
             if (saltoPendiente != token || sesionEnMotor != sesion) return@enHiloMotor
             val lista = pedida != null || run {
@@ -1287,6 +1297,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         siguientePedido = null
         tokenSiguienteVigente = 0
         saltoPendiente = 0
+        val yaSonaba = tokens[tokenActual] === el
         val token = nuevoToken(el)
         // Plan de salida del detector: el mezclador a su frecuencia, en el dispositivo actual.
         // Si la detección está en caché va ya; si no, la sesión arranca (abre el archivo) y lo
@@ -1306,7 +1317,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (playWhenReady && !pedirFoco()) negarPorFoco()
         actualizarWakeLock()
         val remuestreo = configRemuestreo()
-        val gan = ganancia(el)
+        val gan = ganancia(el, yaSonaba)
         val item = el.item
         val pausada = !playWhenReady
         val plan = enCache?.aJson() ?: MotorNepantla.PLAN_PENDIENTE

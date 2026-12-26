@@ -115,6 +115,15 @@ fun GrupoOpciones(opciones: List<Opcion>, seleccion: Int, habilitado: Boolean = 
     }
 }
 
+// Las opciones arriba y, debajo, «Desactivado» a todo lo ancho. −1 = desactivado
+@Composable
+fun GrupoConDesactivado(opciones: List<Opcion>, seleccion: Int, onSeleccion: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        GrupoOpciones(opciones, seleccion, onSeleccion = onSeleccion)
+        GrupoOpciones(listOf(Opcion("Desactivado")), if (seleccion < 0) 0 else -1) { onSeleccion(-1) }
+    }
+}
+
 // Lo mismo, pero se pueden elegir varias (filtros): cada una se prende y se apaga
 @Composable
 fun GrupoOpcionesVarias(opciones: List<Opcion>, elegidas: Set<Int>, habilitado: Boolean = true, onAlternar: (Int) -> Unit) {

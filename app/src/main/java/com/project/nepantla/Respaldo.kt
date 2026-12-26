@@ -48,7 +48,7 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
         deTipo(TipoAjuste.ENTERO, "remuestreo_longitud_sinc", "frecuencia_salida", AjustesAudio.CLAVE_CROSSFADE) +
         deTipo(TipoAjuste.DECIMAL, "rg_preamp", "rg_referencia", "margen_remuestreo", AjustesAudio.CLAVE_VELOCIDAD, AjustesAudio.CLAVE_SEMITONOS) +
         deTipo(
-            TipoAjuste.TEXTO, "modo_audio", "remuestreo_tipo", "remuestreo_calidad", "remuestreo_fase", "bits_salida", "rg_modo", AjustesAudio.CLAVE_CROSSFEED,
+            TipoAjuste.TEXTO, "modo_audio", "remuestreo_tipo", "remuestreo_calidad", "remuestreo_fase", "bits_salida", AjustesAudio.CLAVE_RG_MODO, AjustesAudio.CLAVE_CROSSFEED,
             "perfilNombre", "estiloColor", "tema", "origen_color", "backend_salida"
         ),
     "nepantla_biblioteca" to deTipo(TipoAjuste.TEXTO, "orden_albumes", "orden_canciones", "orden_artistas") +

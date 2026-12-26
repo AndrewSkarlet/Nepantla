@@ -302,8 +302,9 @@ class MainActivity : ComponentActivity() {
     private fun mezclar(lista: List<Cancion>, playlist: String? = null) {
         val c = controller ?: return
         if (lista.isEmpty() || !motorListo()) return
-        c.setMediaItems(aMediaItems(lista, playlist), lista.indices.random(), 0L)
+        // Primero el aleatorio: si no, la primera se abriría como parte de su disco (ReplayGain automático)
         c.shuffleModeEnabled = true
+        c.setMediaItems(aMediaItems(lista, playlist), lista.indices.random(), 0L)
         c.prepare()
         c.play()
     }

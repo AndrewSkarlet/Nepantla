@@ -27,13 +27,37 @@ import kotlin.math.pow
 // ---------- Ajustes de ReplayGain ----------
 
 enum class ModoRg(val clave: String, val nombre: String) {
-    ALBUM("ALBUM", "Álbum"),
-    PISTA("PISTA", "Pista"),
-    APAGADO("APAGADO", "Apagado");
+    // Core no lo conoce: aquí se decide para cada canción si va por álbum o por canción (modoAutomatico)
+    AUTOMATICO("AUTOMATICO", "Automático"),
+    ALBUM("ALBUM", "Por álbum"),
+    PISTA("PISTA", "Por canción"),
+    APAGADO("APAGADO", "Desactivado");
 
     companion object {
-        fun desdeClave(c: String?) = entries.firstOrNull { it.clave == c } ?: ALBUM
+        // De fábrica, Automático (decisión de Andrew, 26 dic 2026)
+        fun desdeClave(c: String?) = entries.firstOrNull { it.clave == c } ?: AUTOMATICO
     }
+}
+
+// Con menos canciones seguidas de un álbum, una lista de varios artistas pasaría por un disco
+const val SEGUIDAS_PARA_ALBUM = 3
+
+// Automático: ¿la canción `indice` de la fila suena dentro de su disco? Lo es si la rodean otras del mismo álbum en su
+// orden: tres o más, o la fila entera si es un disco de dos. Aunque falten pistas en medio. Con aleatorio nunca, y sin
+// número de pista tampoco: Android pone como «álbum» la carpeta de las canciones sin etiquetas
+fun modoAutomatico(aleatorio: Boolean, cuantas: Int, indice: Int, lugar: (Int) -> LugarEnAlbum?): ModoRg {
+    if (aleatorio || indice !in 0 until cuantas) return ModoRg.PISTA
+    fun enOrden(i: Int): Boolean {
+        val a = lugar(i) ?: return false
+        val b = lugar(i + 1) ?: return false
+        return a.album != null && a.album == b.album && a.pista in 1 until b.pista
+    }
+    var desde = indice
+    while (desde > 0 && indice - desde < SEGUIDAS_PARA_ALBUM && enOrden(desde - 1)) desde--
+    var hasta = indice
+    while (hasta < cuantas - 1 && hasta - desde < SEGUIDAS_PARA_ALBUM && enOrden(hasta)) hasta++
+    val seguidas = hasta - desde + 1
+    return if (seguidas >= SEGUIDAS_PARA_ALBUM || seguidas == 2 && cuantas == 2) ModoRg.ALBUM else ModoRg.PISTA
 }
 
 const val PREAMP_RG_MIN = -6.0
@@ -50,7 +74,8 @@ fun peticionGanancia(
     margenDb: Double = MARGEN_PREDETERMINADO_DB, limitador: Boolean = true
 ): String =
     JSONObject().apply {
-        put("modo", modo.clave)
+        // Sin una fila de donde deducirlo (la radio), por canción
+        put("modo", (if (modo == ModoRg.AUTOMATICO) ModoRg.PISTA else modo).clave)
         put("preamp_db", preampDb.coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX))
         put("referencia_lufs", referenciaLufs)
         analisis?.let { put("analisis", it) }
@@ -195,8 +220,8 @@ object Sonoridad {
     // ---------- Para el reproductor (hilo principal: solo memoria) ----------
 
     // Petición de ReplayGain de una pista: ajustes actuales y su análisis si lo hay
-    fun peticion(mediaId: Long?, album: String?): String =
-        peticionGanancia(AjustesAudio.modoRg, AjustesAudio.preampRg, AjustesAudio.referenciaRg, analisisJson(mediaId, album),
+    fun peticion(mediaId: Long?, album: String?, modo: ModoRg = AjustesAudio.modoRg): String =
+        peticionGanancia(modo, AjustesAudio.preampRg, AjustesAudio.referenciaRg, analisisJson(mediaId, album),
             AjustesAudio.margenRemuestreo, AjustesAudio.limitadorSuave)
 
     private fun analisisJson(mediaId: Long?, album: String?): JSONObject? {

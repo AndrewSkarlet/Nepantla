@@ -252,6 +252,9 @@ Pasan por `reaplicarConfiguracion()` (#3): se oyen ya en la canción que suena, 
 cambios seguidos (arrastrar el control del margen) reabren una sola vez. Motivo en el
 diagnóstico: `AJUSTE_GANANCIA`.
 
+`AjustesAudio.modoRg`: `AUTOMATICO` (de fábrica), `ALBUM`, `PISTA` o `APAGADO`. Automático se resuelve en la app
+para cada canción (`modoAutomatico`): a Core solo le llegan los otros tres.
+
 ### Rubato Sinc: los mismos niveles que SoXR
 
 | Nivel | Interpolación | Puntos | Peor caso medido (15 kHz, 44.1 → 48) | Comparable a |
@@ -1443,6 +1446,7 @@ Ya cumplió: se quitó con `InformeMusical.kt`, `pedirInforme`, `informe` y `com
 
 - `nativeMetadatos` lleva `bpm` (número) y `tonalidad` (como la escribió el archivo).
 - `nativeCancelarAnalisisBiblioteca` detiene solo el de la biblioteca; `nativeCancelarAnalisis`, solo el de ReplayGain.
+  Al medir la canción que suena, `TurnoDeAnalisis` cancela el de la biblioteca, que repite esa canción después.
 - **WavPack**: un bloque cuya suma no coincide da `PAQUETE_DANADO`, también al reproducir. Antes pasaba sin aviso.
 - **Librerías nuevas**, con la versión fija en `Cargo.toml`:
 
