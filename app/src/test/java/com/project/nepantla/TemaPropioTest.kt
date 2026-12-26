@@ -132,7 +132,7 @@ class TemaPropioTest {
             assertTrue("$n", s.todas.all { contraste(a, it) >= CONTRASTE_ACENTO } && contraste(a, textoSobre(a)) >= CONTRASTE_TEXTO)
             // Con una portada blanca (de noche) o negra (de día) detrás del velo
             val velo = veloLegible(0.4f, s.fondo, s.texto, oscuro)
-            assertTrue("$n velo", s.fondo.all { contraste(s.texto, mezclar(if (oscuro) BLANCO else NEGRO, it, velo.toDouble())) >= 4.0 })
+            assertTrue("$n velo", s.fondo.all { contraste(s.texto, mezclar(if (oscuro) BLANCO else NEGRO, it, velo.toDouble())) >= CONTRASTE_TEXTO })
         }
     }
 

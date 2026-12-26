@@ -288,8 +288,8 @@ fun superficiesDe(p: PaletaTema, fondoBase: Int, textoBase: Int, oscuro: Boolean
 fun veloLegible(pedido: Float, fondos: List<Int>, texto: Int, oscuro: Boolean): Float {
     val peor = if (oscuro) BLANCO else NEGRO
     var velo = pedido
-    while (velo < 0.95f && fondos.any { contraste(texto, mezclar(peor, it, velo.toDouble())) < CONTRASTE_TEXTO }) velo += 0.05f
-    return velo.coerceAtMost(0.95f)
+    while (velo < 1f && fondos.any { contraste(texto, mezclar(peor, it, velo.toDouble())) < CONTRASTE_TEXTO }) velo += 0.05f
+    return velo.coerceAtMost(1f)
 }
 
 // ---------- De muestra ----------
