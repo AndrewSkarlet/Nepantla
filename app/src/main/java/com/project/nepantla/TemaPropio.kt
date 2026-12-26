@@ -236,6 +236,8 @@ internal const val CONTRASTE_ACENTO = 3.0
 // La app decide si está de noche por qué tan claro es su fondo: uno que se saliera de aquí la confundiría, y ningún texto se leería
 private const val LUZ_MAXIMA_NOCHE = 0.10
 private const val LUZ_MINIMA_DIA = 0.70
+private const val LUZ_MINIMA_TEXTO_NOCHE = 0.52
+private const val LUZ_MAXIMA_TEXTO_DIA = 0.45
 
 private inline fun acercar(c: Int, a: Int, bien: (Int) -> Boolean): Int {
     for (paso in 0..20) { val n = mezclar(c, a, paso / 20.0); if (bien(n)) return n }
@@ -273,7 +275,9 @@ fun superficiesDe(p: PaletaTema, fondoBase: Int, textoBase: Int, oscuro: Boolean
         fondos, mezclar(fondo, if (oscuro) NEGRO else BLANCO, 0.4), mezclar(tarjeta, fondo, 0.75), mezclar(tarjeta, fondo, 0.6), alta, masAlta,
         mezclar(tarjeta, pedido, 0.08), 0, 0, 0, 0
     )
-    val texto = legibleSobre(pedido, s.todas, oscuro, CONTRASTE_TEXTO)
+    // Muchas pantallas deciden si es de noche por el texto: un ámbar medio sobre negro se lee, pero las pintaría de día
+    val claro = acercar(pedido, if (oscuro) BLANCO else NEGRO) { if (oscuro) luzDe(it) >= LUZ_MINIMA_TEXTO_NOCHE else luzDe(it) <= LUZ_MAXIMA_TEXTO_DIA }
+    val texto = legibleSobre(claro, s.todas, oscuro, CONTRASTE_TEXTO)
     return SuperficiesTema(
         s.fondo, s.hundida, s.baja, s.media, s.alta, s.masAlta, s.brillante, texto,
         legibleSobre(mezclar(texto, tarjeta, 0.25), s.todas, oscuro, CONTRASTE_TEXTO), mezclar(texto, fondo, 0.45), mezclar(texto, fondo, 0.75)

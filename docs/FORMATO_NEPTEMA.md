@@ -36,7 +36,7 @@ portada { velo: 70%; desenfoque: 60; }
 
 - **Lo que no conoce se salta y se dice**, sin rechazar el tema. Un error de escritura (una llave sin cerrar) sí lo rechaza, y dice en qué línea.
 - **Siempre se puede leer.** El fondo y las tarjetas de noche se oscurecen, y los de día se aclaran, hasta un límite. El texto se ajusta hasta un contraste de 4.5 y
-  los acentos hasta 3 (WCAG). Un color que ya cumple va tal cual. El velo sube si con una portada muy clara (o muy oscura, de día) no se leería.
+  los acentos hasta 3 (WCAG); además, el texto de noche siempre es claro, y el de día, oscuro. Un color que ya cumple va tal cual. El velo sube si con una portada muy clara (o muy oscura, de día) no se leería.
 - El negro AMOLED manda sobre el fondo del tema.
 - Al guardarlo se escribe de nuevo: los comentarios y lo que no se conoce no se conservan.
 
