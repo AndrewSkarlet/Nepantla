@@ -234,6 +234,7 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
     if (Depuracion.grabacion) Box(Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) { TarjetaGrabacion(onHistorial = null) }
     if (verHistorial) HistorialDiagnostico(onCerrar = { verHistorial = false })
 
+    LaunchedEffect(Unit) { if (UsbDac.quedaMudo) AvisoDac.vigilar() }
     SeccionDeFilas("DAC USB") {
         fila("leer-dac") {
             FilaAjuste(
@@ -248,6 +249,14 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
                 UsbDac.exclusivo?.let { "$it, directo a ${UsbDac.resumenFormato() ?: "su formato"}" } ?: "Empieza bajo: quítate los audífonos la primera vez. Android se queda sin ese DAC",
                 UsbDac.exclusivo != null, icono = R.drawable.ic_waveform
             ) { si -> if (si) alcance.launch { UsbDac.entrar(context) } else UsbDac.salir() }
+        }
+        // Solo donde el DAC se queda mudo al devolverlo
+        if (UsbDac.quedaMudo) fila("shizuku") {
+            val listo = AvisoDac.estado == EstadoShizuku.LISTO
+            FilaAjuste(
+                "Devolver el DAC sin reconectarlo (prueba)", AvisoDac.estado.texto + if (listo) ". Toca para repetir el aviso si no funcionó" else "", habilitada = !UsbDac.ocupado,
+                onClick = { if (listo) alcance.launch { UsbDac.avisarOtraVez(context) } else AvisoDac.pedirPermiso() }, icono = R.drawable.ic_usb
+            )
         }
         fila("reiniciar-dac") {
             FilaInterruptor(

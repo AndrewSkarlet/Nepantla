@@ -59,8 +59,16 @@ Leídos con el bloque 1:
   Se queda mudo todo el sistema, y la app no tiene cómo enterarse. Desconectar y conectar el DAC lo arregla.
 - **Reiniciar el puerto (`USBDEVFS_RESET`) no lo arregla**. Probado por adb el 24 dic, con los EarPods recién conectados, sonando bien y en reposo: Linux lo reinicia, Android lo ve, y
   `usb_offload` da el mismo error 14. Lo más probable es que ese módulo solo se prepare cuando Android ve conectar el DAC, y una app no puede mandar ese aviso.
-- **Una salida para el Motorola, sin aprobar**: el 26 dic 2026 el error 14 se quitó por adb, una vez y con el KT, avisándole a Android que la salida y el micrófono del DAC se fueron
-  y volvieron (`setWiredDeviceConnectionState`, 0,8 s, todo en pausa: entre medias se enciende la bocina). Pide un permiso que tiene adb y no una app normal. Falta oírlo.
+- **La salida para el Motorola** (interfaz 0.9.0, aprobada por Andrew el 26 dic 2026; **sin probar todavía desde Nepantla**): avisarle a Android que el DAC se fue y volvió, con
+  `setWiredDeviceConnectionState`. El otro hilo lo hizo por adb, una vez y con el KT: el error 14 se quitó, y Andrew lo oyó sonar. Pide un permiso que tiene adb y no una app, así que
+  va por Shizuku (`AvisoDac.kt`), y solo en teléfonos con MediaTek y Android 13 o más nuevo. Sin Shizuku, sin permiso o si falla, se sigue pidiendo reconectar.
+  - Orden: soltar el DAC, esperar a que Linux recupere la tarjeta, quitar la salida, 100 ms, quitar el micrófono, 600 ms, poner la salida, 100 ms, poner el micrófono. Solo con la salida no
+    bastó en el KT. Por adb fueron unos 420 ms de espera; el mínimo no se midió.
+  - Todo va en pausa: entre medias Android enciende la bocina cerca de medio segundo. No se reanuda sola.
+  - El tipo, la dirección y el nombre se leen de Android cada vez. Con dos DAC conectados y sin saber cuál es, no se toca ninguno.
+  - Si algo falla a la mitad, se intenta ponerlo de todos modos, salvo que el DAC ya no esté.
+  - La app no puede ver el error 14: dice que Android volvió a ver el DAC, no que suena.
+  - Falta: probarlo con los EarPods, y con un DAC sin micrófono, donde no se sabe si basta con la salida.
 - **En el G8 la causa es otra** (Qualcomm, LineageOS, con el KT; medido por adb el 26 dic 2026 con el motor 0.35.0): Android sí recupera el DAC y le manda la música, sin errores,
   pero el volumen propio del DAC se quedaba donde lo dejó Nepantla (52 de 100, unos −24 dB) hasta reconectarlo. Desde la 0.35.1 se leen su volumen y su silencio antes de tocarlos,
   y se devuelven al salir, ya callado, y también si no se pudo entrar. Con los EarPods pasaba lo mismo: de −8 dB antes de entrar a −40 al salir. Falta comprobar el arreglo en el teléfono.
@@ -95,6 +103,7 @@ Leídos con el bloque 1:
 3. Poner seguidas una de 44.1 kHz, otra de 48 y, en el KT, una de 96: la fila «Ahora» dice la de cada una, suenan a su velocidad y el volumen no salta.
 4. Desconectar el DAC con la música sonando: pausa, y nada sale por la bocina.
 5. Apagar el modo y dar play sin reconectar. En el G8 debe sonar limpio y con su volumen, en Nepantla y en otra app. En el Motorola no suena, y dice por qué: ahí, reconectar.
+   Con Shizuku iniciado y con permiso (fila «Devolver el DAC sin reconectarlo»), en el Motorola debe sonar en unos segundos sin tocar el cable.
 6. Al final, «Exportar reporte».
 
 ## Cómo probar el bloque 1

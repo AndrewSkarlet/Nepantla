@@ -9,6 +9,7 @@
 {"grupo": "interfaz", "nombre": "Guava y Error Prone", "licencia": "Apache-2.0", "codigo": "https://github.com/google/guava", "texto": "c2403b8deeb1.txt", "modulos": ["com.google.guava", "com.google.errorprone"]},
 {"grupo": "interfaz", "nombre": "JSpecify", "licencia": "Apache-2.0", "codigo": "https://github.com/jspecify/jspecify", "texto": "309e1d636e8a.txt", "modulos": ["org.jspecify"]},
 {"grupo": "interfaz", "nombre": "ZXing", "licencia": "Apache-2.0", "codigo": "https://github.com/zxing/zxing", "texto": "21e29acf5b6c.txt", "modulos": ["com.google.zxing"]},
+{"grupo": "interfaz", "nombre": "Shizuku API", "licencia": "MIT", "codigo": "https://github.com/RikkaApps/Shizuku-API", "texto": "930975f35446.txt", "modulos": ["dev.rikka.shizuku"]},
 {"grupo": "motor", "nombre": "Symphonia", "licencia": "MPL-2.0", "codigo": "https://github.com/pdeljanov/Symphonia/tree/a0fded45fa47152393f544ce1a65fa56c9b3a46a", "texto": "8cac1fbd5fd5.txt", "version": "0.6.1"},
 {"grupo": "motor", "nombre": "Nepantla Codecs", "licencia": "MPL-2.0", "codigo": "https://github.com/AndrewSkarlet/Nepantla-Codecs/tree/e2d35bf8f749e9c71e9097609b220bbbe8cfd85c", "texto": "3f3d9e0024b1.txt", "version": "0.1.0"},
 {"grupo": "motor", "nombre": "libmpcdec", "licencia": "BSD-3-Clause", "codigo": "https://github.com/AndrewSkarlet/Nepantla-Codecs/tree/e2d35bf8f749e9c71e9097609b220bbbe8cfd85c", "texto": "a9ffc827eb71.txt"},

@@ -69,7 +69,8 @@ val CREDITOS_INTERFAZ = listOf(
     Credito("Iconos de Material Design", null, "Apache 2.0", "De Google"),
     Credito("Haze, de Chris Banes", "1.7.2", "Apache 2.0", "Efecto de vidrio"),
     Credito("Bouncy Castle", "1.87", "MIT", "Emparejar teléfonos con un código"),
-    Credito("ZXing", "3.6.0", "Apache 2.0", "Código QR para emparejar")
+    Credito("ZXing", "3.6.0", "Apache 2.0", "Código QR para emparejar"),
+    Credito("Shizuku API", "13.1.5", "MIT", "De RikkaW. Devolverle el DAC a Android sin reconectarlo")
 )
 
 val CREDITOS_MOTOR = listOf(
@@ -96,6 +97,9 @@ val NOVEDADES = listOf(
         "Numeración nueva: la app, el motor y la interfaz llevan cada uno su versión, y sube la de lo que cambia.",
         "La interfaz 1.6.1 ahora es la 0.8.1. Las de antes conservan aquí el número que tenían.",
         "«Acerca de» separa el ecosistema Nepantla de las tecnologías externas, con la versión de cada una."
+    ),
+    "Interfaz 0.9.0" to listOf(
+        "Al apagar el modo exclusivo en un teléfono con MediaTek, Nepantla puede avisarle a Android para no tener que reconectar el DAC. Es una prueba y necesita Shizuku: se activa en Nepantla Depuración › DAC USB."
     ),
     "Interfaz 0.8.5" to listOf(
         "Al apagar el modo exclusivo solo se pide reconectar el DAC en los teléfonos con MediaTek, donde de verdad hace falta.",

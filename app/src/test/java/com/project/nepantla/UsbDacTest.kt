@@ -61,6 +61,38 @@ class UsbDacTest {
         assertTrue(listOf("qcom" to "QTI", "qcom" to null, "alphaplus" to null, null to null, "mtp" to null).none { quedaMudoAlSalir(it.first, it.second) })
     }
 
+    private val salida = ExtremoDac(0x4000000, "card=1;device=0", "USB-Audio - KT USB Audio", false)
+    private val microfono = ExtremoDac(0x82000000.toInt(), "card=1;device=0", "USB-Audio - KT USB Audio", true)
+
+    @Test fun `se avisa del DAC que se tomó, y de ningún otro`() {
+        assertEquals(listOf(salida, microfono), delDac(listOf(microfono, salida, salida), "KT USB Audio"))
+        val otro = salida.copy(direccion = "card=2;device=0", nombre = "USB-Audio - Otro")
+        assertEquals(listOf(salida), delDac(listOf(otro, salida), "KT USB Audio"))
+        assertEquals("con dos y sin saber cuál, ninguno", emptyList<ExtremoDac>(), delDac(listOf(otro, salida), "Desconocido"))
+        assertEquals("con uno solo, es ese", listOf(otro), delDac(listOf(otro), "Desconocido"))
+        assertEquals(emptyList<ExtremoDac>(), delDac(emptyList(), "KT"))
+        // Los números que tiene Android por dentro: el micrófono, con el primer bit
+        assertEquals(listOf(salida.tipo, microfono.tipo, null), listOf(tipoDeAndroid(22, false), tipoDeAndroid(22, true), tipoDeAndroid(2, false)))
+    }
+
+    @Test fun `se van los dos, se espera, y vuelven los dos`() {
+        val pasos = mutableListOf<String>()
+        fun ciclo(sigue: Boolean = true, falla: (ExtremoDac, Int) -> Boolean = { _, _ -> false }): String? {
+            pasos.clear()
+            return irseYVolver(listOf(salida, microfono), { e, n -> pasos += (if (e.graba) "mic" else "sal") + n; if (falla(e, n)) throw SecurityException() }, { pasos += "$it" }, { sigue })
+        }
+        assertEquals(null, ciclo())
+        assertEquals(listOf("sal0", "100", "mic0", "600", "sal1", "100", "mic1"), pasos)
+        // Lo que se quitó se devuelve aunque algo falle, y se dice
+        assertTrue("SecurityException" in ciclo { e, n -> e.graba && n == 0 }!!)
+        assertEquals(listOf("sal0", "100", "mic0", "600", "sal1", "100", "mic1"), pasos)
+        assertTrue(ciclo { e, n -> !e.graba && n == 1 } != null)
+        assertEquals(listOf("sal0", "100", "mic0", "600", "sal1", "200", "sal1", "100", "mic1"), pasos)
+        // Sin el DAC no se dice que volvió
+        assertEquals("El DAC se desconectó", ciclo(sigue = false))
+        assertTrue(pasos.none { it.endsWith("1") })
+    }
+
     @Test fun `lo que mide mientras suena`() {
         fun estado(extra: String) = JSONObject("""{"bits":24,"frecuencia":44100,"bufer_ms":50,"paquetes":9000,"peor_espera_ms":7,"volumen_del_dac":true,$extra}""")
         assertEquals("24 bits a 44.1 kHz · búfer de 50 ms · sin cortes · lo más que tardó un envío: 7 ms · el volumen lo baja el DAC", textoAhoraDac(estado(""""vaciados":0,"fallidos":0""")))

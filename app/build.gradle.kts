@@ -44,7 +44,7 @@ android {
         // Commit de git con el que se compiló (va en los informes de diagnóstico)
         buildConfigField("String", "COMMIT_GIT", "\"$commitGit\"")
         // Versión de la interfaz (se sube a mano con cada entrega de cambios visuales)
-        buildConfigField("String", "VERSION_INTERFAZ", "\"0.8.5\"")
+        buildConfigField("String", "VERSION_INTERFAZ", "\"0.9.0\"")
     }
 
     signingConfigs {
@@ -88,6 +88,8 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        // IAvisoDac: lo que se le pide al servicio de Shizuku
+        aidl = true
     }
     // Pruebas unitarias en la PC: las clases de Android devuelven valores vacíos
     // en vez de fallar (las pruebas solo tocan lógica pura y org.json real)
@@ -124,6 +126,9 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     // El QR para emparejar: dibujarlo, y leerlo si la cámara del teléfono no abre el enlace
     implementation("com.google.zxing:core:3.6.0")
+    // Avisarle a Android que el DAC volvió, con el permiso de adb (AvisoDac). Opcional: sin Shizuku, se reconecta el cable
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation(libs.junit)
     // Certificados para las pruebas de la conexión en la PC (en el teléfono los hace Android)
     testImplementation("org.bouncycastle:bcpkix-jdk18on:1.87")

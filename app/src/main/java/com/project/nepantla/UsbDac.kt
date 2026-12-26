@@ -33,7 +33,7 @@ import kotlin.coroutines.resume
 // aquí, lo de Android: el permiso, tomarlo y soltarlo. En Nepantla Depuración.
 //
 // En los teléfonos con MediaTek, quitárselo a Android lo deja mudo hasta reconectarlo (docs/ESTADO-usb.md): ahí se pide al salir, y hasta
-// entonces no se deja tocar nada.
+// entonces no se deja tocar nada. Con Shizuku se le avisa a Android, y no hace falta el cable (AvisoDac).
 
 object UsbDac {
     // Lo último leído, para la pantalla y para «Exportar reporte»
@@ -85,7 +85,7 @@ object UsbDac {
     private var ficha: List<String> = emptyList()
     // El DAC que se le quitó a Android y no se ha reconectado. Al reconectarlo, Android le pone otro nombre
     private var sinReconectar: String? = null
-    private val quedaMudo by lazy { quedaMudoAlSalir(Build.HARDWARE, if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER else null) }
+    val quedaMudo by lazy { quedaMudoAlSalir(Build.HARDWARE, if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER else null) }
 
     // Prueba, apagada al abrir la app: reiniciar el DAC al salir, por si algo suyo no queda como estaba
     var reiniciarAlSalir by mutableStateOf(false)
@@ -179,16 +179,50 @@ object UsbDac {
         // Primero la pausa: nada pasa a la bocina
         reproductor()?.pausarPorUsb()
         exclusivo = null
-        aviso = if (seFue) "Se desconectó $nombre" else if (quedaMudo) RECONECTAR else DEVUELTO
+        val avisar = !seFue && quedaMudo && AvisoDac.listo()
+        aviso = if (seFue) "Se desconectó $nombre" else if (avisar) AVISANDO else if (quedaMudo) RECONECTAR else DEVUELTO
         val reiniciar = reiniciarAlSalir && !seFue
         runCatching { t.app.unregisterReceiver(t.oyente) }
         DiagnosticoReproduccion.registrar("USB", if (seFue) NivelDiag.ADVERTENCIA else NivelDiag.INFO, "USB_EXCLUSIVO", if (seFue) "$nombre se desconectó: en pausa" else "$nombre: se soltó")
+        // Que no se vuelva a tomar a medias
+        val conTurno = turno.tryLock()
+        ocupado = true
         // Callar el DAC espera a que termine lo que va en camino
         thread(name = "nepantla-usb-salir") {
             MotorNepantla.usbSalir()
             soltar(t.con, t.interfaces, reiniciar)
-            Handler(Looper.getMainLooper()).post { reproductor()?.alCambiarUsb() }
+            val queja = if (avisar) AvisoDac.avisar(t.app, nombre.orEmpty(), t.dispositivo.deviceName) else null
+            Handler(Looper.getMainLooper()).post {
+                if (avisar) alAvisar(t.dispositivo.deviceName, queja)
+                ocupado = false
+                if (conTurno) turno.unlock()
+                reproductor()?.alCambiarUsb()
+            }
         }
+    }
+
+    // Shizuku se inició después de salir, o falló la vez anterior. En el hilo principal
+    suspend fun avisarOtraVez(c: Context) {
+        if (!faltaReconectar(c) || !turno.tryLock()) return
+        ocupado = true
+        aviso = AVISANDO
+        try {
+            val app = c.applicationContext
+            val d = conectado(app)?.takeIf { it.deviceName == sinReconectar } ?: return fallo("No hay ningún DAC USB conectado")
+            reproductor()?.pausarPorUsb()
+            val queja = withContext(Dispatchers.IO) { AvisoDac.avisar(app, d.productName?.trim().orEmpty(), d.deviceName) }
+            alAvisar(d.deviceName, queja)
+        } finally {
+            ocupado = false
+            turno.unlock()
+        }
+    }
+
+    // Si falló, sigue haciendo falta el cable. En el hilo principal
+    private fun alAvisar(dispositivo: String, queja: String?) {
+        if (queja == null && sinReconectar == dispositivo) sinReconectar = null
+        aviso = queja?.let { "$it. $RECONECTAR" } ?: AVISADO
+        DiagnosticoReproduccion.registrar("USB", if (queja == null) NivelDiag.INFO else NivelDiag.ADVERTENCIA, "USB_AVISO", queja ?: "Android volvió a ver el DAC, avisado con Shizuku")
     }
 
     // Core dice que ya no lo encuentra, aunque Android todavía no avise
@@ -251,6 +285,8 @@ private fun JSONArray?.lista(): List<JSONObject> = if (this == null) emptyList()
 private fun dB(v: Double) = String.format(Locale.US, "%.1f dB", v).replace('-', '−')
 
 const val RECONECTAR = "Desconecta el DAC y vuelve a conectarlo para oírlo otra vez con Android"
+const val AVISANDO = "Devolviéndole el DAC a Android…"
+const val AVISADO = "Android ya volvió a ver el DAC. Si no se oye, desconéctalo y vuelve a conectarlo"
 const val DEVUELTO = "Android ya puede usar el DAC otra vez. Si se oye raro, desconéctalo y vuelve a conectarlo"
 
 // El audio USB de MediaTek (usb_offload) no vuelve a arrancar al devolverle el DAC: visto en un Motorola. En un LG con Qualcomm sí vuelve
