@@ -56,6 +56,11 @@ class UsbDacTest {
         assertEquals(null, formatoDe(JSONObject("""{"error":{"mensaje":"no"}}""")))
     }
 
+    @Test fun `solo se pide reconectar donde hace falta`() {
+        assertTrue(quedaMudoAlSalir("mt6878", "Mediatek") && quedaMudoAlSalir("mt6878", null) && quedaMudoAlSalir("algo", "MediaTek"))
+        assertTrue(listOf("qcom" to "QTI", "qcom" to null, "alphaplus" to null, null to null, "mtp" to null).none { quedaMudoAlSalir(it.first, it.second) })
+    }
+
     @Test fun `lo que mide mientras suena`() {
         fun estado(extra: String) = JSONObject("""{"bits":24,"frecuencia":44100,"bufer_ms":50,"paquetes":9000,"peor_espera_ms":7,"volumen_del_dac":true,$extra}""")
         assertEquals("24 bits a 44.1 kHz · búfer de 50 ms · sin cortes · lo más que tardó un envío: 7 ms · el volumen lo baja el DAC", textoAhoraDac(estado(""""vaciados":0,"fallidos":0""")))

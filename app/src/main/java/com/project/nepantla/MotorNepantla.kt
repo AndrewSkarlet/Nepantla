@@ -360,11 +360,14 @@ object MotorNepantla {
     // USB exclusivo (UsbDac.kt). Entrar y salir hablan con el DAC: fuera del hilo principal
     fun usbEntrar(descriptores: ByteArray, fd: Int): JSONObject? = if (!disponible) null else runCatching { JSONObject(nativeUsbEntrar(descriptores, fd)) }.getOrNull()
     fun usbSalir() { if (disponible) runCatching { nativeUsbSalir() } }
+    // null = bien; si no, por qué no
+    fun usbReiniciar(fd: Int): String? = if (!disponible) "El motor no está disponible" else runCatching { nativeUsbReiniciar(fd) }.getOrElse { it.javaClass.simpleName }.ifEmpty { null }
     fun usbVolumen(centesimas: Int) { if (disponible) runCatching { nativeUsbVolumen(centesimas) } }
     fun usbEstado(): JSONObject? = if (!disponible) null else runCatching { nativeUsbEstado().takeIf { it.isNotEmpty() }?.let(::JSONObject) }.getOrNull()
 
     @Keep private external fun nativeUsbEntrar(descriptores: ByteArray, fd: Int): String
     @Keep private external fun nativeUsbSalir()
+    @Keep private external fun nativeUsbReiniciar(fd: Int): String
     @Keep private external fun nativeUsbVolumen(centesimas: Int)
     @Keep private external fun nativeUsbEstado(): String
     @Keep private external fun nativeUsbLeer(descriptores: ByteArray, fd: Int): String

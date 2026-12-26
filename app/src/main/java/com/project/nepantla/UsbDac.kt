@@ -32,7 +32,8 @@ import kotlin.coroutines.resume
 // Qué es el DAC conectado y qué acepta, y el modo exclusivo: Nepantla le manda la música directo. Lo hace Core (motor/src/usb);
 // aquí, lo de Android: el permiso, tomarlo y soltarlo. En Nepantla Depuración.
 //
-// Quitárselo a Android lo deja mudo hasta reconectarlo (docs/ESTADO-usb.md): al salir se pide, y hasta entonces no se deja tocar nada.
+// En los teléfonos con MediaTek, quitárselo a Android lo deja mudo hasta reconectarlo (docs/ESTADO-usb.md): ahí se pide al salir, y hasta
+// entonces no se deja tocar nada.
 
 object UsbDac {
     // Lo último leído, para la pantalla y para «Exportar reporte»
@@ -84,11 +85,15 @@ object UsbDac {
     private var ficha: List<String> = emptyList()
     // El DAC que se le quitó a Android y no se ha reconectado. Al reconectarlo, Android le pone otro nombre
     private var sinReconectar: String? = null
+    private val quedaMudo by lazy { quedaMudoAlSalir(Build.HARDWARE, if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER else null) }
+
+    // Prueba, apagada al abrir la app: reiniciar el DAC al salir, por si algo suyo no queda como estaba
+    var reiniciarAlSalir by mutableStateOf(false)
 
     // Android cree que suena, pero el DAC está mudo: mejor en pausa y decirlo. En el hilo principal
     fun faltaReconectar(c: Context): Boolean {
         val nombre = sinReconectar ?: return false
-        if (exclusivo != null) return false
+        if (exclusivo != null || !quedaMudo) return false
         val sigue = runCatching { manager(c)?.deviceList?.containsKey(nombre) == true }.getOrDefault(false)
         if (!sigue) sinReconectar = null
         return sigue
@@ -156,9 +161,13 @@ object UsbDac {
         }
     }
 
-    private fun soltar(con: UsbDeviceConnection, tomadas: List<UsbInterface>) {
+    private fun soltar(con: UsbDeviceConnection, tomadas: List<UsbInterface>, reiniciar: Boolean = false) {
         // Al revés de como se tomaron, con la de control al final
         tomadas.asReversed().forEach { runCatching { con.releaseInterface(it) } }
+        if (reiniciar) {
+            val queja = MotorNepantla.usbReiniciar(con.fileDescriptor)
+            DiagnosticoReproduccion.registrar("USB", if (queja == null) NivelDiag.INFO else NivelDiag.ADVERTENCIA, "USB_REINICIO", queja?.let { "No se pudo reiniciar el DAC: $it" } ?: "DAC reiniciado al salir")
+        }
         runCatching { con.close() }
     }
 
@@ -170,13 +179,14 @@ object UsbDac {
         // Primero la pausa: nada pasa a la bocina
         reproductor()?.pausarPorUsb()
         exclusivo = null
-        aviso = if (seFue) "Se desconectó $nombre" else RECONECTAR
+        aviso = if (seFue) "Se desconectó $nombre" else if (quedaMudo) RECONECTAR else DEVUELTO
+        val reiniciar = reiniciarAlSalir && !seFue
         runCatching { t.app.unregisterReceiver(t.oyente) }
         DiagnosticoReproduccion.registrar("USB", if (seFue) NivelDiag.ADVERTENCIA else NivelDiag.INFO, "USB_EXCLUSIVO", if (seFue) "$nombre se desconectó: en pausa" else "$nombre: se soltó")
         // Callar el DAC espera a que termine lo que va en camino
         thread(name = "nepantla-usb-salir") {
             MotorNepantla.usbSalir()
-            soltar(t.con, t.interfaces)
+            soltar(t.con, t.interfaces, reiniciar)
             Handler(Looper.getMainLooper()).post { reproductor()?.alCambiarUsb() }
         }
     }
@@ -241,6 +251,12 @@ private fun JSONArray?.lista(): List<JSONObject> = if (this == null) emptyList()
 private fun dB(v: Double) = String.format(Locale.US, "%.1f dB", v).replace('-', '−')
 
 const val RECONECTAR = "Desconecta el DAC y vuelve a conectarlo para oírlo otra vez con Android"
+const val DEVUELTO = "Android ya puede usar el DAC otra vez. Si se oye raro, desconéctalo y vuelve a conectarlo"
+
+// El audio USB de MediaTek (usb_offload) no vuelve a arrancar al devolverle el DAC: visto en un Motorola. En un LG con Qualcomm sí vuelve
+fun quedaMudoAlSalir(hardware: String?, fabricante: String?): Boolean =
+    fabricante.equals("Mediatek", ignoreCase = true) || Regex("mt\\d{4}.*", RegexOption.IGNORE_CASE).matches(hardware.orEmpty())
+
 const val PASOS_VOLUMEN = 30
 // −40 dB: el mismo con el que Core deja el DAC al entrar
 const val VOLUMEN_INICIAL = 10

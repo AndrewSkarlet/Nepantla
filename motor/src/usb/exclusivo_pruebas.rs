@@ -145,6 +145,21 @@ fn con_reloj_propio_y_32_bits() {
     assert!(v.con_db.iter().all(|d| *d <= -40 * 256));
 }
 
+/// El reloj de un DAC de USB Audio 2 se queda en la última canción: se devuelve al que tenía, con el DAC callado y antes que el volumen
+#[test]
+fn devuelve_el_reloj_que_tenia() {
+    let visto = Arc::new(Mutex::new(Visto::default()));
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000) });
+    let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone()).unwrap();
+    sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
+    assert_eq!(p.reloj.load(Relaxed), 44_100);
+    visto.lock().unwrap().hechos.clear();
+    e.devolver();
+    assert_eq!(p.reloj.load(Relaxed), 96_000);
+    let v = visto.lock().unwrap();
+    assert_eq!(v.hechos[..3], ["alterno 1.0", "escribir 21 0100 [0, 119, 1, 0]", "volumen"]);
+}
+
 #[test]
 fn los_24_bits_van_arriba_en_4_bytes() {
     let mut a = [9u8; 8];

@@ -245,9 +245,15 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
         fila("exclusivo") {
             FilaInterruptor(
                 "Modo exclusivo (prototipo)",
-                UsbDac.exclusivo?.let { "$it, directo a ${UsbDac.resumenFormato() ?: "su formato"}. Al apagarlo hay que reconectar el DAC" } ?: "Empieza bajo: quítate los audífonos la primera vez. Android se queda sin ese DAC",
+                UsbDac.exclusivo?.let { "$it, directo a ${UsbDac.resumenFormato() ?: "su formato"}" } ?: "Empieza bajo: quítate los audífonos la primera vez. Android se queda sin ese DAC",
                 UsbDac.exclusivo != null, icono = R.drawable.ic_waveform
             ) { si -> if (si) alcance.launch { UsbDac.entrar(context) } else UsbDac.salir() }
+        }
+        fila("reiniciar-dac") {
+            FilaInterruptor(
+                "Reiniciar el DAC al salir (prueba)", "Si al apagar el modo exclusivo se oye raro en otras apps, enciéndelo y compara",
+                UsbDac.reiniciarAlSalir, icono = R.drawable.ic_usb
+            ) { UsbDac.reiniciarAlSalir = it }
         }
         if (UsbDac.exclusivo != null) v?.dac?.let { fila("ahora-dac") { FilaAjuste("Ahora", it) } }
         if (UsbDac.exclusivo != null) fila("volumen-dac") {

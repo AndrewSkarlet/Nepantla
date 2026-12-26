@@ -827,6 +827,17 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbSalir(mu
     nativa(&mut env, "nativeUsbSalir", || (), |_| protegido("nativeUsbSalir", (), usb::exclusivo::salir))
 }
 
+/// Reinicia el DAC después de nativeUsbSalir y de soltar sus interfaces, con la conexión todavía abierta. "" = bien; si no, por qué no
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbReiniciar(mut env: EnvUnowned, _yo: JObject, fd: jint) -> jstring {
+    nativa_texto(&mut env, "nativeUsbReiniciar", "Error interno del motor".into(), |_| protegido("nativeUsbReiniciar", "Error interno del motor".into(), move || {
+        #[cfg(target_os = "android")]
+        return usb::usbfs::reiniciar(fd).err().unwrap_or_default();
+        #[cfg(not(target_os = "android"))]
+        { let _ = fd; "Solo en Android".into() }
+    }))
+}
+
 /// En centésimas de dB, 0 o menos; el mínimo de un entero = mudo. Sube poco a poco y baja enseguida
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbVolumen(mut env: EnvUnowned, _yo: JObject, centesimas: jint) {

@@ -122,30 +122,40 @@ fn mover(actual: i32, objetivo: i32) -> i32 {
     if objetivo <= actual { objetivo } else { actual.max(PISO).saturating_add(SUBIDA_MAXIMA).min(objetivo) }
 }
 
-/// El volumen y el silencio que tenía el DAC antes de tocarlos: (valor, índice, bytes) de cada pedido que los devuelve. Android baja la música en el
+/// Una foto del DAC antes de tocarlo: su reloj, su volumen y su silencio, como los pedidos (tipo, valor, índice, bytes) que los devuelven. Android baja la música en el
 /// teléfono y cuenta con que el DAC siga arriba: si se queda en el de Nepantla, después todo suena casi mudo hasta reconectarlo
-struct Originales(Vec<(u16, u16, Vec<u8>)>);
+struct Originales(Vec<(u8, u16, u16, Vec<u8>)>);
 
 impl Originales {
     fn leer(p: &dyn Puerto, d: &Dac, s: &Salida) -> Self {
         // El actual: 0x81 en USB Audio 1, 0x01 en el 2
         let pedido = if d.clase == Clase::Uac1 { 0x81 } else { 0x01 };
+        // El reloj, primero. En USB Audio 2 es de todo el DAC, y se queda con la última frecuencia; en el 1 es de la salida, y con ella cerrada puede no contestar
+        let reloj = match &s.frecuencias {
+            Frecuencias::DelReloj(r) => consulta::reloj_puesto(d, &mut Lee(p), *r).ok().map(|r| (0x21, (r as u16) << 8 | d.interfaz_control as u16, 4)),
+            _ => Some((0x22, s.extremo.direccion as u16, 3)),
+        };
         let mut l = Vec::new();
+        if let Some((tipo, indice, largo)) = reloj {
+            let mut b = vec![0u8; largo];
+            // Cero no es una frecuencia: es que no la sabe
+            if p.leer(tipo | 0x80, pedido, 1 << 8, indice, &mut b) == Ok(largo) && b.iter().any(|x| *x != 0) { l.push((tipo, 1 << 8, indice, b)); }
+        }
         for v in &s.volumen {
             let indice = (v.unidad as u16) << 8 | d.interfaz_control as u16;
             let pedidos = v.canales.iter().map(|c| (2 << 8 | *c as u16, 2)).chain(v.silencio.iter().map(|c| (1 << 8 | *c as u16, 1)));
             for (valor, largo) in pedidos {
                 let mut b = vec![0u8; largo];
                 // Lo que no se pudo leer no se inventa: se queda como esté
-                if p.leer(0xA1, pedido, valor, indice, &mut b) == Ok(largo) { l.push((valor, indice, b)); }
+                if p.leer(0xA1, pedido, valor, indice, &mut b) == Ok(largo) { l.push((0x21, valor, indice, b)); }
             }
         }
         Self(l)
     }
 
     fn devolver(&self, p: &dyn Puerto) {
-        for (valor, indice, b) in &self.0 {
-            if let Err(e) = p.escribir(0x21, 0x01, *valor, *indice, b) { log::warn!("No se pudo devolver el volumen del DAC ({valor:04x}): {e}"); }
+        for (tipo, valor, indice, b) in &self.0 {
+            if let Err(e) = p.escribir(*tipo, 0x01, *valor, *indice, b) { log::warn!("No se pudo devolver el DAC a como estaba ({tipo:02x} {valor:04x}): {e}"); }
         }
     }
 }
@@ -216,7 +226,7 @@ impl Exclusivo {
         Ok(Arc::new(e))
     }
 
-    /// Callado, y con el volumen que tenía antes de entrar
+    /// Callado, y con el reloj y el volumen que tenía antes de entrar
     fn devolver(&self) {
         let _turno = self.turno_volumen.lock().unwrap_or_else(|x| x.into_inner());
         self.vivo.store(false, Relaxed);

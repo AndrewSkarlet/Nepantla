@@ -97,6 +97,10 @@ val NOVEDADES = listOf(
         "La interfaz 1.6.1 ahora es la 0.8.1. Las de antes conservan aquí el número que tenían.",
         "«Acerca de» separa el ecosistema Nepantla de las tecnologías externas, con la versión de cada una."
     ),
+    "Interfaz 0.8.5" to listOf(
+        "Al apagar el modo exclusivo solo se pide reconectar el DAC en los teléfonos con MediaTek, donde de verdad hace falta.",
+        "Nepantla Depuración › DAC USB: una prueba para reiniciar el DAC al salir."
+    ),
     "Interfaz 0.8.4" to listOf("Al encender el modo exclusivo, los datos del DAC son los del que está conectado, y no los del anterior."),
     "Interfaz 0.8.3" to listOf(
         "Nepantla Depuración › DAC USB muestra a qué va el DAC, su búfer y si hubo cortes.",
@@ -159,6 +163,7 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.35.2" to listOf("Al salir del modo USB exclusivo, el DAC recupera también la frecuencia de su reloj."),
     "Motor 0.35.1" to listOf("Al salir del modo USB exclusivo, el DAC recupera el volumen que tenía. Antes se quedaba con el de Nepantla, y Android sonaba casi mudo."),
     "Motor 0.35.0" to listOf(
         "USB exclusivo (prototipo, apagado al abrir la app): la música va directo al DAC, cada canción en su frecuencia si el DAC la tiene.",

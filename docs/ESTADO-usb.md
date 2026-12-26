@@ -1,4 +1,4 @@
-# Estado de USB exclusivo (motor 0.35.1)
+# Estado de USB exclusivo (motor 0.35.2)
 
 Al **26 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Fuera de la RC, por decisión de Andrew (25 dic 2026). Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
 
@@ -18,7 +18,7 @@ Después: AudioTrack, DoP y UPnP/DLNA, cada uno con su plan.
 - **Los formatos se leen del DAC**, no van fijos en el código.
 - **Volumen seguro**: empieza bajo y nunca salta al máximo.
 - **Si se desconecta o falla, pausa**, y no pasa a la bocina. Al salir, el DAC se devuelve a Android.
-- **Al salir del modo exclusivo**, Nepantla pausa y pide desconectar y conectar el DAC (25 dic 2026). No suena nada hasta entonces.
+- **Al salir del modo exclusivo**, Nepantla pausa y pide desconectar y conectar el DAC (25 dic 2026). No suena nada hasta entonces. Desde el 26 dic, solo donde hace falta (abajo).
 - **«Preguntarle más» se quitó** (25 dic 2026): las frecuencias y el volumen se leen al entrar al modo exclusivo, donde el DAC ya se toma.
 - **DoP** solo con ruta exacta y un DAC que lo acepte; si no, DSD a PCM.
 
@@ -59,10 +59,16 @@ Leídos con el bloque 1:
   Se queda mudo todo el sistema, y la app no tiene cómo enterarse. Desconectar y conectar el DAC lo arregla.
 - **Reiniciar el puerto (`USBDEVFS_RESET`) no lo arregla**. Probado por adb el 24 dic, con los EarPods recién conectados, sonando bien y en reposo: Linux lo reinicia, Android lo ve, y
   `usb_offload` da el mismo error 14. Lo más probable es que ese módulo solo se prepare cuando Android ve conectar el DAC, y una app no puede mandar ese aviso.
+- **Una salida para el Motorola, sin aprobar**: el 26 dic 2026 el error 14 se quitó por adb, una vez y con el KT, avisándole a Android que la salida y el micrófono del DAC se fueron
+  y volvieron (`setWiredDeviceConnectionState`, 0,8 s, todo en pausa: entre medias se enciende la bocina). Pide un permiso que tiene adb y no una app normal. Falta oírlo.
 - **En el G8 la causa es otra** (Qualcomm, LineageOS, con el KT; medido por adb el 26 dic 2026 con el motor 0.35.0): Android sí recupera el DAC y le manda la música, sin errores,
   pero el volumen propio del DAC se quedaba donde lo dejó Nepantla (52 de 100, unos −24 dB) hasta reconectarlo. Desde la 0.35.1 se leen su volumen y su silencio antes de tocarlos,
   y se devuelven al salir, ya callado, y también si no se pudo entrar. Con los EarPods pasaba lo mismo: de −8 dB antes de entrar a −40 al salir. Falta comprobar el arreglo en el teléfono.
-- Si eso basta en el G8, ahí sobraría pedir que se reconecte el DAC. En el Motorola sigue haciendo falta. Hoy se pide en los dos: no hay todavía una forma segura de distinguirlos.
+- **Visto por Andrew en el G8 con la 0.35.1** (26 dic 2026): el volumen ya regresa, pero después se oye un ruido rasposo, como de grabación vieja. Es continuo, sale en otras apps y se quita al
+  reconectar. Android abre los EarPods igual antes y después (48 kHz, 16 bits), así que la causa no se sabe todavía. Lo más probable es
+  que el reloj del DAC se quede en la frecuencia de la última canción: la 0.35.2 también lo guarda y lo devuelve. Si no basta, en Nepantla Depuración hay una prueba para reiniciar
+  el DAC al salir (`USBDEVFS_RESET`), apagada al abrir la app.
+- **Reconectar ya solo se pide en los teléfonos con MediaTek** (Andrew pidió quitarlo el 26 dic 2026, para probar en el G8). Se reconocen por el fabricante del procesador (`quedaMudoAlSalir`).
 - Si Android mata la app con el modo encendido, el volumen no se devuelve: hay que reconectar el DAC.
 
 ## Cómo suena (bloque 2)
@@ -88,7 +94,7 @@ Leídos con el bloque 1:
 2. Subir y bajar con las teclas y con la barra. Pausar, saltar, cambiar de canción, y apagar la pantalla unos minutos: sin cortes ni ruidos.
 3. Poner seguidas una de 44.1 kHz, otra de 48 y, en el KT, una de 96: la fila «Ahora» dice la de cada una, suenan a su velocidad y el volumen no salta.
 4. Desconectar el DAC con la música sonando: pausa, y nada sale por la bocina.
-5. Apagar el modo y dar play sin reconectar: no suena, y dice por qué. Reconectar el DAC, y ver que Android vuelve a sonar.
+5. Apagar el modo y dar play sin reconectar. En el G8 debe sonar limpio y con su volumen, en Nepantla y en otra app. En el Motorola no suena, y dice por qué: ahí, reconectar.
 6. Al final, «Exportar reporte».
 
 ## Cómo probar el bloque 1
