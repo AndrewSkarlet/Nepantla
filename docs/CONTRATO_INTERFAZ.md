@@ -1385,8 +1385,10 @@ la tabla `analisis`. Entra lo que se ve como música; los audiolibros, no. Nunca
 
 - **Leer**: `TablasBiblioteca.analisis(clase)` (toda la biblioteca), `analisisDe(id)`, `danados()`. Se interpretan con
   `leerRevision`, `leerSonoridad`, `leerBpm` y `leerTonalidad`. Siempre en un hilo de fondo.
-- **BPM menor de 70**: `leerBpm` da el doble de lo detectado. En la tabla queda lo que dijo Core, así que no hay que volver a
-  analizar. No cambia ni la etiqueta ni lo corregido a mano.
+- **La segunda opción de BPM** (motor 0.34.7): `leerBpm(...).otro` es el BPM que sigue si se contó mal (el doble, la mitad, o tres por cada
+  dos), y `confianzaCuenta`, de 0 a 1, qué tan seguro es que `valor` sea el bueno. `confianza` solo dice qué tan marcado está el ritmo. Son
+  null en lo analizado antes. En las canciones lentas, `confianzaCuenta` sale alta aunque se haya contado el doble. Ninguna pantalla los usa.
+- **BPM menor de 70**: vale lo que dijo Core. Hasta el motor 0.34.6, `leerBpm` lo doblaba.
 - **Rango dinámico 0.0 es un valor válido**: una canción tan comprimida que su nivel llega al pico (daría un poco menos de cero, y se
   deja en 0). Lo que no se pudo medir queda vacío.
 - **Cuándo se repite**: si cambian el tamaño o la fecha del archivo, o si sube la `version` de una clase. Lo que salió como
@@ -1448,7 +1450,7 @@ Ya cumplió: se quitó con `InformeMusical.kt`, `pedirInforme`, `informe` y `com
 
 | Librería | Versión | Licencia | Para |
 |---|---|---|---|
-| `nepantla-cuiclatl` | 0.3.0 (por hash) | Nuestra; su licencia, por escoger | BPM y tonalidad. Hasta la 0.34, `stratum-dsp` |
+| `nepantla-cuiclatl` | 0.4.0 (por hash) | Nuestra; su licencia, por escoger | BPM y tonalidad. Hasta la 0.34, `stratum-dsp` |
 | `rusty-chromaprint` | 0.3.0 | MIT | Huella |
 
 - **Cambiar de detector**: `analisis/musical.rs` define `DetectorMusical` (recibe mono a 44.1 kHz, devuelve BPM y tonalidad con su

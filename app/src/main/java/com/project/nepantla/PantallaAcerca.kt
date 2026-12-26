@@ -54,7 +54,7 @@ val COMMIT_SYMPHONIA: String? = "a0fded4"
 
 // Nuestras librerías, con la versión que lleva el motor: la de motor/Cargo.lock (lo comprueba AcercaTest)
 const val VERSION_CODECS = "0.1.0"
-const val VERSION_CUICLATL = "0.3.0"
+const val VERSION_CUICLATL = "0.4.0"
 
 // Lo de otros que usan la app y el motor, con su licencia. Al añadir o subir una dependencia, va aquí, y se corre
 // tools/licencias/generar.py para su texto. Sin `version`: la pone el sistema, o son varias piezas y cada una lleva la suya
@@ -153,6 +153,10 @@ val NOVEDADES = listOf(
         "Seis modos de repetición, discos y lados de vinilo, y etiquetas de Single y EP.",
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
+    ),
+    "Motor 0.34.7" to listOf(
+        "Una canción detectada a menos de 70 BPM ya no se muestra al doble.",
+        "Se guarda la segunda opción de BPM, por si se contó el doble o la mitad: tu música se vuelve a analizar."
     ),
     "Motor 0.34.6" to listOf("Salida por AudioTrack, opcional. Si no abre, la música sigue por AAudio."),
     "Motor 0.34.5" to listOf(

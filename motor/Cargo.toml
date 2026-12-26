@@ -1,6 +1,6 @@
 [package]
 name = "nepantla_motor"
-version = "0.34.6"
+version = "0.34.7"
 edition = "2021"
 description = "Motor de audio de Nepantla: decodificación (Symphonia), remuestreo (SoXr / rubato), salida (AAudio directo) y diagnóstico"
 
@@ -33,7 +33,7 @@ ape-decoder = "0.3"
 rusty-chromaprint = "=0.3.0"
 # BPM y tonalidad: nuestra, sin dependencias. Fijada por hash, y solo la conoce analisis/cuiclatl.rs: otra versión puede
 # dar otros resultados, y al subirla hay que volver a analizar
-nepantla-cuiclatl = { git = "https://github.com/AndrewSkarlet/Nepantla-Cuiclatl", rev = "acbf3ed5adee2e4e1ad074e5a04ada6ba90471ec" }
+nepantla-cuiclatl = { git = "https://github.com/AndrewSkarlet/Nepantla-Cuiclatl", rev = "d7f4a18104c759990864f1593a3c6d278713a9e8" }
 
 [build-dependencies]
 cc = "1"

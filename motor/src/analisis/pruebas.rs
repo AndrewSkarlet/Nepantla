@@ -270,12 +270,16 @@ fn bpm_y_tonalidad_de_una_cancion() {
         // La menor, o su relativa: tienen las mismas notas
         assert!(["Am", "C"].contains(&i.tonalidad.as_deref().unwrap()), "{frecuencia} Hz: {:?}", i.tonalidad);
         assert!((0.0..=1.0).contains(&i.bpm_confianza.unwrap()) && (0.0..=1.0).contains(&i.tonalidad_confianza.unwrap()));
-        assert_eq!(i.detector, Some("cuiclatl 0.3.0"));
+        assert_eq!(i.detector, Some("cuiclatl 0.4.0"));
+        // El otro es el doble, la mitad, o tres por cada dos
+        let veces = i.bpm_otro.unwrap() / dado;
+        assert!([2.0, 0.5, 1.5, 2.0 / 3.0].iter().any(|v| (veces / v - 1.0).abs() < 1e-6), "{veces}");
+        assert!((0.0..=1.0).contains(&i.bpm_confianza_cuenta.unwrap()));
     }
     // Silencio, y una muy corta
     for m in [vec![0; 44_100 * 2 * 20], cancion(44_100, 5.0, 120.0)] {
         let i = informe(wav(44_100, &m), "wav");
-        assert_eq!((i.bpm, i.tonalidad), (None, None));
+        assert_eq!((i.bpm, i.bpm_otro, i.tonalidad), (None, None, None));
     }
 }
 
