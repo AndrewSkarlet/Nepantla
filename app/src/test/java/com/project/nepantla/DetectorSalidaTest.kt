@@ -34,6 +34,17 @@ class DetectorSalidaTest {
         assertEquals("si nunca coincide, vale lo último", Triple(2 to 48_000, 3, 2), sondear(2 to 48_000, 2 to 48_000, 2 to 48_000))
     }
 
+    // 0.34.4: Samsung manda una app a los audífonos y el resto al altavoz; Android Auto se lleva el sonido
+    @Test
+    fun mandaLaSalidaPorLaQuePasoElSondeo() {
+        fun salida(segunAndroid: Int?, idSondeo: Int?) = DetectorSalida.salidaDeLaMusica(segunAndroid, listOf(2, 22), idSondeo) { it }
+        assertEquals("lo normal", 2, salida(2, 2))
+        assertEquals("esta app va a otro dispositivo", 22, salida(2, 22))
+        assertEquals("Android no contesta", 22, salida(null, 22))
+        assertEquals("una salida que Android no lista", null, salida(2, 40))
+        for (sinDato in listOf(null, 0, -1)) assertEquals("sin sondeo", 2, salida(2, sinDato))
+    }
+
     @Test
     fun sinFrecuenciaDelMezcladorLaDecideCore() {
         val p = ReglaSalida.plan(null, null)

@@ -130,12 +130,13 @@ fun Caratula(
     val cubeta = if (px > 0) minOf(Caratulas.cubeta(px), Caratulas.cubeta(resolucionMax)) else 0
     // La inicial solo aparece cuando ya se buscó la portada y no hay: mientras carga se
     // ve el color liso, sin letras que parpadeen
-    var intentada by remember(id, cubeta) {
+    val version = Caratulas.version
+    var intentada by remember(id, cubeta, version) {
         mutableStateOf(id == null || cubeta <= 0 || Caratulas.enMemoria(id, cubeta) != null)
     }
     val portada by produceState(
         initialValue = if (id != null && cubeta > 0) Caratulas.enMemoria(id, cubeta) else null,
-        id, cubeta, medido
+        id, cubeta, medido, version
     ) {
         if (id == null || cubeta <= 0) { value = null; return@produceState }
         // Ya en RAM (esta cubeta o una mayor): se usa sin pasar por el hilo de lectura

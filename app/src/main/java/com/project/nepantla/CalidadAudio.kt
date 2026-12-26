@@ -394,6 +394,7 @@ object AjustesAudio {
         cambiarRemuestreo(REMUESTREO_PREDETERMINADO)
         cambiarBitsSalida(BitsSalida.AUTOMATICO)
         cambiarFrecuenciaSalida(FRECUENCIA_AUTOMATICA)
+        cambiarBackendSalida(BackendSalida.AAUDIO)
         if (modoAudio == ModoAudio.MANUAL) cambiarModoAudio(ModoAudio.AUTOMATICO)
     }
 
@@ -443,12 +444,24 @@ object AjustesAudio {
         avisarSalida(antes)
     }
 
+    // 0.34.6: AAudio o AudioTrack. Vale en todos los modos
+    var backendSalida by mutableStateOf(BackendSalida.AAUDIO)
+        private set
+
+    fun cambiarBackendSalida(b: BackendSalida) {
+        if (!b.disponible || b == backendSalida) return
+        val antes = huellaSalida()
+        backendSalida = b
+        prefs?.edit()?.putString("backend_salida", b.name)?.apply()
+        avisarSalida(antes)
+    }
+
     // El plan del detector con lo elegido en Avanzado (lo usa el reproductor)
     fun planConAjustes(plan: ReglaSalida.Plan): ReglaSalida.Plan =
-        planConTempo(planDelModo(plan, modoAudio, bitsSalida, frecuenciaSalida, remuestreo), tempo)
+        planConTempo(planDelModo(plan, modoAudio, bitsSalida, frecuenciaSalida, remuestreo), tempo).copy(audioTrack = backendSalida == BackendSalida.AUDIOTRACK)
 
     // Lo que cambia el plan: si cambió, la canción que suena se reabre con el plan nuevo
-    internal fun huellaSalida(): Any? = if (modoAudio == ModoAudio.AVANZADO) Pair(bitsSalida, frecuenciaSalida) else null
+    internal fun huellaSalida(): Any? = Pair(backendSalida, if (modoAudio == ModoAudio.AVANZADO) Pair(bitsSalida, frecuenciaSalida) else null)
 
     private fun avisarSalida(antes: Any?) {
         if (huellaSalida() != antes) alCambiarSalida?.invoke()
@@ -515,6 +528,7 @@ object AjustesAudio {
         remuestreo = remuestreoDelModo(modoAudio, remuestreoElegido)
         bitsSalida = BitsSalida.desdeClave(p.getString("bits_salida", null))
         frecuenciaSalida = frecuenciaValida(p.getInt("frecuencia_salida", FRECUENCIA_AUTOMATICA))
+        backendSalida = BackendSalida.desdeClave(p.getString("backend_salida", null))
         modoRg = ModoRg.desdeClave(p.getString("rg_modo", null))
         preampRg = p.getFloat("rg_preamp", 0f).toDouble().coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
         referenciaRg = p.getFloat("rg_referencia", REFERENCIA_RG_PREDETERMINADA.toFloat()).toDouble()

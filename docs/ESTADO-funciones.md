@@ -8,7 +8,19 @@ el candado y ∞, en «A continuación», y las playlists automáticas, en Inici
 | 1 | Bloquear las siguientes | Lista | Conectada |
 | 2 | ∞: seguir con parecidas | Lista | Conectada |
 | 3 | Playlists automáticas | Lista | Conectada |
-| 4 | Hojas `.cue` | Lista | **Falta conectar** |
+| 4 | Hojas `.cue` e ISO de SACD | Lista | Conectada |
+
+## Respaldos `.nep`
+
+Pedido de Andrew, 26 de diciembre de 2026: exportar las configuraciones a un archivo `.nep` y poder restablecerlas. Hecho en la interfaz 1.6.1, en
+Ajustes › Respaldo. **Sin probar en un teléfono.** El formato, en [FORMATO_NEP.md](FORMATO_NEP.md).
+
+- **Interpretación de Claude, por confirmar con Andrew:** además de los ajustes lleva ecualizadores, favoritos, listas, historial, radio, correcciones de BPM y
+  tonalidad, audiolibros marcados, perfil e imágenes elegidas.
+- Restaurar **reemplaza**, no junta. Antes se guarda solo lo que había, y «Deshacer la última restauración» vuelve ahí. La app se vuelve a abrir.
+- Cada canción se busca por sus señas, no por su id. Las que falten se reconocen si llegan después; las pistas de `.cue` y SACD, no: se restaura otra vez.
+- Un ajuste nuevo va en `AJUSTES_NEP` o en `AJUSTES_FUERA` (`Respaldo.kt`). Si se olvida, falla `RespaldoTest`.
+- **Falta ver en un teléfono:** guardar en el teléfono y en la nube, restaurar en el mismo y en otro, que la app vuelva a abrirse sola, y deshacer.
 
 ## Radio, «Compartir letra» y ecualizador por dispositivo
 
@@ -23,6 +35,25 @@ diciembre); de «Compartir letra» y del ecualizador por dispositivo no ha dicho
   puede haber un corte.
 - **Se quitó el corazón** del reproductor de radio («Guardar en tus estaciones»): todas las que hay ya son suyas.
 - **«Otras TV y bocinas»** (DLNA y FCast) espera un plan.
+
+## Fotos y descripciones de artistas y álbumes
+
+Pedido de Andrew, 26 de diciembre de 2026, para la RC. Hecho en la interfaz 1.6.1. **Sin probar en un teléfono ni contra los servicios de verdad:** las pruebas
+usan respuestas inventadas con la forma que documenta cada uno.
+
+- Apagado de fábrica: Ajustes › Biblioteca › Artistas › «Fotos y descripciones». Se consulta al abrir un artista o un álbum, o todos con «Descargar las que faltan».
+- **De dónde sale:** MusicBrainz identifica, y Wikidata lleva al artículo de Wikipedia (en español; si no hay, en inglés) y a la foto de Wikimedia Commons. La
+  portada, de Cover Art Archive y solo si el álbum no tiene. Hay descripción de un álbum solo si tiene artículo en Wikipedia y MusicBrainz lo enlaza.
+- **Con duda no se muestra nada.** El artista, con las reglas de `ResolutorMusicBrainz`; el álbum, con las de `elegirAlbum`: mismo nombre (sin «Deluxe», «SACD»…),
+  mismo artista y un solo candidato.
+- **Orden de la imagen del artista:** la que eligió la persona, la de internet, la portada de un álbum, la inicial.
+- Una foto sin licencia conocida no se usa. Bajo el texto van la fuente y la licencia, con sus enlaces.
+- Se guarda en `noBackupFilesDir/fichas`: no entra en la copia de Android ni en los archivos de música.
+- **Por aprobar por Andrew:** el texto nuevo de la política de privacidad («Fotos y descripciones»).
+- **Límites:** «Descargar las que faltan» sigue solo mientras Android no cierre la app. Las portadas de Cover Art Archive son de sus discográficas.
+- **Ritmo** (interfaz 0.8.2, pedido de Andrew, 26 dic 2026): el límite de MusicBrainz se cuenta de inicio a inicio, y se bajan hasta tres fichas a la vez para que Wikipedia conteste
+  mientras MusicBrainz obliga a esperar. A cada servicio, de una en una. Si pide esperar, esperan todos y se va más despacio un rato. En pantalla solo se cuenta una
+  espera de más de 10 segundos: antes, cada «espera» de MusicBrainz salía como «Esperando conexión Wi-Fi».
 
 ## Qué debes conectar
 
@@ -49,17 +80,20 @@ Conectadas en la interfaz 1.4.0 (25 dic 2026): Andrew las quiere en la RC, y com
 
 Las del análisis cambian cada día y van encadenadas por ritmo y tonalidad. Sin «Analizar mi música», no salen.
 
-### 4 · Hojas `.cue`
+### 4 · Hojas `.cue` e ISO de SACD
 
-- [ ] **Mostrar las pistas en la biblioteca.** Ya se leen y están en `DatosBiblioteca.cue`, pero las listas siguen
-      enseñando el archivo entero. En `DatosBiblioteca.desde` (`RepositorioBiblioteca.kt`), usar
-      `conPistasDeCue(canciones, cue)` en lugar de `canciones`: cada disco cambia por sus pistas, también en Álbumes,
-      Artistas y la búsqueda. `cue` y `porId` no cambian.
-- [ ] Avisar que hay que elegir la carpeta en Ajustes › Biblioteca: Android no deja ver los `.cue` de otra forma (igual que
-      los `.lrc`).
-- [ ] «Eliminar» en una pista no borra nada, y dice que los archivos de las carpetas elegidas no se borran. Conviene un
-      aviso propio, u ocultarlo cuando `cancion.tramo != null`.
-- [ ] «Compartir» y «Detalles» usan el archivo entero: ocultarlos o decirlo.
+Conectadas en la interfaz 1.5.4 y el motor 0.34.4 (pedido de Andrew, 25 dic 2026). **Sin probar en un teléfono.**
+
+- [x] Cada disco en un solo archivo sale separado en sus pistas, en Canciones, Álbumes, Artistas y la búsqueda (`conPistasDeCue`, en
+      `DatosBiblioteca.desde`). El disco entero ya no sale en las listas, pero sigue en `porId`: una playlist o una fila de antes que lo tenga no lo pierde.
+- [x] Lo mismo con las ISO de SACD: Core lee su índice (`pistas` en `nativeMetadatos`) y se guarda en la tabla `indices`. Las que ya estaban en la
+      biblioteca se leen solas al volver a recorrer las carpetas. Si la ISO tiene además su `.cue`, manda la hoja.
+- [x] Varios discos del mismo álbum que no dicen su número se numeran por el nombre del archivo («CD1», «CD2»). Un disco de varios artistas es un solo álbum.
+- [x] «Agregar carpeta», en Ajustes › Biblioteca, dice que hace falta para las ISO y los `.cue`.
+- [x] «Eliminar» explica que no se borra por pistas; «Compartir» avisa que va el disco completo, y «Detalles» dice en qué archivo está.
+- [x] **Portada** (interfaz 1.5.5): una ISO no trae ninguna, así que se busca en su carpeta: la que se llama como el disco, las de siempre (`cover`, `folder`…),
+      una que diga «front» o «portada», la única que haya, o dentro de «Scans», «Artwork» y parecidas. «Buscar cambios» vuelve a buscar las que faltaban.
+- [x] «Enviar» a otro teléfono manda el archivo, con su `.cue`.
 
 Una pista ya es una `Cancion` normal (con `tramo`): reproducirla, encolarla, favoritas, listas y el EQ por canción
 funcionan sin cambios.
@@ -92,6 +126,9 @@ funcionan sin cambios.
 - **ReplayGain de un `.cue`**: todas las pistas usan el del archivo entero, como un álbum. No se leen los `REM REPLAYGAIN`.
 - **Análisis de un `.cue`**: el BPM, la tonalidad y la energía son del archivo entero, así que sus pistas no salen en las
   playlists automáticas ni como parecidas.
+- **Otro teléfono**: ve el disco entero como una sola canción, y una pista suelta no se le puede prestar al controlarlo.
+- **Títulos de un SACD** en japonés, chino o coreano: no se leen, y salen como «Pista 3».
+- **El mismo álbum en dos formatos** (la ISO y un FLAC con `.cue`) sale junto, como disco 1 y disco 2.
 - **Letra**: una pista muestra la del archivo entero, si trae.
 - **Exportar a `.m3u8`** una lista con pistas de `.cue` escribe la ruta del archivo entero.
 - **MKA con `.cue`**: entre dos pistas se puede perder o repetir hasta 1 ms (Matroska redondea sus tiempos). En los demás

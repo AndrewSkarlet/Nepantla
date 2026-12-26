@@ -352,11 +352,24 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (hardwareRevisado?.first === d && hardwareRevisado?.second == flujo) return
         hardwareRevisado = d to flujo
         val antes = DetectorSalida.formatoDe(d)
-        val p = PerfilesSalida.aprender(d, flujo) ?: return
+        val aprendido = PerfilesSalida.aprender(d, flujo)
+        revisarFrecuencia(d, flujo)
+        val p = aprendido ?: return
         DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "PERFIL_SALIDA",
             "${p.salida}: ${p.formato}, leído del flujo que suena" +
                 if (antes.bits16 != DetectorSalida.formatoDe(d).bits16) "; el formato de entrega cambia al volver a abrir la salida" else "",
             OrigenDiag.AUTOMATICO, p.aJson().apply { remove("clave") })
+    }
+
+    // Una vez por caso: si el sondeo nuevo dice lo mismo que el viejo, no hay nada mejor que pedir
+    private val frecuenciasRevisadas = mutableSetOf<Triple<Int?, Int?, Int?>>()
+    private fun revisarFrecuencia(d: DetectorSalida.Deteccion, flujo: LecturaHardware) {
+        if (!frecuenciaVieja(planSesion, flujo.frecuenciaHz)) return
+        if (!frecuenciasRevisadas.add(Triple(d.dispositivoId, d.mezcladorHz, flujo.frecuenciaHz))) return
+        DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "FRECUENCIA_VIEJA",
+            "El plan va a ${d.mezcladorHz} Hz y la salida que suena trabaja a ${flujo.frecuenciaHz} Hz: se vuelve a sondear", OrigenDiag.AUTOMATICO)
+        // Con la generación nueva, el siguiente sondeo calcula el plan y reabre solo si de verdad cambió
+        PropiedadesAudio.refrescar()
     }
 
     // ----- Foco de audio y audífonos desconectados -----

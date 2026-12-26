@@ -252,24 +252,49 @@ private suspend fun leerDetalles(context: Context, cancion: Cancion, info: InfoA
         filas += "Artista" to cancion.artista
         filas += "Álbum" to cancion.album
         val mmr = MediaMetadataRetriever()
+        var loAbreAndroid = false
         try {
             mmr.setDataSource(context, cancion.uri)
+            loAbreAndroid = true
             fun meta(clave: Int) = try { mmr.extractMetadata(clave)?.trim()?.takeIf { it.isNotEmpty() } } catch (_: Exception) { null }
             filas += "Artista del álbum" to meta(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
             filas += "Género" to meta(MediaMetadataRetriever.METADATA_KEY_GENRE)
             filas += "Compositor" to meta(MediaMetadataRetriever.METADATA_KEY_COMPOSER)
             filas += "Fecha" to (meta(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { formatoFecha(it) } ?: meta(MediaMetadataRetriever.METADATA_KEY_YEAR))
-            filas += "Pista #" to meta(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.substringBefore('/')
-            filas += "Disco #" to meta(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)?.substringBefore('/')
+            // Las de un disco en un solo archivo van abajo: las del archivo son de todo el disco
+            if (cancion.tramo == null) {
+                filas += "Pista #" to meta(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.substringBefore('/')
+                filas += "Disco #" to meta(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)?.substringBefore('/')
+            }
             filas += "Formato" to info?.formato
             filas += "Códec" to meta(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)?.substringAfter('/')
             filas += "Frecuencia de muestreo" to info?.tasaHz?.let { textoKhz(it) }
             filas += "Profundidad de bits" to info?.bits?.let { "$it-bit" }
             filas += "Tasa de bits" to meta(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.let { "${it / 1000} kbps" }
-            filas += "Duración" to duracionMs.takeIf { it > 0 }?.let { textoDuracion(it) }
+            if (cancion.tramo == null) filas += "Duración" to duracionMs.takeIf { it > 0 }?.let { textoDuracion(it) }
         } catch (_: Exception) {
         } finally {
             try { mmr.release() } catch (_: Exception) {}
+        }
+        // La ISO de un SACD, DSD, APE…: Android no sabe abrirlos, y lo que dicen lo lee Core
+        if (!loAbreAndroid) MotorNepantla.metadatos(context, cancion.uri)?.let { m ->
+            filas += "Artista del álbum" to m.textoONulo("artista_album")
+            filas += "Género" to m.textoONulo("genero")
+            filas += "Fecha" to m.textoONulo("anio")
+            if (cancion.tramo == null) {
+                filas += "Pista #" to m.largoONulo("pista")?.toString()
+                filas += "Disco #" to m.largoONulo("disco")?.toString()
+            }
+            filas += "Medio" to m.textoONulo("medio")
+            filas += "Formato" to (info?.formato ?: m.textoONulo("codec"))
+            filas += "Canales" to m.largoONulo("canales")?.let { when (it) { 1L -> "Mono"; 2L -> "Estéreo"; else -> "$it canales" } }
+            if (cancion.tramo == null) filas += "Duración" to duracionMs.takeIf { it > 0 }?.let { textoDuracion(it) }
+        }
+        if (cancion.tramo != null) {
+            filas += "Pista #" to cancion.pista.takeIf { it > 0 }?.toString()
+            filas += "Disco #" to cancion.disco.takeIf { it > 0 }?.toString()
+            filas += "Duración" to duracionMs.takeIf { it > 0 }?.let { textoDuracion(it) }
+            filas += "Archivo" to "El disco entero está en un solo archivo" + rutaLegible(cancion.ruta)?.let { ": ${it.substringAfterLast('/')}" }.orEmpty()
         }
         // Tamaño y ubicación, desde la biblioteca de Android
         try {
@@ -836,6 +861,8 @@ fun compartirArchivo(context: Context, cancion: Cancion) {
         android.widget.Toast.makeText(context, "Esta canción está en el otro teléfono", android.widget.Toast.LENGTH_SHORT).show()
         return
     }
+    // No hay un archivo de esa sola pista
+    if (cancion.tramo != null) android.widget.Toast.makeText(context, "Se comparte el disco completo: está en un solo archivo", android.widget.Toast.LENGTH_LONG).show()
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "audio/*"
         putExtra(Intent.EXTRA_STREAM, cancion.uri)

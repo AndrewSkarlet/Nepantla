@@ -123,7 +123,7 @@ private fun Ajolote(simple: Boolean, avanzado: Boolean, salida: SalidaDetectada)
             AJOLOTE_SORPRENDIDO, "¡Ojo! Se va a convertir dos veces", "Pediste ${textoKhz(pedida)} y la salida usa ${textoKhz(salida.mezcladorHz ?: 0)}.",
             enFila = true, anchoDibujo = 84.dp
         )
-        avanzado -> TarjetaAjolote(AJOLOTE_DE_VACACIONES, "¡Tienes el control completo! ¡Buena suerte!", listOfNotNull(nombre, "por AAudio").joinToString(" · "), anchoDibujo = 228.dp)
+        avanzado -> TarjetaAjolote(AJOLOTE_DE_VACACIONES, "¡Tienes el control completo! ¡Buena suerte!", listOfNotNull(nombre, "por ${AjustesAudio.backendSalida.titulo}").joinToString(" · "), anchoDibujo = 228.dp)
         simple -> TarjetaAjolote(
             AJOLOTE_FELIZ, "Estoy optimizando el audio para aprovechar al máximo la salida",
             listOfNotNull(textoCalidadSimple(info), nombre).joinToString(" · ").ifEmpty { null }, anchoDibujo = 182.dp
@@ -285,8 +285,10 @@ private fun BitsYFrecuencia(perfil: PerfilAudio?, formato: FormatoHardware) {
 }
 
 @Composable
-private fun SalidaDelMotor() = TarjetaFuncion("Salida", "AAudio es la salida nativa de Android. USB exclusivo necesitará un DAC conectado.") {
-    GrupoOpciones(BackendSalida.entries.map { Opcion(it.titulo, it.disponible) } + Opcion("USB exclusivo", false), BackendSalida.AAUDIO.ordinal) {}
+private fun SalidaDelMotor() = TarjetaFuncion("Salida", AjustesAudio.backendSalida.detalle) {
+    GrupoOpciones(BackendSalida.entries.map { Opcion(it.titulo, it.disponible) } + Opcion("USB exclusivo", false), AjustesAudio.backendSalida.ordinal) {
+        BackendSalida.entries.getOrNull(it)?.let(AjustesAudio::cambiarBackendSalida)
+    }
 }
 
 @Composable

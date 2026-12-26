@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import androidx.media3.common.MediaItem
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
 import java.nio.ByteBuffer
@@ -13,9 +14,10 @@ import java.nio.charset.Charset
 // Core toca solo ese trozo (motor/src/virtuales.rs), sin cortes entre una y la siguiente. Los archivos no se tocan.
 //
 // - Las hojas se leen en las carpetas elegidas, como los .lrc: Android no deja verlas en otro sitio.
-// - Las pistas están en DatosBiblioteca.cue y en `porId`. Las listas de la biblioteca siguen mostrando el archivo entero
-//   hasta que se use conPistasDeCue.
+// - En las listas de la biblioteca cada disco sale separado en sus pistas (conPistasDeCue). El archivo entero sigue en
+//   DatosBiblioteca.cue y en `porId`: puede estar en una lista o en la fila de antes.
 // - Un archivo por canción no necesita pistas virtuales: esa hoja no cambia nada.
+// - La ISO de un SACD trae su propio índice, que lee Core (motor/src/sacd.rs): desde ahí es igual que una hoja (IndiceDeDisco).
 
 const val CUADROS_POR_SEGUNDO = 75 // Los del CD: la hoja cuenta así, y son frames exactos
 
@@ -190,6 +192,10 @@ fun unirCue(hojas: List<HojaGuardada>, canciones: Collection<Cancion>): List<Pai
 
 private fun virtuales(hoja: HojaCue, a: ArchivoDeHoja, archivo: Cancion): List<PistaVirtual> {
     fun ms(cuadros: Int) = cuadros * 1000L / CUADROS_POR_SEGUNDO
+    // Sin nombre de álbum, el del archivo: en «Álbum desconocido» se mezclarían las pistas de todos los discos así
+    val album = hoja.titulo ?: archivo.album.takeUnless(::esAlbumDesconocido) ?: archivo.titulo
+    // Sin artista del álbum, cada artista de un disco de varios saldría como un álbum aparte
+    val artistaAlbum = hoja.artista ?: archivo.artistaAlbum ?: a.pistas.mapTo(HashSet()) { it.artista ?: archivo.artista }.let { it.singleOrNull() ?: "Varios artistas" }
     return a.pistas.mapNotNull { p ->
         val desde = ms(p.tramo.inicio)
         val hasta = p.tramo.fin?.let(::ms) ?: archivo.duracionMs
@@ -199,13 +205,63 @@ private fun virtuales(hoja: HojaCue, a: ArchivoDeHoja, archivo: Cancion): List<P
             // Por la ruta y no por el id del archivo, que cambia si Android rehace su base
             id = idArchivoPropio("cue:${rutaLegible(archivo.ruta)?.lowercase()}#${p.numero}"),
             titulo = p.titulo ?: "Pista ${p.numero}", artista = p.artista ?: hoja.artista ?: archivo.artista,
-            album = hoja.titulo ?: archivo.album, artistaAlbum = hoja.artista ?: archivo.artistaAlbum,
+            album = album, artistaAlbum = artistaAlbum,
             pista = p.numero, disco = if (hoja.disco > 0) hoja.disco else archivo.disco, duracionMs = (hasta - desde).coerceAtLeast(0), tramo = p.tramo
         )
     }
 }
 
-fun discosDeCue(hojas: List<HojaGuardada>, canciones: Collection<Cancion>): List<DiscoDeCue> = unirCue(hojas, canciones).map { (archivo, pistas) ->
+// ---------- El índice de un SACD ----------
+
+// Como está en la base: `texto` es lo que dijo Core (un arreglo JSON), o vacío si no trae pistas
+data class IndiceDeDisco(val id: Long, val firma: String, val texto: String)
+
+const val LECTOR_INDICE = 1 // Al cambiar cómo se leen, sube: se vuelven a abrir
+
+fun firmaDeIndice(f: FilaArchivo) = "${f.tamano},${f.modificado},$LECTOR_INDICE"
+
+// Los archivos que pueden traer índice
+fun llevaIndice(f: FilaArchivo) = f.presente && f.musica && extensionDeNombre(f.nombre) == "iso"
+
+fun pistasDeIndice(texto: String): List<PistaDeHoja> {
+    val l = runCatching { JSONArray(texto) }.getOrNull() ?: return emptyList()
+    return (0 until l.length()).mapNotNull { i ->
+        val p = l.optJSONObject(i) ?: return@mapNotNull null
+        val (inicio, fin) = p.optInt("inicio", -1) to p.optInt("fin", -1)
+        if (inicio < 0 || fin <= inicio) null else PistaDeHoja(p.optInt("numero", i + 1), p.textoONulo("titulo"), p.textoONulo("artista"), TramoCue(inicio, fin))
+    }
+}
+
+fun unirIndices(indices: Collection<IndiceDeDisco>, canciones: Collection<Cancion>): List<Pair<Cancion, List<PistaVirtual>>> {
+    if (indices.isEmpty()) return emptyList()
+    val porId = indices.associateBy { it.id }
+    return canciones.mapNotNull { c ->
+        val pistas = porId[c.id]?.let { pistasDeIndice(it.texto) }.orEmpty()
+        if (pistas.size < 2) null else c to virtuales(HojaCue(null, null, 0, emptyList()), ArchivoDeHoja("", pistas), c)
+    }
+}
+
+// Un álbum de varios discos, cada uno en su archivo y sin decir su número: sus pistas saldrían mezcladas (1, 1, 2, 2…). Se numeran
+// por su nombre. Si las pistas no se repiten (la cara A y la cara B de un vinilo), es un solo disco y no se tocan
+fun numerarDiscos(discos: List<Pair<Cancion, List<PistaVirtual>>>): List<Pair<Cancion, List<PistaVirtual>>> {
+    val numeros = HashMap<Long, Int>()
+    for (l in discos.filter { it.second.isNotEmpty() }.groupBy { (_, p) -> identidadAlbum(0, p[0].album, p[0].artistaAlbum, null) }.values) {
+        val pistas = l.flatMap { it.second }
+        if (l.size < 2 || pistas.any { it.disco > 0 } || pistas.distinctBy { it.pista }.size == pistas.size) continue
+        // «CD10» después de «CD2»
+        l.sortedBy { (c, _) -> (rutaLegible(c.ruta) ?: c.titulo).lowercase().replace(Regex("\\d+")) { it.value.padStart(12, '0') } }.forEachIndexed { i, (c, _) -> numeros[c.id] = i + 1 }
+    }
+    return if (numeros.isEmpty()) discos else discos.map { (c, p) -> c to (numeros[c.id]?.let { n -> p.map { it.copy(disco = n) } } ?: p) }
+}
+
+// Las hojas y los índices. Si una ISO tiene además su hoja, manda la hoja: alguien la escribió
+fun discosEnPistas(hojas: List<HojaGuardada>, indices: Collection<IndiceDeDisco>, canciones: Collection<Cancion>): List<Pair<Cancion, List<PistaVirtual>>> {
+    val conHoja = unirCue(hojas, canciones)
+    val ids = conHoja.filter { it.second.isNotEmpty() }.mapTo(HashSet()) { it.first.id }
+    return numerarDiscos(conHoja.filter { it.first.id in ids } + unirIndices(indices.filter { it.id !in ids }, canciones))
+}
+
+fun discosDeCue(hojas: List<HojaGuardada>, indices: Collection<IndiceDeDisco>, canciones: Collection<Cancion>): List<DiscoDeCue> = discosEnPistas(hojas, indices, canciones).map { (archivo, pistas) ->
     DiscoDeCue(archivo, pistas.map { p ->
         UrisCanciones.registrarVirtual(p.id, archivo.id, archivo.uri)
         // Sin el ALBUM_ID del archivo: el álbum es el que dice la hoja

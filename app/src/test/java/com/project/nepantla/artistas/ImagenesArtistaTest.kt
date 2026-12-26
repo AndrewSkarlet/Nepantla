@@ -53,11 +53,11 @@ class ImagenesArtistaTest {
         assertTrue(r is ImagenArtista.PortadaDeAlbum)
     }
 
-    @Test fun `una fuente externa solo se usa despues de las locales`() {
-        val externa = FuenteFotografiaExterna { ImagenArtista.Externa("futura", "ref") }
+    @Test fun `su foto de internet va antes que una portada y despues de la que eligio la persona`() {
+        val externa = FuenteFotografiaExterna { ImagenArtista.Externa("Wikimedia Commons", "ref") }
         val conPortada = resolutorPredeterminado({ false }, { true }, listOf(externa)).resolver(soda)
-        assertTrue(conPortada is ImagenArtista.PortadaDeAlbum)
-        val sinPortada = resolutorPredeterminado({ false }, { false }, listOf(externa)).resolver(soda)
-        assertEquals(ImagenArtista.Externa("futura", "ref"), sinPortada)
+        assertEquals(ImagenArtista.Externa("Wikimedia Commons", "ref"), conPortada)
+        val conPropia = resolutorPredeterminado({ true }, { true }, listOf(externa)).resolver(soda)
+        assertEquals(ImagenArtista.Personalizada(soda.id), conPropia)
     }
 }

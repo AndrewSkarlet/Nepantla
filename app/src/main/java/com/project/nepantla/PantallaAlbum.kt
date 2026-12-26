@@ -96,9 +96,14 @@ fun PantallaAlbum(
     portadaPropia: androidx.compose.ui.graphics.ImageBitmap? = null,
     onEditar: (() -> Unit)? = null,
     // Solo en listas: guardarla en un archivo, en el orden en que se ve
-    onExportar: ((List<Cancion>) -> Unit)? = null
+    onExportar: ((List<Cancion>) -> Unit)? = null,
+    // El álbum de la biblioteca, para su descripción de internet; null en una lista
+    grupo: GrupoAlbum? = null
 ) {
     val context = LocalContext.current
+    val conInternet = AjustesArtistas.fotosDeInternet
+    LaunchedEffect(grupo, conInternet) { if (grupo != null && conInternet) FichasInternet.buscarAlbum(context, grupo) }
+    val ficha = grupo?.let { FichasInternet.deAlbum(it) }?.takeUnless { it.vacia }
 
     val irAlAlbum = LocalIrAlAlbum.current
 
@@ -201,7 +206,7 @@ fun PantallaAlbum(
                         // Desde la mitad de la última pista, que ya es de ese color. Más arriba, al estirar la lista en su tope
                         // (Android 12 o más) este relleno, que no se estira, asomaba como una línea sobre el panel
                         val info = estadoLista.layoutInfo
-                        val desde = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 && it.key is Long }
+                        val desde = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 && (it.key is Long || it.key == "descripcion") }
                             ?.let { it.offset + it.size / 2f }
                         if (desde != null && desde < size.height) {
                             drawRect(fondo, topLeft = Offset(0f, desde), size = androidx.compose.ui.geometry.Size(size.width, size.height - desde))
@@ -358,6 +363,7 @@ fun PantallaAlbum(
                         )
                     }
                 }
+                if (ficha != null) item(key = "descripcion") { DescripcionInternet("Sobre el álbum", ficha, fondo, colorFila) }
             }
 
             // ----- Velo superior: garantiza que la hora/batería (íconos blancos)

@@ -44,7 +44,7 @@ suspend fun cancionesParaSeguir(context: Context, id: Long, fila: List<Long>): L
     val fuera = sinRepetir(fila, datos.unicas.size)
     val rotas = cancionesRotas(BibliotecaCompartida.fuente(context).tablas)
     val parecidas = cancionesParecidas(context, id, limite = CANCIONES_SIN_FIN * 2, porArtista = 2, fuera = fuera).map { it.cancion }
-    conQueSeguir(ultima, parecidas, datos.unicas.filter { it.id !in rotas }, fuera)
+    conQueSeguir(ultima, parecidas, datos.unicas.filter { UrisCanciones.archivoDe(it.id) !in rotas }, fuera)
 }
 
 fun avisoDeInfinita(encendida: Boolean, modo: ModoRepeticion): String = when {

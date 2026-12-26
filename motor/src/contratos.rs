@@ -167,6 +167,8 @@ pub struct InfoSalida {
     pub formato_aceptado: Option<String>,
     /// Aparte de lo pedido y lo aceptado: lo que usa el hardware (0.25.0)
     pub hardware: InfoHardware,
+    /// 0.34.4: el flujo va por MMAP, casi directo al hardware, y no por AudioFlinger. None = no se sabe
+    pub mmap: Option<bool>,
     /// AAudio: EXCLUSIVO / COMPARTIDO (compartido = pasa por el mezclador de Android)
     pub modo_compartido: Option<String>,
     pub modo_rendimiento: Option<String>,

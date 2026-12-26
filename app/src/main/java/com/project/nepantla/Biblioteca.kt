@@ -514,7 +514,8 @@ fun PantallaBiblioteca(
                 acciones = acciones,
                 onAtras = { regresar() },
                 onAnadirALista = { anadiendoALista = it },
-                colecciones = colecciones
+                colecciones = colecciones,
+                grupo = grupo
             )
         }
 

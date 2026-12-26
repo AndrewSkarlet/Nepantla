@@ -7,6 +7,7 @@ Aquí van solo las reglas que no cambian. **Lo que está en marcha se dice en lo
 - Nepantla Red (biblioteca compartida y control remoto): [docs/ESTADO-red.md](docs/ESTADO-red.md)
 - Candado, ∞, playlists automáticas y hojas `.cue`: [docs/ESTADO-funciones.md](docs/ESTADO-funciones.md)
 - PlaylistDJ, la consola de DJ (experimento): [docs/ESTADO-dj.md](docs/ESTADO-dj.md)
+- Versiones: qué número sube con cada cambio: [docs/ESTADO-versiones.md](docs/ESTADO-versiones.md)
 - DSP en 64 bits, EQ de 12 bandas, crossfeed y dither: [docs/ESTADO-dsp.md](docs/ESTADO-dsp.md)
 
 ## Con Andrew
@@ -19,6 +20,8 @@ Aquí van solo las reglas que no cambian. **Lo que está en marcha se dice en lo
 ## Git
 
 - **Sin merge ni PR si no los pide.** No se sube a `main` directo.
+- Cada parte sube su propio número en el commit que la cambia: sonido, el motor; función nueva, la app; pantallas, la interfaz
+  (`docs/ESTADO-versiones.md`). `versionCode` nunca baja.
 - Una rama por versión: `motor/x.y.z`, `interfaz/x.y.z`. GitHub compila sola la APK de esas ramas en cada push.
 - Commits en español, uno por formato o por tema, con sus pruebas. El título sale en el nombre de la APK: que se entienda.
 - No se reescribe el historial ni se fuerza un push. Si un documento cita un commit que no existe, búscalo en

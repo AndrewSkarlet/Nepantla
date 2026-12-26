@@ -150,7 +150,7 @@ En el servidor, con archivos generados y una prueba para cada una. **Sin probar 
 
 **Para la interfaz:** la etiqueta de calidad trata como sin pérdida a AC-3, DTS, Musepack y los demás formatos nuevos (`CalidadAudio.kt`).
 
-**Pistas virtuales:** las hojas `.cue` llegaron con la 0.30.0 ([ESTADO-funciones.md](ESTADO-funciones.md)). Falta el índice de la ISO de SACD, que usaría lo mismo.
+**Pistas virtuales:** las hojas `.cue` llegaron con la 0.30.0 ([ESTADO-funciones.md](ESTADO-funciones.md)). El índice de la ISO de SACD usa lo mismo desde la 0.34.4.
 
 Lo que falta dentro de la librería, lo que falló y las propuestas están en el `CLAUDE.md` de Nepantla-Codecs.
 
@@ -198,7 +198,8 @@ Faltan archivos propios de HE-AAC, AMR, Speex, Musepack 8, E-AC-3, y DTS de un d
 
 Deducido de los datos de dos discos: el de Andrew, todo en DST, y uno muy corto de la colección de FFmpeg, con el estéreo sin comprimir. Del primero se
 armaron 110 s: 8289 tramas seguidas, que FFmpeg decodifica sin errores. Del segundo suenan sus dos tonos, uno por canal. El lector está en
-`sacd` de Nepantla Codecs, y `motor/src/sacd.rs` lo conecta: **suena el disco entero como una sola canción**, con el título y el artista del disco.
+`sacd` de Nepantla Codecs, y `motor/src/sacd.rs` lo conecta: el archivo suena entero, y desde la 0.34.4 la app lo muestra separado
+en sus pistas, con el título y el artista de cada una.
 De código ajeno, antes se vieron la cabecera de `sacddec.c` de FFmpeg (LGPL) y unas 40 líneas sueltas de `sacd-rs` (nombres de las marcas y
 tamaños de bloque). Ningún algoritmo, y no hay que abrir más.
 
@@ -210,7 +211,7 @@ tamaños de bloque). Ningún algoritmo, y no hay que abrir más.
 - **Audio:** cada bloque dice cuántos trozos trae, su tamaño y si es DST. Una trama es 1/75 s, y lleva su tiempo.
 - **Sin comprimir** van tres tramas exactas en cada 14 bloques, y en cada bloque hay además un trozo que no es audio.
 - **Sin ver todavía:** un disco comercial sin comprimir, y títulos en japonés, chino o coreano: esos no se muestran.
-- **Cuál suena:** el estéreo. El multicanal, solo si no hay estéreo. La lista de pistas ya se lee, y falta usarla.
+- **Cuál suena:** el estéreo. El multicanal, solo si no hay estéreo. Las pistas son las de esa misma área.
 
 ### DST: cómo se hizo
 

@@ -125,6 +125,22 @@ class PortadaCarpetaTest {
     }
 
     @Test
+    fun unDiscoEnUnArchivoEncuentraSuImagen() {
+        fun buscar(vararg nombres: String, disco: String = "Luz.iso", dentro: Map<String, List<String>> = emptyMap()) = buscarPortada(nombres.toList(), disco) { dentro.getValue(it) }
+        assertEquals(null to "Luz.jpg", buscar("Luz.iso", "Sol.iso", "Luz.jpg", "Sol.jpg", "cover.jpg"))
+        assertEquals("la de siempre, primero", null to "folder.jpg", buscar("Luz.iso", "folder.jpg", "Ana front.jpg"))
+        assertEquals(null to "Ana - Front.jpg", buscar("Luz.iso", "Ana - Back Cover.jpg", "Ana - Front.jpg", "cd.jpg"))
+        assertEquals("la única que hay", null to "Ana - Luz.png", buscar("Luz.iso", "Ana - Luz.png", "notas.txt"))
+        assertEquals("Scans" to "front.jpg", buscar("Luz.iso", "Scans", dentro = mapOf("Scans" to listOf("back.jpg", "front.jpg"))))
+        // Sin saber cuál es, o de cuál disco, ninguna
+        assertEquals(null, buscar("Luz.iso", "a.jpg", "b.jpg"))
+        assertEquals(null, buscar("Luz.iso", "Sol.iso", "a.jpg", "Scans", dentro = mapOf("Scans" to listOf("front.jpg"))))
+        // Un disco con su .cue, igual; entre canciones sueltas, solo los nombres de siempre
+        assertEquals(null to "foto.jpg", buscar("Luz.flac", "Luz.cue", "foto.jpg", disco = "Luz.flac"))
+        assertEquals(null, buscar("01.flac", "foto.jpg", "Scans", disco = "01.flac"))
+    }
+
+    @Test
     fun carpetaPadreDeUnDocumento() {
         assertEquals("primary:Música/Álbum", carpetaPadre("primary:Música/Álbum/01.ape"))
         assertEquals("1234-ABCD:Hi-Res", carpetaPadre("1234-ABCD:Hi-Res/pista.dsf"))

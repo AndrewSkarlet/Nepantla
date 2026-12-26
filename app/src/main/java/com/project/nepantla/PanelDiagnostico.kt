@@ -126,7 +126,7 @@ fun HojaDiagnostico(onCerrar: () -> Unit) {
             BloqueDiagnostico("Hardware (flujo que suena)", filasHardware(i.optJSONObject("hardware")),
                 nota = "Lo que Android entrega al controlador de audio del dispositivo; lo que recibe el DAC no se puede leer. Desde Android 14.")
             BloqueDiagnostico("Hardware (sondeo)", filasHardware(i.optJSONObject("hardware_sondeo")),
-                nota = "Un flujo aparte que se abre al cambiar de dispositivo, sin baja latencia: puede ir por otro mezclador.")
+                nota = "Un flujo aparte que se abre al cambiar de dispositivo: puede ir por otro mezclador.")
             BloqueDiagnostico("Perfil de la salida", filasPerfilSalida(i.optJSONObject("perfil_salida")),
                 nota = "Si el flujo y el sondeo no coinciden manda el flujo, desde la siguiente vez que se abre la salida.")
             val tr = i.optJSONObject("transiciones")

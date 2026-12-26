@@ -20,16 +20,22 @@ object MiniJson {
     @Suppress("UNCHECKED_CAST")
     fun lista(v: Any?): List<Any?> = (v as? List<Any?>) ?: emptyList()
 
+    private const val MAX_HONDO = 200
+
     private class Lector(val t: String) {
         var pos = 0
+        // Se lee por recursión: sin tope, una respuesta con miles de corchetes acabaría con la pila y cerraría la app
+        private var hondo = 0
         fun fin() = pos >= t.length
         fun espacios() { while (pos < t.length && t[pos].isWhitespace()) pos++ }
 
         fun valor(): Any? {
             if (fin()) throw ErrorJson("Fin inesperado")
             return when (val c = t[pos]) {
-                '{' -> objeto()
-                '[' -> lista()
+                '{', '[' -> {
+                    if (++hondo > MAX_HONDO) throw ErrorJson("Demasiados niveles")
+                    (if (c == '{') objeto() else lista()).also { hondo-- }
+                }
                 '"' -> texto()
                 't' -> literal("true", true)
                 'f' -> literal("false", false)

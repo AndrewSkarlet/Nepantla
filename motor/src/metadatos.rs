@@ -18,6 +18,16 @@ use symphonia::core::meta::{RawValue, StandardTag, StandardVisualKey};
 
 use crate::propios::Tipo;
 
+/// Una canción dentro del archivo, según su propio índice. En cuadros (75 por segundo), como los trozos de un `.cue`
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct PistaDelIndice {
+    pub numero: u32,
+    pub titulo: Option<String>,
+    pub artista: Option<String>,
+    pub inicio: u64,
+    pub fin: u64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Metadatos {
     pub titulo: Option<String>,
@@ -46,6 +56,9 @@ pub struct Metadatos {
     pub sin_audio: bool,
     /// Hay portada (los bytes se piden aparte)
     pub portada: bool,
+    /// Las canciones de un disco en un solo archivo (0.34.4): hoy, solo la ISO de un SACD. Sin índice no se escribe
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pistas: Vec<PistaDelIndice>,
     #[serde(skip)]
     pub imagen: Option<Vec<u8>>,
 }
@@ -55,6 +68,7 @@ impl Metadatos {
     fn completar(&mut self, o: Metadatos) {
         macro_rules! si_falta { ($($c:ident),*) => { $( if self.$c.is_none() { self.$c = o.$c; } )* } }
         si_falta!(titulo, artista, album, artista_album, pista, disco, anio, genero, duracion_ms, frecuencia, canales, bits, codec, tipo_lanzamiento, medio, bpm, tonalidad, fuente, imagen);
+        if self.pistas.is_empty() { self.pistas = o.pistas; }
         self.sin_audio |= o.sin_audio;
         self.portada = self.imagen.is_some();
     }

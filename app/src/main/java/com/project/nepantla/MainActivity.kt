@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
         RegistroErrores.instalar(this)
         AjustesAudio.iniciar(this)
         AjustesArtistas.iniciar(this)
+        FichasInternet.iniciar(this) // fotos y descripciones ya bajadas; no consulta nada
         PreferenciasBiblioteca.iniciar(this)
         ImagenesArtistaPropias.iniciar(this)
         PerfilUsuario.iniciar(this)

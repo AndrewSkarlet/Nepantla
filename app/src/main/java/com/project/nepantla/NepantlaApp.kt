@@ -205,6 +205,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         }
         pedirPermiso.launch(permisoMusica())
     }
+    // De qué álbum es cada canción, para las portadas bajadas de internet
+    LaunchedEffect(estadoBiblioteca.datos.albumes) { FichasInternet.biblioteca(estadoBiblioteca.datos.albumes) }
     // Tras eliminar archivos o con el gesto de actualizar, se vuelve a leer la biblioteca.
     // Cada pedido se atiende una sola vez (al recrearse la Activity no se repite)
     LaunchedEffect(EstadoUI.versionBiblioteca) {
@@ -215,6 +217,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             try {
                 repositorio.actualizar().join()
                 // Un archivo pudo cambiar de etiquetas: se vuelven a leer cuando se vean
+                Caratulas.olvidarLasQueFaltan()
                 ContenidoExplicito.olvidar()
                 VideosPortada.olvidar()
                 if (pedida) {

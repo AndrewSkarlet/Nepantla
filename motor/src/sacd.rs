@@ -1,4 +1,5 @@
-//! La ISO de un SACD (0.29.0), como una sola canción. El disco lo lee Nepantla Codecs, que también descomprime el DST (0.33.0);
+//! La ISO de un SACD (0.29.0). Se abre como una sola canción, y `etiquetas` dice dónde empieza cada pista (0.34.4): la app las
+//! muestra por separado y pide cada una como un trozo (`virtuales`). El disco lo lee Nepantla Codecs, que también descomprime el DST (0.33.0);
 //! sus tramas, puestas una tras otra, son como los datos de un DFF, y las convierte `dsd` como siempre.
 //!
 //! Suena el estéreo; si solo hay multicanal, ese.
@@ -14,7 +15,7 @@ use symphonia::core::io::MediaSource;
 use crate::contratos::ErrorMotor;
 use crate::decodificador::AUN_NO_COMPATIBLE;
 use crate::dsd::{CabeceraDsd, OpcionesDsd, SILENCIO_DSD};
-use crate::metadatos::Metadatos;
+use crate::metadatos::{Metadatos, PistaDelIndice};
 use crate::propios::{Descripcion, DsdConDanos, FuentePropia};
 
 /// Lo que dice el índice de un SACD. En uno de bloques largos, lo primero es el número del bloque 0
@@ -189,8 +190,26 @@ pub fn etiquetas(fuente: &mut dyn MediaSource) -> Option<Metadatos> {
         // Para el disco que no se pueda decodificar: en los demás son los mismos
         duracion_ms: Some(area.frames * 1000 / FRAMES_PER_SECOND as u64),
         canales: Some(area.channel_count as u16),
+        pistas: pistas(area),
         ..Default::default()
     })
+}
+
+/// Las pistas del área que suena. Cada una llega hasta donde empieza la siguiente: lo que haya entre las dos (aplausos, una pausa)
+/// suena al final de la primera, como en un `.cue`. Con un índice que no va en orden, ninguna: el disco sale entero
+fn pistas(area: &Area) -> Vec<PistaDelIndice> {
+    let t = &area.tracks;
+    let en_orden = t.windows(2).all(|p| p[0].start < p[1].start) && t.iter().all(|x| x.frames > 0 && x.start < area.frames);
+    if !en_orden {
+        return Vec::new();
+    }
+    t.iter().enumerate().map(|(i, x)| PistaDelIndice {
+        numero: i as u32 + 1,
+        titulo: texto(&x.title),
+        artista: texto(&x.performer),
+        inicio: x.start,
+        fin: t.get(i + 1).map_or((x.start + x.frames).min(area.frames), |otra| otra.start),
+    }).collect()
 }
 
 /// Un texto que no se sabe leer (japonés, chino…) es como si no estuviera: mejor el nombre del archivo que símbolos raros
@@ -384,6 +403,58 @@ mod pruebas {
         let c = correr(&mut abrir_bytes(bueno[..bueno.len() - 100 * BLOQUE].to_vec(), "iso"), SIN_BUSQUEDA);
         assert!(matches!(c.fin, FinDecodificacion::ArchivoIncompleto { .. }), "{:?}", c.fin);
         assert!(c.salida.len() > 90 * trama && c.salida.len() < 100 * trama && c.salida[..90 * trama] == entero[..90 * trama]);
+    }
+
+    /// El índice de pistas, en los bloques que siguen al del área: (inicio, tramas, lo que dice de ella)
+    fn con_pistas(mut v: Vec<u8>, pistas: &[(usize, usize, &[u8])]) -> Vec<u8> {
+        v[544 * BLOQUE + 0x45] = pistas.len() as u8;
+        v[544 * BLOQUE + 0x5a] = 2;
+        poner(&mut v[545 * BLOQUE..], 0, b"SACDTRL2");
+        poner(&mut v[546 * BLOQUE..], 0, b"SACDTTxt");
+        for (i, (inicio, tramas, textos)) in pistas.iter().enumerate() {
+            poner(&mut v[545 * BLOQUE..], 8 + 4 * i, &tiempo(*inicio));
+            poner(&mut v[545 * BLOQUE..], 1028 + 4 * i, &tiempo(*tramas));
+            let en = 0x200 + 0x80 * i;
+            poner(&mut v[546 * BLOQUE..], 8 + 2 * i, &(en as u16).to_be_bytes());
+            poner(&mut v[546 * BLOQUE..], en, textos);
+        }
+        v
+    }
+
+    /// Cada pista suena como un trozo del disco, y juntas dan el disco entero desde la primera, sin perder ni repetir nada
+    #[test]
+    fn el_indice_separa_el_disco_en_pistas() {
+        use crate::virtuales::{aplicar, TramoPedido};
+        let (_, datos) = senal_dff(0.8);
+        // La segunda acaba 5 tramas antes de la tercera, que no dice nada de sí misma
+        let indice: [(usize, usize, &[u8]); 3] =
+            [(3, 17, b"\x02\0\0\0\x01 Canci\xf3n\0\0\0\x02 Ana\0"), (20, 15, b"\x01\0\0\0\x01 Dos\0"), (40, 20, b"\0")];
+        for con_dst in [false, true] {
+            let v = con_pistas(iso(&datos, con_dst), &indice);
+            let m = crate::metadatos::leer(lector(v.clone()), "iso");
+            let p = |numero, titulo: Option<&str>, artista: Option<&str>, inicio, fin| PistaDelIndice {
+                numero, titulo: titulo.map(Into::into), artista: artista.map(Into::into), inicio, fin,
+            };
+            assert_eq!(m.pistas, [p(1, Some("Canción"), Some("Ana"), 3, 20), p(2, Some("Dos"), None, 20, 40), p(3, None, None, 40, 60)]);
+
+            let entero = correr(&mut abrir_bytes(v.clone(), "iso"), SIN_BUSQUEDA).salida;
+            let mut junto = Vec::new();
+            for x in &m.pistas {
+                let mut a = abrir_bytes(v.clone(), "iso");
+                aplicar(&mut a, TramoPedido { inicio: x.inicio, fin: Some(x.fin) }).unwrap();
+                let c = correr(&mut a, SIN_BUSQUEDA);
+                assert_eq!(c.fin, FinDecodificacion::FinNormal);
+                junto.extend(c.salida);
+            }
+            let trama = 2 * 352_800 / 75;
+            assert_eq!(junto.len(), entero.len() - 3 * trama);
+            assert!(junto == entero[3 * trama..], "DST: {con_dst}");
+        }
+        // Sin índice, o con uno que no va en orden o se sale del disco, no hay pistas y no se escribe el campo
+        for malo in [&[][..], &[(20, 5, &b"\0"[..]), (10, 5, b"\0")], &[(0, 0, b"\0")], &[(0, 5, b"\0"), (90, 5, b"\0")]] {
+            let m = crate::metadatos::leer(lector(con_pistas(iso(&datos, false), malo)), "iso");
+            assert!(m.pistas.is_empty() && m.titulo.is_some() && !serde_json::to_string(&m).unwrap().contains("pistas"));
+        }
     }
 
     /// La trama que se guarda de después de un daño no tapa lo que hay antes al volver atrás

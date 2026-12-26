@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import androidx.compose.runtime.key
+import com.project.nepantla.artistas.fichas.AvisoDescarga
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.togetherWith
@@ -117,6 +118,7 @@ internal enum class SeccionAjustes(
     CONECTAR("Conectar teléfonos", "Comparte música o úsalo de control", R.drawable.ic_conectar, "Entre teléfonos"),
     BIBLIOTECA("Biblioteca", "Carpetas y artistas", R.drawable.ic_album, "Tu app"),
     APARIENCIA("Apariencia", "Color, tema y portada", R.drawable.ic_grid, "Tu app"),
+    RESPALDO("Respaldo", "Guarda y restaura lo tuyo", R.drawable.ic_file_download, "Tu app"),
     EXTENSIONES("Extensiones y temas", PROXIMAMENTE, R.drawable.ic_add, "Tu app", soloAvanzado = true),
     ACERCA("Acerca de", "Versiones, ayuda y créditos", R.drawable.ic_info, "Información"),
     // Solo se ve si se activó (Depuracion.kt)
@@ -198,6 +200,7 @@ fun PantallaAjustes(
                     SeccionAjustes.CONECTAR -> AjustesConectar()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia()
                     SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones) { abierta = SeccionAjustes.ANALIZADOR }
+                    SeccionAjustes.RESPALDO -> AjustesRespaldo()
                     SeccionAjustes.ANALIZADOR -> AjustesAnalizador()
                     SeccionAjustes.ACERCA -> AjustesAcercaDe { abierta = it }
                     SeccionAjustes.NOVEDADES -> AjustesNovedades()
@@ -318,9 +321,10 @@ internal fun AjustesSalidas() {
 
 // ---------- Biblioteca → Artistas ----------
 //
-// Dos opciones INDEPENDIENTES:
+// Tres opciones INDEPENDIENTES:
 //  · portadas de álbumes como imagen de artista: todo local, funciona sin Internet;
-//  · enriquecer con MusicBrainz: servicio externo opcional (apagado de fábrica).
+//  · enriquecer con MusicBrainz: servicio externo opcional (apagado de fábrica);
+//  · fotos y descripciones: de internet, opcional (apagado de fábrica). FichasInternet.kt
 @Composable
 internal fun AjustesDeArtistas(canciones: List<Cancion>) {
     val context = LocalContext.current
@@ -330,7 +334,11 @@ internal fun AjustesDeArtistas(canciones: List<Cancion>) {
     // Con lo que MusicBrainz ya confirmó (si algo), como en Biblioteca
     val artistas = remember(canciones, firmaMb) { EnriquecimientoArtistas.agrupar(context, canciones, agruparAlbumes(canciones)) }
     var avisando by remember { mutableStateOf(false) }
+    var avisandoFotos by remember { mutableStateOf(false) }
+    var borrandoMb by remember { mutableStateOf(false) }
+    var borrandoFotos by remember { mutableStateOf(false) }
     val mb = AjustesArtistas.enriquecerMusicBrainz
+    val fotos = AjustesArtistas.fotosDeInternet
 
     val filasMb = if (mb) filasDeMusicBrainz(artistas) else null
 
@@ -346,7 +354,7 @@ internal fun AjustesDeArtistas(canciones: List<Cancion>) {
         fila("musicbrainz") {
             FilaInterruptor(
                 "Completar con MusicBrainz",
-                "Identifica a tus artistas en MusicBrainz y guarda su identificador, tipo, país y año de inicio. Es opcional y no trae fotografías",
+                "Identifica a tus artistas en MusicBrainz y guarda su identificador, tipo, país y año de inicio. Es opcional y no trae fotografías ni descripciones",
                 mb,
                 icono = R.drawable.ic_info
             ) {
@@ -354,7 +362,18 @@ internal fun AjustesDeArtistas(canciones: List<Cancion>) {
                 else { AjustesArtistas.cambiarMusicBrainz(false); EnriquecimientoArtistas.apagar(context) }
             }
         }
-        if (mb) fila("datos") {
+        fila("fotos") {
+            FilaInterruptor(
+                "Fotos y descripciones",
+                "Baja de internet la foto y la historia de tus artistas y álbumes, y la portada de los álbumes que no tienen. La imagen que tú elijas siempre tiene prioridad",
+                fotos,
+                icono = R.drawable.ic_image
+            ) {
+                if (it) avisandoFotos = true
+                else { AjustesArtistas.cambiarFotosDeInternet(false); FichasInternet.detener(); Caratulas.olvidarTodo() }
+            }
+        }
+        if (mb || fotos) fila("datos") {
             FilaInterruptor(
                 "Permitir datos móviles",
                 if (AjustesArtistas.permitirDatosMoviles) "Consulta también con datos móviles" else "Solo con Wi-Fi",
@@ -362,7 +381,56 @@ internal fun AjustesDeArtistas(canciones: List<Cancion>) {
                 icono = R.drawable.ic_smartphone
             ) { AjustesArtistas.cambiarDatosMoviles(it) }
         }
+        if (fotos) fila("descargar") { FilaDescargarFichas(artistas, canciones) }
         filasMb?.invoke(this)
+    }
+    // Al final de la sección, como todo lo que borra
+    if (fotos) BotonReiniciar("Borrar fotos y descripciones") { borrandoFotos = true }
+    if (mb) BotonReiniciar("Borrar datos de MusicBrainz") { borrandoMb = true }
+
+    if (borrandoMb) {
+        DialogoPregunta(
+            "¿Borrar los datos de MusicBrainz?",
+            "Se quitan los identificadores y datos guardados en este teléfono. Tu biblioteca no cambia. Podrás volver a identificar a tus artistas cuando quieras.",
+            "Borrar", "Cancelar", peligro = true, onRechazar = { borrandoMb = false }
+        ) { borrandoMb = false; EnriquecimientoArtistas.borrarDatos(context) }
+    }
+    if (borrandoFotos) {
+        DialogoPregunta(
+            "¿Borrar las fotos y descripciones?",
+            "Se quitan las que se bajaron de internet. Tu música, tus portadas y las imágenes que elegiste no cambian. Mientras la opción siga encendida, se bajan otra vez al abrir cada artista o álbum.",
+            "Borrar", "Cancelar", peligro = true, onRechazar = { borrandoFotos = false }
+        ) {
+            borrandoFotos = false
+            FichasInternet.borrar(context)
+            // Los identificadores que hicieron falta para bajarlas: con MusicBrainz apagado no hay otro botón que los borre
+            if (!mb) EnriquecimientoArtistas.borrarDatos(context)
+        }
+    }
+
+    if (avisandoFotos) {
+        AlertDialog(
+            onDismissRequest = { avisandoFotos = false },
+            title = { BarrasDeHoja(ajustarBordes = false); Text("Fotos y descripciones") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Qué se envía", style = MaterialTheme.typography.titleSmall)
+                    Text("Al abrir un artista o un álbum, o al descargar todos, se envía su nombre a musicbrainz.org para identificarlo; si varios artistas se llaman igual, " +
+                        "también hasta 3 títulos de sus álbumes. Con el resultado se piden la descripción a Wikipedia, la foto a Wikimedia Commons (mediante Wikidata) y, " +
+                        "solo si el álbum no tiene portada, una a Cover Art Archive, que está en Internet Archive.")
+                    Text("Qué no se envía", style = MaterialTheme.typography.titleSmall)
+                    Text("Ni archivos, ni tus listas, historial o datos personales. Como cualquier sitio web, esos servicios reciben tu dirección IP y " +
+                        "pueden saber qué artistas y álbumes se consultan desde ella.")
+                    Text("Qué se guarda", style = MaterialTheme.typography.titleSmall)
+                    Text("Las fotos, los textos y las portadas quedan en tu teléfono para verlos sin conexión. Tus archivos de música no se modifican, y puedes borrar todo cuando quieras. " +
+                        "Si hay duda sobre cuál es, no se muestra nada. Por defecto solo se usa Wi-Fi.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { avisandoFotos = false; AjustesArtistas.cambiarFotosDeInternet(true); Caratulas.portadasNuevas() }) { Text("Activar") }
+            },
+            dismissButton = { TextButton(onClick = { avisandoFotos = false }) { Text("Cancelar") } }
+        )
     }
 
     if (avisando) {
@@ -391,6 +459,53 @@ internal fun AjustesDeArtistas(canciones: List<Cancion>) {
     }
 }
 
+// Una espera de unos segundos es normal (los servicios la piden seguido) y contarla hace parpadear el texto: solo se dice la que dura
+@Composable
+private fun avisoQueDura(aviso: String?): String? {
+    var visible by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(aviso) {
+        if (aviso != null) delay(10_000)
+        visible = aviso
+    }
+    return visible
+}
+
+// Bajar las de toda la biblioteca, con su avance. Sin tocarla, se bajan al abrir cada artista o álbum
+@Composable
+private fun FilaDescargarFichas(artistas: com.project.nepantla.artistas.BibliotecaArtistas, canciones: List<Cancion>) {
+    val context = LocalContext.current
+    val estado by FichasInternet.estado.collectAsState()
+    val aviso = avisoQueDura(when (estado.aviso) {
+        AvisoDescarga.SIN_RED -> if (AjustesArtistas.permitirDatosMoviles) "Esperando conexión" else "Esperando conexión Wi-Fi"
+        AvisoDescarga.SIN_RESPUESTA -> "No responden, se vuelve a intentar"
+        AvisoDescarga.OCUPADO -> "Los servicios están ocupados, sigue en un momento"
+        null -> null
+    })
+    if (estado.activa) {
+        FilaAjuste("Detener la descarga", "Lo que ya se bajó se queda", icono = R.drawable.ic_stop, onClick = { FichasInternet.detener() })
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinearProgressIndicator(progress = { estado.hechos.toFloat() / estado.total.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
+            Text(
+                (aviso ?: "Buscando fotos y descripciones") + " · ${estado.hechos} de ${estado.total}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    } else {
+        val guardadas = FichasInternet.cuantas()
+        FilaAjuste(
+            "Descargar las que faltan",
+            when {
+                estado.total > 0 && estado.conError > 0 -> "Terminó: $guardadas con foto o descripción, y ${estado.conError} no respondieron"
+                estado.total > 0 -> "Terminó: $guardadas con foto o descripción. De los demás no se encontró, o hubo duda sobre cuál es"
+                guardadas > 0 -> "$guardadas con foto o descripción. Puede tardar unos segundos por cada una"
+                else -> "Las de toda tu biblioteca. Puede tardar unos segundos por cada una"
+            },
+            icono = R.drawable.ic_file_download,
+            onClick = { FichasInternet.descargarTodas(context, artistas, agruparAlbumes(canciones)) }
+        )
+    }
+}
+
 // Las filas de MusicBrainz dentro de «Artistas»: avance, acciones y posibles duplicados
 @Composable
 private fun filasDeMusicBrainz(artistas: com.project.nepantla.artistas.BibliotecaArtistas): FilasDeSeccion.() -> Unit {
@@ -404,22 +519,19 @@ private fun filasDeMusicBrainz(artistas: com.project.nepantla.artistas.Bibliotec
     val nombres = remember(artistas) { artistas.artistas.associate { it.clave to it.nombre } + artistas.candidatos.associate { it.clave to it.nombre } }
     val resumen = remember(version, claves, estado.hechosEstaVez, estado.fase) { almacen.resumen(claves, System.currentTimeMillis()) }
     val duplicados = remember(version, claves) { almacen.posiblesDuplicados(claves) }
-    var borrando by remember { mutableStateOf(false) }
     val avance = estado
     val fase = avance.fase
     val activa = fase == com.project.nepantla.artistas.musicbrainz.FaseCola.EJECUTANDO ||
         fase == com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED ||
-        fase == com.project.nepantla.artistas.musicbrainz.FaseCola.SIN_RESPUESTA
+        fase == com.project.nepantla.artistas.musicbrainz.FaseCola.SIN_RESPUESTA ||
+        fase == com.project.nepantla.artistas.musicbrainz.FaseCola.OCUPADO
     val pausada = fase == com.project.nepantla.artistas.musicbrainz.FaseCola.PAUSADA
-    val permitirDatos = AjustesArtistas.permitirDatosMoviles
-
-    if (borrando) {
-        DialogoPregunta(
-            "¿Borrar los datos de MusicBrainz?",
-            "Se quitan los identificadores y datos guardados en este teléfono. Tu biblioteca no cambia. Podrás volver a identificar a tus artistas cuando quieras.",
-            "Borrar", "Cancelar", peligro = true, onRechazar = { borrando = false }
-        ) { borrando = false; EnriquecimientoArtistas.borrarDatos(context) }
-    }
+    val aviso = avisoQueDura(when (fase) {
+        com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED -> if (AjustesArtistas.permitirDatosMoviles) "Esperando conexión" else "Esperando conexión Wi-Fi"
+        com.project.nepantla.artistas.musicbrainz.FaseCola.SIN_RESPUESTA -> "MusicBrainz no responde, se vuelve a intentar" + (avance.motivo?.let { " (${it.take(80)})" } ?: "")
+        com.project.nepantla.artistas.musicbrainz.FaseCola.OCUPADO -> "MusicBrainz está ocupado, sigue en un momento"
+        else -> null
+    })
 
     val detalle = buildList {
         if (resumen.ambiguos > 0) add("${resumen.ambiguos} ambiguos")
@@ -440,14 +552,7 @@ private fun filasDeMusicBrainz(artistas: com.project.nepantla.artistas.Bibliotec
                         )
                     }
                     Text(
-                        when (fase) {
-                            com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED ->
-                                if (permitirDatos) "Esperando conexión…" else "Esperando conexión Wi-Fi…"
-                            com.project.nepantla.artistas.musicbrainz.FaseCola.SIN_RESPUESTA ->
-                                "MusicBrainz no responde, se vuelve a intentar" + (avance.motivo?.let { " · ${it.take(80)}" } ?: "")
-                            com.project.nepantla.artistas.musicbrainz.FaseCola.PAUSADA -> "En pausa"
-                            else -> "Consultando · ${avance.actual?.let { nombres[it] ?: it } ?: ""}"
-                        } + " (${avance.hechosEstaVez} de ${avance.totalEstaVez})",
+                        (if (pausada) "En pausa" else aviso ?: "Buscando artistas") + " · ${avance.hechosEstaVez} de ${avance.totalEstaVez}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -488,6 +593,4 @@ private fun filasDeMusicBrainz(artistas: com.project.nepantla.artistas.Bibliotec
             )
         }
     }
-    // Al final de la sección, como todo lo que borra
-    BotonReiniciar("Borrar datos de MusicBrainz") { borrando = true }
 }

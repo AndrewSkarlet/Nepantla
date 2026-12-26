@@ -14,7 +14,7 @@ import org.json.JSONObject
 // se decide aquí: es la del sondeo, que se repite en cada cambio de salida.
 
 // Lo que se leyó del hardware con un flujo: el que suena (`ruta_salida` del motor) o el sondeo
-data class LecturaHardware(val formato: String?, val canales: Int?, val dispositivoId: Int?) {
+data class LecturaHardware(val formato: String?, val canales: Int?, val dispositivoId: Int?, val frecuenciaHz: Int? = null) {
     // ¿Se leyó en el dispositivo `id`? Sin id en alguno de los dos no se puede contradecir
     fun esDe(id: Int?): Boolean = dispositivoId == null || dispositivoId <= 0 || id == null || dispositivoId == id
 }
@@ -25,9 +25,17 @@ fun leerHardware(flujo: JSONObject?): LecturaHardware? {
         // AAudio contesta que no lo reconoce: es como no saberlo
         formato = h.textoONulo("formato")?.takeIf { it != "NO_RECONOCIDO_POR_AAUDIO" },
         canales = h.largoONulo("canales")?.toInt(),
-        dispositivoId = flujo.largoONulo("dispositivo_id")?.toInt()
+        dispositivoId = flujo.largoONulo("dispositivo_id")?.toInt(),
+        frecuenciaHz = h.largoONulo("frecuencia")?.toInt()
     )
 }
+
+// ¿Lo que suena va por un mezclador a otra frecuencia que la del plan? Entonces Android está convirtiendo y hay que
+// volver a sondear: pasa si el sondeo se hizo viejo (otro códec Bluetooth, un ajuste de sonido de la marca). Con una
+// frecuencia elegida a mano no: ahí se pidió así. Menos de 44.1 kHz es una llamada, que se acaba sola
+fun frecuenciaVieja(plan: ReglaSalida.Plan?, flujoHz: Int?): Boolean =
+    plan?.mezcladorHz != null && plan.frecuenciaFija == null && !plan.frecuenciaPista &&
+        flujoHz != null && flujoHz >= 44_100 && flujoHz != plan.mezcladorHz
 
 enum class OrigenFormato(val texto: String) {
     FLUJO("leído del flujo que suena"),
@@ -89,7 +97,7 @@ fun jsonPerfilSalida(d: DetectorSalida.Deteccion?, aprendido: PerfilSalida?, ent
 
 // ---------- Perfil por salida ----------
 //
-// El sondeo va sin baja latencia y puede pasar por otro mezclador que el flujo que suena. Por cada salida
+// El sondeo dura un instante y no lleva frecuencia: puede pasar por otro mezclador que el flujo que suena. Por cada salida
 // (tipo y nombre) se guarda qué dijo el flujo real y qué decía entonces el sondeo: si el sondeo vuelve a
 // decir lo mismo, manda lo del flujo; si dice otra cosa (la salida cambió, p. ej. otro códec Bluetooth),
 // lo aprendido no vale y manda el sondeo hasta volver a abrir. Con otra versión de Android se aprende de

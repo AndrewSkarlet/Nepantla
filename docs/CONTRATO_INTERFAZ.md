@@ -397,7 +397,7 @@ completa), y la app lo deja en `RutaSalidaActual.cadena` (`CadenaCore`, estado d
 | `remuestreo.estado`, `solicitado`, `motor`, `entrada_hz`, `salida_hz` | El remuestreo de la pista que suena |
 | `remuestreo.bits` | **64** (32 solo si libsoxr dijera otra cosa que `cr64`); null si no remuestrea |
 | `fuente.formato_muestra`, `fuente.codec_float32` | Formato del archivo; `codec_float32` = códec con pérdida (llega en float 32) |
-| `formato_pedido`, `formato_entregado`, `frecuencia_entregada` | Lo que pidió el plan y lo que **aceptó AAudio** (difieren con el respaldo de #4.1) |
+| `formato_pedido`, `formato_entregado`, `frecuencia_entregada` | Lo que pidió el plan y lo que **aceptó Android** (difieren con el respaldo de #4.1) |
 
 **Resumen** (`textoResumenCadena(modo, cadena)`): cada parte sale de la cadena; si el motor no
 dice algo, esa parte no aparece.
@@ -461,12 +461,15 @@ Rubato convierten).
 - Si Android la abre pero su mezclador va a otra, el panel avisa (#5): «96 kHz → 48 kHz: Android
   reconvierte la frecuencia (detectado)».
 
-### Salida — `BackendSalida`
+### Salida — `AjustesAudio.backendSalida`, `cambiarBackendSalida(b)`
 
 | Opción | Estado |
 |---|---|
-| AAudio | ✓ la del reproductor |
-| AudioTrack | **Próximamente** (no existe en el motor) |
+| AAudio | ✓ la de siempre, y la que viene puesta |
+| AudioTrack | ✓ desde la 0.34.6. Vale en todos los modos, y «Restablecer a automático» vuelve a AAudio |
+
+Al cambiarla, la canción que suena se reabre en la misma posición. Si AudioTrack no abre, el motor sale por AAudio: por dónde sale de
+verdad lo dice `cadena.backend` (`AAUDIO_NATIVO`, `AUDIOTRACK` o null), y `cadena.mezclador_hz`, a qué va el mezclador que le tocó.
 
 ### Remuestreador
 
@@ -1277,7 +1280,7 @@ Fase 1: solo se lee y se muestra. No cambia el plan de salida ni cómo suena.
   hardware según Android 14 o posterior, del flujo que suena. Es lo que Android entrega al HAL, no lo que recibe el DAC.
   Antes de Android 14, los tres son null: la interfaz dice «No disponible».
 - **`ultimo_sondeo`** (foto, también sin sesión, e informe): `{"frecuencia", "uso", "contenido", "modo_rendimiento",
-  "dispositivo_id", "hardware"}`. El sondeo va sin baja latencia y puede pasar por otro mezclador que el flujo que suena.
+  "dispositivo_id", "hardware"}`. Desde la 0.34.4 el sondeo pide baja latencia, como lo que suena; aun así puede pasar por otro mezclador.
 - **`formato`**: los códigos de siempre, más `ENTERO_24_O_8_24` (AAudio no los distingue) y `NO_RECONOCIDO_POR_AAUDIO`.
 - En la instantánea del panel son las secciones `hardware` y `hardware_sondeo`, aparte de `salida`.
 - **Cuándo cambia**: Android lo fija al abrir cada flujo. Al conectar o quitar un dispositivo se vuelve a sondear y se
@@ -1393,6 +1396,9 @@ la tabla `analisis`. Entra lo que se ve como música; los audiolibros, no. Nunca
   se comprueban: FLAC (cada bloque y el MD5 del audio), WavPack, APE y Ogg (cada bloque).
 - **Un video sin audio** (`cover.mp4`, la portada animada de un disco), o una ISO que no es de SACD (0.31.0), no es una canción ni está dañado: Core lo dice en
   `nativeMetadatos` (`sin_audio`) y no entra en la biblioteca. Los que ya estaban salen solos al volver a leer las carpetas.
+- **La ISO de un SACD** (0.34.4) trae además `pistas`: `[{"numero","titulo","artista","inicio","fin"}]`, en cuadros (75 por segundo). `titulo` y `artista` pueden
+  ser `null`. Sin índice que se entienda, el campo no está. La interfaz no lo lee: las pistas llegan como `Cancion` con `tramo`, igual que las de un `.cue`, en todas las
+  listas de `DatosBiblioteca`. El archivo entero está en `DatosBiblioteca.cue` y en `porId`.
 - **No es un daño**: un error de lectura (tarjeta retirada). Se vuelve a intentar al abrir la app otra vez.
 
 ### Correrlo
@@ -1559,8 +1565,8 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
   En Manual la fase sigue siendo lineal, salvo cuando lo elegido es exactamente Cálido (`esCalido`). Si no hay que remuestrear, los tres suenan igual.
 - **Mis dispositivos** sale de `PerfilesSalida.todas`: las salidas por las que ya sonó música. Al tocar una, «Ecualizador de este dispositivo».
 - **Ecualizador**: ver abajo.
-- **Acerca de**: al cambiar de versión de Symphonia hay que actualizar `VERSION_SYMPHONIA` (lo comprueba `AcercaTest`), y al añadir una
-  dependencia, los créditos. Las novedades están en `NOVEDADES`.
+- **Acerca de**: al cambiar de versión de Symphonia hay que actualizar `VERSION_SYMPHONIA` (lo comprueba `AcercaTest`), y al añadir o
+  subir una dependencia, los créditos, que llevan su versión. Cada parte de Nepantla tiene su número: [ESTADO-versiones.md](ESTADO-versiones.md). Las novedades están en `NOVEDADES`.
 
 ## Ecualizador
 

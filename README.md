@@ -22,7 +22,7 @@ Reproductor de música para Android con motor de audio propio. Hecho en México 
 ## ✨ Qué hace
 
 **🎧 Sonido**
-- Motor propio, **Nepantla Core**, escrito en Rust, con salida AAudio.
+- Motor propio, **Nepantla Core**, escrito en Rust, con salida AAudio (o AudioTrack, si la eliges).
 - Ecualizador gráfico y paramétrico: global, por canción, álbum o lista. Importa perfiles de Equalizer APO y AutoEq.
 - Remuestreo con SoXR o Rubato.
 - Gapless, crossfade de hasta 12 s, ReplayGain, y control de velocidad y tono.
