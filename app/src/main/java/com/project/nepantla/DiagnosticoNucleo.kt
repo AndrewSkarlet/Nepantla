@@ -23,7 +23,6 @@ enum class OrigenDiag { USUARIO, SISTEMA, MOTOR, AUTOMATICO, APLICACION }
 
 object MotoresDiag {
     const val NEPANTLA = "NEPANTLA_CORE"
-    const val EXOPLAYER = "EXOPLAYER"
 }
 
 class EventoDiag(
@@ -205,8 +204,6 @@ class ColaDiagnostico(private val capacidad: Int) {
 
 object InstantaneaAudio {
     const val MOTOR_NEPANTLA = "NEPANTLA_CORE"
-    // Solo para leer informes de antes de 0.13.0 (ExoPlayer se retiró)
-    const val MOTOR_EXOPLAYER = "EXOPLAYER"
 
     private fun n(v: Any?): Any = v ?: JSONObject.NULL
 
@@ -301,7 +298,6 @@ object InstantaneaAudio {
                 put("formato_aceptado", n(sal?.textoONulo("formato_aceptado")))
                 put("canales", n(sal?.largoONulo("canales_aceptados")))
                 put("modo", n(sal?.textoONulo("modo_compartido")))
-                put("exclusivo_pedido", if (foto == null || foto.isNull("exclusivo_pedido")) JSONObject.NULL else foto.optBoolean("exclusivo_pedido"))
                 put("exclusivo_real", n(sal?.textoONulo("modo_compartido")?.let { it == "EXCLUSIVO" }))
                 put("rafaga_frames", n(sal?.largoONulo("frames_por_rafaga")))
                 put("capacidad_bufer_frames", n(sal?.largoONulo("capacidad_bufer_frames")))
@@ -323,8 +319,8 @@ object InstantaneaAudio {
 // ---------- Informe de una grabación ----------
 
 object InformeReproduccion {
-    // Evoluciona el esquema 3 del Laboratorio: mismas secciones de app/dispositivo,
-    // más instantáneas y una línea de tiempo de eventos.
+    // Las mismas secciones de app y dispositivo que InformeDiagnostico, más instantáneas y una
+    // línea de tiempo de eventos.
     // 5: cada evento lleva origen (USUARIO/SISTEMA/MOTOR/AUTOMATICO/APLICACION), motor,
     //    sesión y pista; los informes de esquema 4 se migran al leerlos (migrar()).
     // 6 (0.13.0): Nepantla Core es el único motor; ya no hay instantáneas ni eventos de

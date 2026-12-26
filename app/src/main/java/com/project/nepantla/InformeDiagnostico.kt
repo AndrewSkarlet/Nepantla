@@ -79,9 +79,6 @@ object InformeDiagnostico {
         return Informe(copia, aTexto(copia), original.nombreBase)
     }
 
-    // Delegan en las piezas comunes (también las usa el diagnóstico de reproducción)
-    fun tipoDispositivo(tipo: Int) = ContextoInforme.tipoDispositivo(tipo)
-
     // ---------- Texto legible ----------
 
     private fun v(o: JSONObject?, clave: String, unidad: String = ""): String =

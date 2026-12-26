@@ -145,7 +145,7 @@ fun HojaDiagnostico(onCerrar: () -> Unit) {
                     "DECLARADOS_POR_EL_CONTENEDOR" -> "${tr?.largoONulo("retardo_codificador_frames") ?: 0} / ${tr?.largoONulo("relleno_codificador_frames") ?: 0} frames (se recortan)"
                     else -> "El archivo no los declara"
                 }
-            ), nota = tr?.textoONulo("nota"))
+            ))
         }
     }
     if (verHistorial) HistorialDiagnostico(onCerrar = { verHistorial = false })

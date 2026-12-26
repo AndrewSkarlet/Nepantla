@@ -48,7 +48,7 @@ import java.util.concurrent.TimeUnit
 //   hilo "nepantla-diagnostico" (prioridad mínima): serializa y escribe JSONL
 //        │  al detener
 //        ▼
-//   informe final (.nadreport, esquema 4) en files/diagnostico_reproduccion
+//   informe final (.nadreport) en files/diagnostico_reproduccion
 //
 // El hilo de audio del motor (Rust) nunca toca nada de esto: los eventos del
 // motor se leen de su registro con el sondeo que el reproductor ya hace.
@@ -60,7 +60,6 @@ object DiagnosticoReproduccion {
     private const val INTERVALO_ESCRITURA_MS = 500L
     private const val CARPETA_PARCIALES = "diagnostico_reproduccion_parcial"
 
-    // Historial propio (no es el del Laboratorio)
     private val almacen = AlmacenInformes("diagnostico_reproduccion", maximo = 40)
 
     // ---------- Reproductor actual (lo fija el servicio) ----------

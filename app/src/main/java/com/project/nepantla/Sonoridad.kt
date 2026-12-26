@@ -77,7 +77,7 @@ fun sonoridadAlbum(pistas: List<Pair<Double, Long>>): Double? {
     return 10.0 * log10(potencia)
 }
 
-// «−6.20 dB · etiqueta de álbum (limitada por el pico)» para el Laboratorio y el informe
+// «−6.20 dB · etiqueta de álbum (limitada por el pico)» para el informe
 fun textoGanancia(g: JSONObject?): String {
     if (g == null) return "Sin datos (sesión sin ReplayGain)"
     val origen = when (g.optString("origen")) {
