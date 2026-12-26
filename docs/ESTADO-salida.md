@@ -1,7 +1,7 @@
-# Estado de la salida de audio en Android (motor 0.34.4)
+# Estado de la salida de audio en Android (motor 0.34.6)
 
-Al **25 de diciembre de 2026**. Cómo se adapta Core a AudioFlinger, el mezclador de Android: frecuencia, formato, búfer,
-cambios de dispositivo y errores. **Los cambios de la 0.34.4 no se han probado en un teléfono.** El USB exclusivo va aparte y no entra en la RC.
+Al **26 de diciembre de 2026**. Cómo se adapta Core a AudioFlinger, el mezclador de Android: frecuencia, formato, búfer,
+cambios de dispositivo y errores. **Los cambios de la 0.34.4 y AudioTrack (0.34.6) no se han probado en un teléfono.** El USB exclusivo va aparte y no entra en la RC.
 
 ## Lo que ya estaba bien (revisado en el código)
 
@@ -66,7 +66,7 @@ Se revisó la lista de fallos por marca que Google mantiene en Oboe (`QuirksMana
 mono o del modo exclusivo. Core sale en estéreo y compartido, así que ninguno le toca. De Xiaomi no hay ninguno anotado; eso no prueba que no los tenga.
 
 **Efectos de la marca** (Dolby, ecualizador de Samsung o Xiaomi): es probable que no se oigan en Nepantla, porque las salidas rápidas no suelen
-llevar los efectos generales. Falta comprobarlo. Si alguien los quiere, habría que ofrecer una salida sin baja latencia: sería una función nueva.
+llevar los efectos generales. Falta comprobarlo. Desde la 0.34.6 se puede probar con AudioTrack, que no pide baja latencia.
 
 ### Qué probar en un Samsung o un Xiaomi
 
@@ -91,8 +91,35 @@ Para probarlo hoy: conectar el teléfono al coche, poner una canción en Nepantl
 ## AudioTrack
 
 AAudio y AudioTrack son dos puertas al mismo mezclador. AudioTrack es la clásica, en Java; AAudio, la nueva, para código nativo como Core. Cambiar una
-por otra no mejora el sonido por sí solo. AudioTrack serviría como respaldo si AAudio falla en algún teléfono, o para la salida de
-bajo consumo (offload). En Ajustes sigue en «Próximamente».
+por otra no mejora el sonido por sí solo.
+
+Decisión de Andrew (26 dic 2026): activarla. Desde la 0.34.6 se elige en Ajustes › Audio › Salida (fuera de Simple). **AAudio sigue puesta de fábrica**, y
+quien no toque nada no nota ningún cambio. Sin probar en un teléfono.
+
+| | AAudio | AudioTrack |
+|---|---|---|
+| Mezclador | El de baja latencia | El normal, que en muchos teléfonos es el de ahorro (`deep_buffer`) |
+| Búfer de Android | Unas ráfagas | 120 ms, o el mínimo que pida Android si es más |
+| Efectos del sistema (Dolby y otros) | Es probable que no lleguen | Es probable que sí. Depende de la marca |
+| Frecuencia más alta | Hasta 384 kHz, si Android la abre | 192 kHz; con más, sale a la del mezclador |
+| 24 y 32 bits enteros | Android 12 en adelante | Igual |
+
+- El audio es el mismo: lo llena la misma función (`salida/escritor.rs` y `llenar_crudo`). Pausar, saltar y el ecualizador tardan en oírse lo que dura
+  su búfer, y la posición (y la letra) puede ir esa décima por delante.
+- La frecuencia se mide en el mezclador normal, que en algunas marcas no es la del de baja latencia.
+- **Si no abre, sale por AAudio** (`AUDIOTRACK_NO_ABRIO`). Si falla mientras suena, la música vuelve en la misma posición por AAudio, y AudioTrack no se
+  intenta en 30 s.
+- La pista la crea `SalidaAudioTrack.kt`, y el motor le escribe por JNI desde un hilo propio. `SalidaAudioTrackTest` compara las firmas de los dos lados.
+- La salida de bajo consumo (offload) es otra cosa: Android decodifica el MP3 o el FLAC por su cuenta, y se perdería todo lo de Core. No se hizo.
+
+### Qué probar
+
+1. Audio › Salida › AudioTrack con una canción sonando: sigue en la misma posición. En «Ahora», «Por» dice AudioTrack.
+2. Pausar, reanudar, buscar y saltar 20 canciones deprisa. Pausar 15 s y reanudar. Un álbum sin silencios entre canciones.
+3. El final de la última canción de una lista: no se corta.
+4. Quitar y poner audífonos, y Bluetooth. Media hora con la pantalla apagada.
+5. Comparar con AAudio los efectos del teléfono (Dolby, ecualizador de la marca).
+6. Exportar un informe. Si dice `AUDIOTRACK_NO_ABRIO`, el motivo va al lado.
 
 ## Fuentes
 

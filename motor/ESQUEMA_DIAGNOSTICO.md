@@ -169,6 +169,14 @@ entre los otros hilos con el mismo `Output devices`: suele ser el que dice `DEEP
 - `SALIDA_REINTENTO` con `espera_ms` e `intento`: Android no abrió ningún formato y se espera antes de volver a probar.
 - `REMUESTREO_PROBABLE_ANDROID` lleva `leido_del_flujo`: true si `mezclador_hz` es la frecuencia del hardware del flujo que suena; false, la del sondeo.
 
+## AudioTrack (0.34.6)
+
+- `backend` y `backend_salida` pueden decir `AUDIOTRACK`. `cadena.backend` y `cadena.mezclador_hz` son null si no hay salida abierta.
+- `AUDIOTRACK_NO_ABRIO` (`frecuencia`, `error`, `mensaje`): se eligió AudioTrack y no abrió; la sesión sale por AAudio. Con el error
+  `AUDIOTRACK_FALLO_RECIENTE` no se intentó, porque falló sonando hace menos de 30 s.
+- Con AudioTrack, `salida.hardware` y `salida.mmap` son null: no los dice. `frames_por_rafaga` es lo que Core escribe de una vez (20 ms).
+- `metricas.backend.subdesbordamientos` sale entonces de `AudioTrack.getUnderrunCount`.
+
 ## Foto en pausa y al terminar (25 dic 2026)
 
 - `metricas.bufer.ocupado_frames`, `libre_frames`, `ocupacion_porcentaje` y `audio_ms` de la foto son lo que falta por oír en ese momento, también entre dos

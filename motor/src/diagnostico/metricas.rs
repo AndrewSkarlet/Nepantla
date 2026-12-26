@@ -94,6 +94,7 @@ pub struct Medicion {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CapacidadBackend {
     AAudio,
+    AudioTrack,
     Ninguno,
 }
 
@@ -388,13 +389,13 @@ impl Metricas {
         let audio_salida_ns = if fs == 0 { None } else { Some((conv_out as u128 * 1_000_000_000 / fs as u128) as u64) };
 
         let (sub_backend, desb_backend) = match backend {
-            CapacidadBackend::AAudio => (
+            CapacidadBackend::AAudio | CapacidadBackend::AudioTrack => (
                 Medicion {
                     valor: leer_opcional(&self.subdesbordamientos_backend),
                     tipo: if leer_opcional(&self.subdesbordamientos_backend).is_some() { "MEDIDO" } else { "NO_DISPONIBLE" },
-                    fuente: "AAudioStream_getXRunCount (AAudio nativo)",
+                    fuente: if matches!(backend, CapacidadBackend::AudioTrack) { "AudioTrack.getUnderrunCount" } else { "AAudioStream_getXRunCount (AAudio nativo)" },
                 },
-                Medicion { valor: None, tipo: "NO_APLICA", fuente: "Un flujo de SALIDA de AAudio solo reporta subdesbordamientos" },
+                Medicion { valor: None, tipo: "NO_APLICA", fuente: "Un flujo de SALIDA solo reporta subdesbordamientos" },
             ),
             CapacidadBackend::Ninguno => (
                 Medicion { valor: None, tipo: "NO_DISPONIBLE", fuente: "Sin salida abierta" },

@@ -177,7 +177,7 @@ object InformeDiagnostico {
         appendLine("  Formato pedido ${v(salida, "formato_solicitado")} · aceptado ${v(salida, "formato_aceptado")}")
         appendLine("  Modo ${v(salida, "modo_compartido")} · rendimiento ${v(salida, "modo_rendimiento")} · ráfaga ${v(salida, "frames_por_rafaga")} frames")
         appendLine("  Mezclador (sondeo) ${v(salida, "frecuencia_mezclador_sondeo", " Hz")} · latencia ${v(salida, "latencia_estimada_ms", " ms")} [estimado]")
-        appendLine("  Dispositivo AAudio (id) ${v(salida, "dispositivo_id")}")
+        appendLine("  Dispositivo (id) ${v(salida, "dispositivo_id")}")
         appendLine("Hardware según Android (lo que recibe el HAL, no el DAC):")
         appendLine("  Flujo que suena: ${textoHardware(salida)}")
         appendLine("  Sondeo: ${textoHardware(motor.optJSONObject("ultimo_sondeo"))}")

@@ -97,12 +97,14 @@ object ReglaSalida {
         // 0.15.0 #6 (modo Avanzado): frecuencia fija, seguir la de la pista y bits de la pista
         val frecuenciaFija: Int? = null,
         val frecuenciaPista: Boolean = false,
-        val bitsPista: Boolean = false
+        val bitsPista: Boolean = false,
+        // 0.34.6: por AudioTrack en vez de AAudio
+        val audioTrack: Boolean = false
     ) {
         // ¿Misma salida? (el nombre y el motivo son solo informativos: no obligan a reabrir)
         fun mismaSalidaQue(o: Plan?) = o != null && mezcladorHz == o.mezcladorHz && dispositivoId == o.dispositivoId &&
             bits16 == o.bits16 && bits24 == o.bits24 && flotante == o.flotante && frecuenciaFija == o.frecuenciaFija &&
-            frecuenciaPista == o.frecuenciaPista && bitsPista == o.bitsPista
+            frecuenciaPista == o.frecuenciaPista && bitsPista == o.bitsPista && audioTrack == o.audioTrack
 
         // Formato en que Core entrega (texto para el diagnóstico y la interfaz)
         val formato: String get() = when {
@@ -123,6 +125,7 @@ object ReglaSalida {
             frecuenciaFija?.let { put("frecuencia_fija", it) }
             if (frecuenciaPista) put("frecuencia_pista", true)
             if (bitsPista) put("bits_pista", true)
+            if (audioTrack) put("audiotrack", true)
         }.toString()
     }
 

@@ -243,11 +243,14 @@ fn error_json(codigo: &str, mensaje: &str) -> String {
 
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(mut env: EnvUnowned, _yo: JObject, contexto: JObject) {
-    // AAudio (ndk-sys) no necesita el contexto de Android: ni JavaVM ni referencia global
+    // El contexto no hace falta: AAudio es nativo y AudioTrack solo necesita su clase
     let _ = contexto;
-    nativa(&mut env, "nativeIniciar", || (), |_| protegido("nativeIniciar", (), || {
+    nativa(&mut env, "nativeIniciar", || (), |env| protegido("nativeIniciar", (), || {
+        #[cfg(not(target_os = "android"))]
+        let _ = env;
         #[cfg(target_os = "android")]
         {
+            salida::audiotrack::registrar_clase(env);
             android_logger::init_once(android_logger::Config::default().with_tag("NepantlaMotor").with_max_level(log::LevelFilter::Info));
         }
         registro().emitir(0, Modulo::Motor, Nivel::Info, codigo::MOTOR_INICIADO,
@@ -256,7 +259,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(mut
 }
 
 /// Empieza una sesión con el descriptor `fd` (el motor se queda con él).
-/// La salida es AAudio. `remuestreo`: JSON de `Remuestreador`
+/// La salida es AAudio, o AudioTrack si lo dice el plan. `remuestreo`: JSON de `Remuestreador`
 /// (vacío = ninguno). `salida`: JSON de `PlanSalida` del detector (vacío = sin plan: frecuencia
 /// del archivo o del mezclador, como antes; "PENDIENTE" = la app lo manda después con
 /// nativeFijarPlan y la sesión lo espera antes de abrir la salida). `token`: con qué número

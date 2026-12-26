@@ -320,7 +320,8 @@ pub struct Sesion {
     eq_altero_pista: AtomicBool,
     /// Token de la pista a la que se refiere `eq_altero_pista`
     eq_pista: AtomicU64,
-    pub backend: Backend,
+    /// Por dónde sale. Lo fija el plan, y vuelve a AAudio si AudioTrack no abre
+    backend: Mutex<Backend>,
     pub remuestreador: Remuestreador,
     pub inicio: Instant,
     pub fin_ms: AtomicU64,
@@ -450,9 +451,9 @@ const BUSQUEDA_MAXIMA_MS: u64 = 3_600_000_000;
 /// 0.15.0 #4/#6: formato que el plan pide para una pista (16 o 24 bits, float, entero de 32, o el de la
 /// pista en Avanzado); sin plan, entero de 32.
 pub fn formato_pedido(s: &Sesion, formato_muestra: Option<&str>) -> i32 {
-    match (s.backend, s.plan()) {
-        (Backend::AAudio, Some(p)) => p.formato_para(formato_muestra),
-        _ => crate::salida::codigos::FORMATO_I32,
+    match s.plan() {
+        Some(p) => p.formato_para(formato_muestra),
+        None => crate::salida::codigos::FORMATO_I32,
     }
 }
 
@@ -506,7 +507,7 @@ impl Sesion {
             bufer_bajo_ms: AtomicU64::new(BUFER_BAJO_MS),
             eq_altero_pista: AtomicBool::new(false),
             eq_pista: AtomicU64::new(0),
-            backend,
+            backend: Mutex::new(backend),
             remuestreador,
             inicio: Instant::now(),
             fin_ms: AtomicU64::new(0),
@@ -740,6 +741,7 @@ impl Sesion {
 
     /// Lo fija la app antes de arrancar (detector de salida)
     pub fn fijar_plan(&self, plan: Option<PlanSalida>) {
+        if let Some(p) = &plan { self.usar_backend(p.backend()); }
         *self.plan.lock().unwrap_or_else(|e| e.into_inner()) = plan;
         self.plan_pendiente.store(false, Relaxed);
         self.despertar();
@@ -748,6 +750,10 @@ impl Sesion {
     pub fn plan(&self) -> Option<PlanSalida> {
         self.plan.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
+
+    pub fn backend(&self) -> Backend { *self.backend.lock().unwrap_or_else(|e| e.into_inner()) }
+
+    fn usar_backend(&self, b: Backend) { *self.backend.lock().unwrap_or_else(|e| e.into_inner()) = b; }
 
     /// Ruta activa para la app («Mezclador 48 kHz»)
     pub fn ruta_salida(&self) -> serde_json::Value {
@@ -1384,9 +1390,10 @@ impl Sesion {
     /// Qué puede reportar la salida de esta sesión (Ninguno si no llegó a abrirse)
     fn capacidad(&self) -> CapacidadBackend {
         let abierta = self.con_datos(|d| d.salida.is_some()).unwrap_or(false);
-        match (abierta, self.backend) {
+        match (abierta, self.backend()) {
             (false, _) => CapacidadBackend::Ninguno,
             (true, Backend::AAudio) => CapacidadBackend::AAudio,
+            (true, Backend::AudioTrack) => CapacidadBackend::AudioTrack,
         }
     }
 
@@ -1460,6 +1467,9 @@ impl Sesion {
             "formato_entregado": salida.as_ref().and_then(|s| s.formato_aceptado.clone()),
             "frecuencia_pedida": remuestreo.as_ref().and_then(|r| r.frecuencia_pedida),
             "frecuencia_entregada": salida.as_ref().and_then(|s| s.frecuencia_aceptada),
+            // 0.34.6: por dónde sale de verdad, y a qué va su mezclador. null = no hay salida abierta
+            "backend": salida.as_ref().map(|_| self.backend()),
+            "mezclador_hz": salida.as_ref().and_then(|s| s.frecuencia_mezclador_sondeo),
             "salida_exacta": remuestreo.as_ref().and_then(|r| r.salida_exacta),
         })
     }
@@ -1495,7 +1505,7 @@ impl Sesion {
         let fin = self.fin_ms.load(Relaxed);
         json!({
             "sesion": self.id,
-            "backend": self.backend,
+            "backend": self.backend(),
             "estado": self.estado(),
             "motivo": motivo,
             "posicion_ms": self.posicion_ms(),
@@ -1562,7 +1572,7 @@ impl Sesion {
             version_esquema: informe::VERSION_ESQUEMA,
             version_motor: env!("CARGO_PKG_VERSION"),
             id_sesion: self.id,
-            backend_salida: serde_json::to_value(self.backend).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(),
+            backend_salida: serde_json::to_value(self.backend()).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(),
             duracion_sesion_ms: if fin > 0 { fin } else { self.inicio.elapsed().as_millis() as u64 },
             estado_final: serde_json::to_value(self.estado()).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(),
             motivo_terminacion: motivo,
@@ -1670,8 +1680,8 @@ impl Vigia {
             m.subdesbordamientos_backend.store(x.max(0) as i64, Relaxed);
             if x > self.xruns {
                 s.evento(Modulo::Salida, Nivel::Advertencia, codigo::SUBDESBORDAMIENTO_SISTEMA,
-                    format!("AAudio reporta {} subdesbordamientos nuevos", x - self.xruns),
-                    Some(json!({"total": x, "fuente": "AAudioStream_getXRunCount"})));
+                    format!("{} reporta {} subdesbordamientos nuevos", if s.backend() == Backend::AudioTrack { "AudioTrack" } else { "AAudio" }, x - self.xruns),
+                    Some(json!({"total": x, "fuente": if s.backend() == Backend::AudioTrack { "AudioTrack.getUnderrunCount" } else { "AAudioStream_getXRunCount" }})));
                 self.xruns = x;
                 if let Some(b) = flujo.and_then(|f| f.agrandar_bufer()) {
                     let hz = s.frecuencia_salida.load(Relaxed);
@@ -1753,7 +1763,7 @@ impl Vigia {
 }
 
 /// Abre la salida: (petición, consumidor del búfer, estado compartido) → flujo + lo que aceptó.
-/// En Android es AAudio; en las pruebas, una salida simulada.
+/// En Android es AAudio o AudioTrack; en las pruebas, una salida simulada.
 pub type AbrirSalida<'a> = dyn FnMut(Peticion, Lector, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> + 'a;
 
 /// Abre una pista (contenedor + decodificador) sin tocar el búfer ni la salida
@@ -2167,17 +2177,18 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
     let plan = s.plan();
     s.evento(Modulo::Salida, Nivel::Info, codigo::DISPOSITIVO_SALIDA_ELEGIDO,
         match &plan {
-            Some(p) => format!("Ruta {} a {destino} Hz con {}", p.nombre().to_lowercase(), s.backend.nombre()),
-            None => format!("Salida predeterminada de Android con {}", s.backend.nombre()),
+            Some(p) => format!("Ruta {} a {destino} Hz con {}", p.nombre().to_lowercase(), s.backend().nombre()),
+            None => format!("Salida predeterminada de Android con {}", s.backend().nombre()),
         },
         Some(json!({"frecuencia_mezclador_sondeo": mezclador, "plan": plan,
             "ultimo_sondeo": crate::salida::sondeo_en_cache().map(|x| x.a_json())})));
-    let rendimiento = plan.as_ref().map(|p| p.rendimiento()).unwrap_or(RENDIMIENTO_BAJA_LATENCIA);
+    // AudioTrack sale por el mezclador normal: no se le pide baja latencia
+    let rendimiento = if s.backend() == Backend::AudioTrack { RENDIMIENTO_NINGUNO } else { plan.as_ref().map(|p| p.rendimiento()).unwrap_or(RENDIMIENTO_BAJA_LATENCIA) };
     // Si el flujo de la sesión anterior quedó estacionado y no sirve (otra frecuencia,
     // formato o dispositivo), se cierra ya: la espera de liberación cuenta desde aquí
     let dispositivo = plan.as_ref().and_then(|p| p.dispositivo_id);
     crate::salida::preparar_apertura(&crate::salida::ClaveFlujo::de(&Peticion {
-        frecuencia: destino, canales: 2, rendimiento, formato, dispositivo,
+        frecuencia: destino, canales: 2, rendimiento, formato, dispositivo, backend: s.backend(),
     }));
     let intentos: &[i32] = match rendimiento {
         RENDIMIENTO_BAJA_LATENCIA => &[RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO],
@@ -2193,6 +2204,14 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
             Ok(salida) => return Ok(salida),
             Err(e) => e,
         };
+        // Una frecuencia que no es la del mezclador baja primero a esa (abrir_para_pista), todavía con AudioTrack
+        if s.backend() == Backend::AudioTrack && del_mezclador {
+            s.usar_backend(Backend::AAudio);
+            s.evento(Modulo::Salida, Nivel::Advertencia, codigo::AUDIOTRACK_NO_ABRIO,
+                format!("AudioTrack no abrió ({}): se sale por AAudio", error.mensaje),
+                Some(json!({"frecuencia": destino, "error": error.codigo, "mensaje": error.mensaje})));
+            return abrir_salida_para(s, destino, formato, mezclador, abrir);
+        }
         let Some(espera) = esperas.get(ronda).filter(|_| es_pasajero(&error)) else { return Err(error) };
         ronda += 1;
         s.evento(Modulo::Salida, Nivel::Advertencia, "SALIDA_REINTENTO",
@@ -2229,7 +2248,7 @@ fn intentar_abrir(s: &Sesion, destino: u32, formato: i32, formatos: &[i32], inte
     for (i, &fmt) in formatos.iter().enumerate() {
         for (n, &rend) in intentos.iter().enumerate() {
             let (productor, consumidor) = bufer::crear(muestras_bufer, destino);
-            let peticion = Peticion { frecuencia: destino, canales: 2, rendimiento: rend, formato: fmt, dispositivo };
+            let peticion = Peticion { frecuencia: destino, canales: 2, rendimiento: rend, formato: fmt, dispositivo, backend: s.backend() };
             match abrir(peticion, consumidor, s.compartido.clone()) {
                 Ok((flujo, info_salida)) => {
                     if i > 0 {
@@ -3258,8 +3277,8 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
     s.pasar_a(EstadoPipeline::Inicializando);
     let t0 = Instant::now();
     s.evento(Modulo::Motor, Nivel::Info, codigo::SESION_INICIADA,
-        format!("Sesión {} con {}", s.id, s.backend.nombre()),
-        Some(json!({"backend": s.backend})));
+        format!("Sesión {} con {}", s.id, s.backend().nombre()),
+        Some(json!({"backend": s.backend()})));
 
     // ---- Primera pista ----
     s.registrar_eq_pista(primera.token, primera.ganancia.as_ref());
@@ -3285,6 +3304,10 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
     esperar_plan(&s);
     // Frecuencia del mezclador: la del plan (caché de la app); si no hay, la del último sondeo.
     // Ya no se sondea en cada canción: solo al cambiar de dispositivo.
+    // AudioTrack sale por el mezclador normal, que puede ir a otra que el de baja latencia, medido por la app
+    if let Some(hz) = Some(()).filter(|_| s.backend() == Backend::AudioTrack).and_then(|_| crate::salida::mezclador_normal()) {
+        if let Some(p) = s.plan.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { p.mezclador_hz = Some(hz); }
+    }
     let mezclador = match s.plan().and_then(|p| p.mezclador_hz) {
         Some(m) => Some(m),
         None => mezclador(),
@@ -3542,7 +3565,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
     }
 }
 
-/// Corre la sesión en Android (salida AAudio)
+/// Corre la sesión en Android
 #[cfg(target_os = "android")]
 pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String, token: u64, ganancia: Option<crate::replaygain::PeticionGanancia>,
     dsd: crate::dsd::OpcionesDsd) {
