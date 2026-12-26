@@ -351,6 +351,9 @@ object AlmacenEq {
         }
     }
 
+    // Para los respaldos .nep: la base entera, en el hilo que guarda. Tras restaurar, la app se vuelve a abrir
+    internal suspend fun <T> respaldo(context: Context, tarea: (RespaldoEq) -> T): T = enHilo { tarea(RespaldoEq(base(context))) }
+
     suspend fun restablecerTodo(context: Context) = enHilo {
         borradores.clear()
         edicion(context).restablecerTodo()

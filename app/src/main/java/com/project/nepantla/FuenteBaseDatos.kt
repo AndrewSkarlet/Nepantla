@@ -183,12 +183,14 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
     }
 
     // Las pistas de los .cue y de los SACD, directo de la base (como `propia`: las pide la cola al restaurarse)
-    fun pistasDeCue(): Map<Long, Cancion> {
+    fun pistasDeCue(): Map<Long, Cancion> = discos().flatMap { it.pistas }.associateBy { it.id }
+
+    fun discos(): List<DiscoDeCue> {
         val h = tablas.hojas()
         val i = tablas.indices()
-        if (h.isEmpty() && i.isEmpty()) return emptyMap()
+        if (h.isEmpty() && i.isEmpty()) return emptyList()
         val musica = tablas.archivos().filter { it.presente && it.musica }.map(::cancionDe)
-        return discosDeCue(h, i, musica).flatMap { it.pistas }.associateBy { it.id }
+        return discosDeCue(h, i, musica)
     }
 
     private fun cancionDe(f: FilaVista): Cancion {

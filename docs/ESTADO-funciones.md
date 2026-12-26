@@ -10,6 +10,18 @@ el candado y ∞, en «A continuación», y las playlists automáticas, en Inici
 | 3 | Playlists automáticas | Lista | Conectada |
 | 4 | Hojas `.cue` e ISO de SACD | Lista | Conectada |
 
+## Respaldos `.nep`
+
+Pedido de Andrew, 26 de diciembre de 2026: exportar las configuraciones a un archivo `.nep` y poder restablecerlas. Hecho en la interfaz 1.6.1, en
+Ajustes › Respaldo. **Sin probar en un teléfono.** El formato, en [FORMATO_NEP.md](FORMATO_NEP.md).
+
+- **Interpretación de Claude, por confirmar con Andrew:** además de los ajustes lleva ecualizadores, favoritos, listas, historial, radio, correcciones de BPM y
+  tonalidad, audiolibros marcados, perfil e imágenes elegidas.
+- Restaurar **reemplaza**, no junta. Antes se guarda solo lo que había, y «Deshacer la última restauración» vuelve ahí. La app se vuelve a abrir.
+- Cada canción se busca por sus señas, no por su id. Las que falten se reconocen si llegan después; las pistas de `.cue` y SACD, no: se restaura otra vez.
+- Un ajuste nuevo va en `AJUSTES_NEP` o en `AJUSTES_FUERA` (`Respaldo.kt`). Si se olvida, falla `RespaldoTest`.
+- **Falta ver en un teléfono:** guardar en el teléfono y en la nube, restaurar en el mismo y en otro, que la app vuelva a abrirse sola, y deshacer.
+
 ## Radio, «Compartir letra» y ecualizador por dispositivo
 
 Decisión de Andrew, 25 de diciembre de 2026: lo que decía «Próximamente» no se esconde, se hace. En la radio, estaciones de muestra que se puedan borrar, y cada
@@ -26,7 +38,7 @@ diciembre); de «Compartir letra» y del ecualizador por dispositivo no ha dicho
 
 ## Fotos y descripciones de artistas y álbumes
 
-Pedido de Andrew, 26 de diciembre de 2026, para la RC. Hecho en la interfaz 1.6.0. **Sin probar en un teléfono ni contra los servicios de verdad:** las pruebas
+Pedido de Andrew, 26 de diciembre de 2026, para la RC. Hecho en la interfaz 1.6.1. **Sin probar en un teléfono ni contra los servicios de verdad:** las pruebas
 usan respuestas inventadas con la forma que documenta cada uno.
 
 - Apagado de fábrica: Ajustes › Biblioteca › Artistas › «Fotos y descripciones». Se consulta al abrir un artista o un álbum, o todos con «Descargar las que faltan».

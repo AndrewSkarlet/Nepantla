@@ -15,7 +15,7 @@ class SeccionesAjustesTest {
         val g = titulos(avanzado = false)
         assertEquals(listOf("Tú", "Sonido", "Entre teléfonos", "Tu app", "Información"), g.map { it.first })
         assertEquals(listOf(SeccionAjustes.AUDIO, SeccionAjustes.ECUALIZADOR), g[1].second)
-        assertEquals(listOf(SeccionAjustes.BIBLIOTECA, SeccionAjustes.APARIENCIA), g[3].second)
+        assertEquals(listOf(SeccionAjustes.BIBLIOTECA, SeccionAjustes.APARIENCIA, SeccionAjustes.RESPALDO), g[3].second)
     }
 
     @Test

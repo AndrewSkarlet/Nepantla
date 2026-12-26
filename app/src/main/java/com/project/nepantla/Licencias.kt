@@ -251,6 +251,13 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "Tus archivos de música no se incluyen automáticamente en estas copias de seguridad.",
         "Puedes administrar o desactivar los respaldos desde los ajustes de Android."
     ),
+    "Respaldos .nep" to listOf(
+        "Puedes guardar un archivo .nep con tus ajustes, ecualizadores, favoritos, listas, historial, estaciones de radio, perfil e imágenes elegidas.",
+        "Solo se crea cuando tú lo pides, en el lugar que eliges. Nepantla no lo envía a nadie.",
+        "El archivo no va cifrado. Incluye los nombres y las carpetas de las canciones que aparecen en tus listas, favoritos e historial, y los nombres de los dispositivos de audio con ecualizador propio.",
+        "No incluye tus archivos de música ni los dispositivos vinculados.",
+        "Al restaurar, Nepantla conserva en tu teléfono una copia de lo que tenías, para que puedas deshacerlo."
+    ),
     "Permisos" to listOf(
         "Nepantla solicita permisos únicamente cuando una función los necesita.",
         "- Música y audio: para encontrar y reproducir tu biblioteca musical.",

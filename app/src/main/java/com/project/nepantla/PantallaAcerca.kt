@@ -88,6 +88,7 @@ val CREDITOS_MOTOR = listOf(
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
     "Interfaz 1.6.1" to listOf(
+        "Ajustes › Respaldo: guarda en un archivo .nep tus ajustes, ecualizadores, favoritos, listas e historial, y restáuralos en este teléfono o en otro.",
         "Fotos y descripciones de artistas y álbumes, con su fuente y su licencia. Vienen apagadas: se encienden en Ajustes › Biblioteca › Artistas.",
         "Con esa opción, los álbumes sin portada, como las ISO de SACD, también la buscan en internet.",
         "Vuelve el botón para borrar los datos de MusicBrainz, que no se veía.",
