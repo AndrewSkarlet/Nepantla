@@ -351,6 +351,23 @@ object MotorNepantla {
         }
     }
 
+    // Un DAC USB: sus descriptores y, con la conexión abierta, sus frecuencias y su volumen (UsbDac.kt). Fuera del hilo principal
+    fun usbLeer(descriptores: ByteArray, fd: Int = -1): JSONObject? {
+        if (!disponible) return null
+        return runCatching { JSONObject(nativeUsbLeer(descriptores, fd)) }.getOrNull()
+    }
+
+    // USB exclusivo (UsbDac.kt). Entrar y salir hablan con el DAC: fuera del hilo principal
+    fun usbEntrar(descriptores: ByteArray, fd: Int): JSONObject? = if (!disponible) null else runCatching { JSONObject(nativeUsbEntrar(descriptores, fd)) }.getOrNull()
+    fun usbSalir() { if (disponible) runCatching { nativeUsbSalir() } }
+    fun usbVolumen(centesimas: Int) { if (disponible) runCatching { nativeUsbVolumen(centesimas) } }
+    fun usbEstado(): JSONObject? = if (!disponible) null else runCatching { nativeUsbEstado().takeIf { it.isNotEmpty() }?.let(::JSONObject) }.getOrNull()
+
+    @Keep private external fun nativeUsbEntrar(descriptores: ByteArray, fd: Int): String
+    @Keep private external fun nativeUsbSalir()
+    @Keep private external fun nativeUsbVolumen(centesimas: Int)
+    @Keep private external fun nativeUsbEstado(): String
+    @Keep private external fun nativeUsbLeer(descriptores: ByteArray, fd: Int): String
     @Keep private external fun nativeMetadatos(fd: Int, extension: String): String
     @Keep private external fun nativePortada(fd: Int, extension: String): ByteArray?
     @Keep private external fun nativeIniciar(contexto: Context)

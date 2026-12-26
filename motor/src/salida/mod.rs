@@ -403,6 +403,8 @@ pub fn abrir(
     consumidor: Lector,
     compartido: Arc<Compartido>,
 ) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
+    // En USB exclusivo, el DAC o nada: nunca pasa a la bocina
+    if let Some(e) = crate::usb::exclusivo::activo() { return crate::usb::exclusivo::abrir(e, peticion, consumidor, compartido); }
     match peticion.backend {
         Backend::AAudio => aaudio::abrir(peticion, consumidor, compartido),
         Backend::AudioTrack => audiotrack::abrir(peticion, consumidor, compartido),

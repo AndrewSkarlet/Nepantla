@@ -1,0 +1,271 @@
+package com.project.nepantla
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbInterface
+import android.hardware.usb.UsbManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.concurrent.thread
+import kotlin.coroutines.resume
+
+// ---------- DAC USB (motor/usb-exclusivo, bloque 1) ----------
+//
+// Qué es el DAC conectado y qué acepta, y el modo exclusivo (bloque 2): Nepantla le manda la música directo. Lo hace Core (motor/src/usb);
+// aquí, lo de Android: el permiso, tomarlo y soltarlo. En Nepantla Depuración.
+//
+// Quitárselo a Android lo deja mudo hasta reconectarlo (docs/ESTADO-usb.md): al salir se pide.
+
+object UsbDac {
+    // Lo último leído, para la pantalla y para «Exportar reporte»
+    var informe by mutableStateOf<List<String>>(emptyList())
+        private set
+    var aviso by mutableStateOf<String?>(null)
+        private set
+    var ocupado by mutableStateOf(false)
+        private set
+    private val turno = Mutex()
+
+    private fun manager(c: Context) = c.getSystemService(Context.USB_SERVICE) as? UsbManager
+    private fun interfaces(d: UsbDevice): List<UsbInterface> = (0 until d.interfaceCount).map(d::getInterface).filter { it.interfaceClass == UsbConstants.USB_CLASS_AUDIO }
+    private fun conectado(c: Context): UsbDevice? = manager(c)?.deviceList?.values?.firstOrNull { interfaces(it).isNotEmpty() }
+
+    // Solo lo que declara: Android no lo suelta y la música no se corta. Quitárselo deja mudo el teléfono hasta reconectarlo (docs/ESTADO-usb.md).
+    // En el hilo principal
+    suspend fun leer(c: Context) {
+        if (!turno.tryLock()) return
+        ocupado = true
+        aviso = null
+        try {
+            val app = c.applicationContext
+            val d = conectado(app) ?: return fallo("No hay ningún DAC USB conectado")
+            if (!permitido(app, d)) return fallo("Sin permiso para usar el DAC. Si lo diste, revisa que el micrófono no esté apagado en los ajustes de privacidad de Android")
+            val (lineas, queja) = withContext(Dispatchers.IO) { runCatching { abrir(app, d) }.getOrElse { emptyList<String>() to "No se pudo leer el DAC (${it.javaClass.simpleName})" } }
+            informe = lineas
+            aviso = queja
+            DiagnosticoReproduccion.registrar("USB", if (queja == null) NivelDiag.INFO else NivelDiag.ADVERTENCIA, "DAC_USB", queja ?: lineas.take(2).joinToString(" · "))
+        } finally {
+            ocupado = false
+            turno.unlock()
+        }
+    }
+
+    // ----- Modo exclusivo -----
+
+    // El nombre del DAC mientras Nepantla lo tiene; null = apagado. Siempre empieza apagado
+    var exclusivo by mutableStateOf<String?>(null)
+        private set
+    // De 0 (mudo) a PASOS_VOLUMEN. Cada entrada empieza bajo
+    var volumen by mutableStateOf(VOLUMEN_INICIAL)
+        private set
+    private class Tomado(val con: UsbDeviceConnection, val dispositivo: UsbDevice, val interfaces: List<UsbInterface>, val app: Context, val oyente: BroadcastReceiver)
+    private var tomado: Tomado? = null
+
+    private fun reproductor() = ReproductorNepantla.activo?.get()
+
+    // En el hilo principal
+    suspend fun entrar(c: Context) {
+        if (exclusivo != null || !turno.tryLock()) return
+        ocupado = true
+        aviso = null
+        try {
+            val app = c.applicationContext
+            val d = conectado(app) ?: return fallo("No hay ningún DAC USB conectado")
+            if (!permitido(app, d)) return fallo("Sin permiso para usar el DAC")
+            // Que no siga por la bocina al quitárselo a Android
+            reproductor()?.pause()
+            val nombre = d.productName?.trim()?.ifEmpty { null } ?: "DAC USB"
+            val (t, queja) = withContext(Dispatchers.IO) { runCatching { tomar(app, d) }.getOrElse { null to "No se pudo usar el DAC (${it.javaClass.simpleName}). $RECONECTAR" } }
+            if (t == null) return fallo(queja ?: RECONECTAR)
+            tomado = t
+            volumen = VOLUMEN_INICIAL
+            ContextCompat.registerReceiver(app, t.oyente, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED), ContextCompat.RECEIVER_EXPORTED)
+            exclusivo = nombre
+            DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_EXCLUSIVO", "$nombre: directo, a 24 bits y 48 kHz")
+            reproductor()?.alCambiarUsb()
+        } finally {
+            ocupado = false
+            turno.unlock()
+        }
+    }
+
+    private fun tomar(app: Context, d: UsbDevice): Pair<Tomado?, String?> {
+        val con = manager(app)?.openDevice(d) ?: return null to "Android no dejó abrir el DAC"
+        val tomadas = ArrayList<UsbInterface>()
+        var bien = false
+        try {
+            val bytes = con.rawDescriptors ?: return null to "El DAC no dijo qué es"
+            val control = MotorNepantla.usbLeer(bytes)?.optJSONObject("dac")?.optInt("interfaz_control") ?: return null to "El motor no pudo leer el DAC"
+            val porId = interfaces(d).associateBy { it.id }
+            for (id in ordenDeToma(porId.keys.toList(), control)) {
+                if (!con.claimInterface(porId.getValue(id), true)) return null to "Android no soltó el DAC. $RECONECTAR"
+                tomadas += porId.getValue(id)
+            }
+            val estado = MotorNepantla.usbEntrar(bytes, con.fileDescriptor)
+            estado?.optJSONObject("error")?.let { return null to "${it.optString("mensaje")}. $RECONECTAR" }
+            if (estado == null) return null to "El motor no contestó. $RECONECTAR"
+            bien = true
+            val oyente = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) {
+                    // Se mira si sigue, no lo que traiga el aviso
+                    if (manager(app)?.deviceList?.containsKey(d.deviceName) != true) salir(seFue = true)
+                }
+            }
+            return Tomado(con, d, tomadas, app, oyente) to null
+        } finally {
+            if (!bien) { MotorNepantla.usbSalir(); soltar(con, tomadas) }
+        }
+    }
+
+    private fun soltar(con: UsbDeviceConnection, tomadas: List<UsbInterface>) {
+        // Al revés de como se tomaron, con la de control al final
+        tomadas.asReversed().forEach { runCatching { con.releaseInterface(it) } }
+        runCatching { con.close() }
+    }
+
+    // `seFue`: se desconectó el cable. En el hilo principal
+    fun salir(seFue: Boolean = false) {
+        val t = tomado ?: return
+        tomado = null
+        val nombre = exclusivo
+        // Primero la pausa: nada pasa a la bocina
+        reproductor()?.pausarPorUsb()
+        exclusivo = null
+        aviso = if (seFue) "Se desconectó $nombre" else RECONECTAR
+        runCatching { t.app.unregisterReceiver(t.oyente) }
+        DiagnosticoReproduccion.registrar("USB", if (seFue) NivelDiag.ADVERTENCIA else NivelDiag.INFO, "USB_EXCLUSIVO", if (seFue) "$nombre se desconectó: en pausa" else "$nombre: se soltó")
+        // Callar el DAC espera a que termine lo que va en camino
+        thread(name = "nepantla-usb-salir") {
+            MotorNepantla.usbSalir()
+            soltar(t.con, t.interfaces)
+            Handler(Looper.getMainLooper()).post { reproductor()?.alCambiarUsb() }
+        }
+    }
+
+    // Core dice que ya no lo encuentra, aunque Android todavía no avise
+    fun siSePerdio(): Boolean {
+        if (exclusivo == null || MotorNepantla.usbEstado()?.optBoolean("perdido") != true) return false
+        salir(seFue = true)
+        return true
+    }
+
+    // En el hilo principal
+    fun fijarVolumen(paso: Int) {
+        if (exclusivo == null) return
+        volumen = paso.coerceIn(0, PASOS_VOLUMEN)
+        MotorNepantla.usbVolumen(centesimasDe(volumen))
+    }
+
+    // La salida mientras dure: es la del DAC, y no la que diga Android
+    fun plan(): ReglaSalida.Plan? = exclusivo?.let { ReglaSalida.Plan(48_000, "$it (USB exclusivo)", "Directo al DAC por USB, sin el mezclador de Android", flotante = false, bits24 = true) }
+
+    private fun fallo(texto: String) { informe = emptyList(); aviso = texto }
+
+    // Lo que se muestra, y la queja si algo salió mal
+    private fun abrir(app: Context, d: UsbDevice): Pair<List<String>, String?> {
+        val con = manager(app)?.openDevice(d) ?: return emptyList<String>() to "Android no dejó abrir el DAC"
+        try {
+            val bytes = con.rawDescriptors ?: return emptyList<String>() to "El DAC no dijo qué es"
+            val nombre = d.productName?.trim()?.ifEmpty { null } ?: "DAC USB"
+            val leido = MotorNepantla.usbLeer(bytes) ?: return emptyList<String>() to "El motor no está disponible"
+            return textoDac(nombre, leido) to leido.optJSONObject("error")?.optString("mensaje")
+        } finally { con.close() }
+    }
+
+    private suspend fun permitido(app: Context, d: UsbDevice): Boolean {
+        val m = manager(app) ?: return false
+        if (m.hasPermission(d)) return true
+        return suspendCancellableCoroutine { sigue ->
+            val oyente = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) {
+                    runCatching { app.unregisterReceiver(this) }
+                    // Se le pregunta a Android, no a lo que traiga el aviso
+                    if (sigue.isActive) sigue.resume(m.hasPermission(d))
+                }
+            }
+            ContextCompat.registerReceiver(app, oyente, IntentFilter(PERMISO), ContextCompat.RECEIVER_NOT_EXPORTED)
+            sigue.invokeOnCancellation { runCatching { app.unregisterReceiver(oyente) } }
+            // Android le agrega la respuesta: tiene que poder cambiarse. Con el paquete puesto, solo llega a esta app
+            val cambiable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+            m.requestPermission(d, PendingIntent.getBroadcast(app, 0, Intent(PERMISO).setPackage(app.packageName), cambiable))
+        }
+    }
+
+    private const val PERMISO = "com.project.nepantla.PERMISO_USB"
+}
+
+private fun JSONArray?.lista(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+private fun dB(v: Double) = String.format(Locale.US, "%.1f dB", v).replace('-', '−')
+
+const val RECONECTAR = "Desconecta el DAC y vuelve a conectarlo para oírlo otra vez con Android"
+const val PASOS_VOLUMEN = 30
+// −40 dB: el mismo con el que Core deja el DAC al entrar
+const val VOLUMEN_INICIAL = 10
+
+// 2 dB por paso, de −58 a 0. 0 = mudo
+fun centesimasDe(paso: Int): Int = if (paso <= 0) Int.MIN_VALUE else (paso.coerceAtMost(PASOS_VOLUMEN) - PASOS_VOLUMEN) * 200
+fun textoVolumen(paso: Int): String = if (paso <= 0) "Mudo" else "${-centesimasDe(paso) / 100}".let { if (it == "0") "0 dB, el máximo" else "−$it dB" }
+
+// Todas las del audio, y la de control primero: si se tomara solo una, el controlador de Android se quedaría a medias
+fun ordenDeToma(interfaces: List<Int>, control: Int): List<Int> = interfaces.distinct().sortedBy { if (it == control) -1 else it }
+
+// Lo que dijo Core, en palabras. Vacío si no se pudo leer
+fun textoDac(nombre: String, j: JSONObject): List<String> {
+    val d = j.optJSONObject("dac") ?: return emptyList()
+    val consulta = j.optJSONObject("consulta")
+    val c = j.optJSONObject("compatible")
+    val veredicto = when { c == null || c.isNull("si") -> "Todavía no se sabe si sirve"; c.optBoolean("si") -> "Sirve para el modo exclusivo"; else -> "No sirve para el modo exclusivo" }
+    fun hexa(k: String) = String.format(Locale.US, "%04X", d.optInt(k))
+    return buildList {
+        add("$nombre · ${d.optString("clase").replace("Uac", "USB Audio ")} · ${hexa("fabricante")}:${hexa("producto")}")
+        add("$veredicto: ${c?.optString("motivo")}")
+        d.optJSONArray("salidas").lista().forEach { s ->
+            val formato = when (s.optString("formato")) { "PCM" -> "${s.optInt("bits")} bits"; "FLOTANTE" -> "${s.optInt("bits")} bits flotante"; "DSD" -> "DSD"; else -> "otro formato" }
+            val ritmo = when (s.optJSONObject("extremo")?.optString("sincronia")) {
+                "ASINCRONO" -> "el DAC lleva el ritmo" + if (s.isNull("retorno")) ", sin retorno" else ""
+                "ADAPTATIVO" -> "el DAC sigue al teléfono"
+                "SINCRONO" -> "va con el reloj del USB"
+                else -> "no dice quién lleva el ritmo"
+            }
+            add("Salida ${s.optInt("interfaz")}.${s.optInt("alterno")}: $formato, ${s.optInt("canales")} canales, ${textoFrecuencias(s, consulta)}; $ritmo")
+        }
+        val volumen = consulta?.optJSONArray("volumen").lista()
+        val tiene = d.optJSONArray("salidas").lista().any { s -> s.optJSONArray("volumen").lista().any { (it.optJSONArray("canales")?.length() ?: 0) > 0 } }
+        volumen.forEach { v ->
+            val canal = v.optInt("canal").let { if (it == 0) "de todos los canales" else "del canal $it" }
+            val ahora = if (v.isNull("actual_db")) "en silencio" else "en ${dB(v.optDouble("actual_db"))}"
+            add("Volumen $canal: $ahora, de ${dB(v.optDouble("minimo_db"))} a ${dB(v.optDouble("maximo_db"))}" + if (v.optBoolean("silenciado")) ", silenciado" else "")
+        }
+        if (volumen.isEmpty()) add(if (tiene) "Tiene su propio volumen" else "Sin volumen propio: lo bajaría Nepantla")
+        if (d.optBoolean("graba")) add("También tiene micrófono, que no se usa")
+        consulta?.optJSONArray("errores")?.let { e -> (0 until e.length()).forEach { add("No contestó: ${e.optString(it)}") } }
+    }
+}
+
+private fun textoFrecuencias(salida: JSONObject, consulta: JSONObject?): String {
+    fun rango(a: Int, b: Int) = if (a == b) textoKhz(a) else "de ${textoKhz(a)} a ${textoKhz(b)}"
+    // Core manda {"LISTA":[…]}, {"RANGO":{…}}, {"DEL_RELOJ":n} o "NO_DICE"
+    val f = salida.optJSONObject("frecuencias") ?: return "no dice sus frecuencias"
+    f.optJSONArray("LISTA")?.let { l -> return (0 until l.length()).joinToString(", ") { textoKhz(l.optInt(it)) } }
+    f.optJSONObject("RANGO")?.let { return rango(it.optInt("minima"), it.optInt("maxima")) }
+    val rangos = consulta?.optJSONObject("relojes")?.optJSONObject(f.optInt("DEL_RELOJ").toString())?.optJSONArray("rangos") ?: return "frecuencias por saber"
+    return (0 until rangos.length()).mapNotNull { rangos.optJSONArray(it) }.joinToString(", ") { rango(it.optInt(0), it.optInt(1)) }
+}

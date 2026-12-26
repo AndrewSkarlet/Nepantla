@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -233,6 +234,30 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
     if (Depuracion.grabacion) Box(Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) { TarjetaGrabacion(onHistorial = null) }
     if (verHistorial) HistorialDiagnostico(onCerrar = { verHistorial = false })
 
+    SeccionDeFilas("DAC USB") {
+        fila("leer-dac") {
+            FilaAjuste(
+                "Leer el DAC", UsbDac.aviso ?: "Qué formatos acepta y si servirá para el modo exclusivo. Todavía no suena por ahí", habilitada = !UsbDac.ocupado,
+                onClick = { alcance.launch { UsbDac.leer(context) } }, icono = R.drawable.ic_usb
+            )
+        }
+        if (UsbDac.informe.isNotEmpty()) fila("dac") { FilaAjuste(UsbDac.informe.first(), UsbDac.informe.drop(1).joinToString("\n")) }
+        fila("exclusivo") {
+            FilaInterruptor(
+                "Modo exclusivo (prototipo)",
+                UsbDac.exclusivo?.let { "$it, directo a 24 bits y 48 kHz. Al apagarlo hay que reconectar el DAC" } ?: "Empieza bajo: quítate los audífonos la primera vez. Android se queda sin ese DAC",
+                UsbDac.exclusivo != null, icono = R.drawable.ic_waveform
+            ) { si -> if (si) alcance.launch { UsbDac.entrar(context) } else UsbDac.salir() }
+        }
+        if (UsbDac.exclusivo != null) fila("volumen-dac") {
+            FilaAjuste("Volumen: ${textoVolumen(UsbDac.volumen)}", "También con las teclas y la barra del reproductor", icono = R.drawable.ic_volume_up) {
+                OutlinedButton(onClick = { ReproductorEnUso.fijarVolumenRemoto(UsbDac.volumen - 1) }) { Text("−") }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = { ReproductorEnUso.fijarVolumenRemoto(UsbDac.volumen + 1) }) { Text("+") }
+            }
+        }
+    }
+
     SeccionDeFilas("Consumo") {
         fila("medir") {
             FilaAjuste(
@@ -356,6 +381,7 @@ private suspend fun exportar(context: Context, v: VistaMotor?) {
                 appendLine("Carga: ${v?.carga?.let { "%.1f".format(Locale.US, it) + " %" } ?: SIN_MEDIDA}")
                 appendLine("\nPEDIDO Y OBTENIDO"); pedidoYObtenido(v?.foto).forEach { appendLine("${it.nombre}: ${it.pedido} → ${it.obtenido}") }
                 contadores(v?.foto).forEach { g -> appendLine("\n${g.titulo.uppercase()}"); g.filas.forEach { (a, b) -> appendLine("$a: $b") } }
+                if (UsbDac.informe.isNotEmpty() || UsbDac.aviso != null) { appendLine("\nDAC USB"); UsbDac.informe.forEach { appendLine(it) }; UsbDac.aviso?.let { appendLine(it) } }
                 if (Consumo.mediciones.isNotEmpty()) { appendLine("\nCONSUMO"); Consumo.mediciones.forEach { appendLine(textoMedicion(it)); appendLine(detalleMedicion(it)) } }
                 appendLine("\nCONSOLA"); v?.lineas.orEmpty().takeLast(500).forEach { appendLine("${hora(it.ms)} ${it.fuente.titulo} ${it.codigo} ${it.texto}") }
             }
