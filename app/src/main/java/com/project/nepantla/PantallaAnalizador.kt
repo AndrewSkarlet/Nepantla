@@ -28,6 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -320,6 +321,15 @@ private fun DialogoCorregir(cancion: Cancion, cerrar: () -> Unit) {
                     supportingText = { Text(if (bpmMal) "Un número de 20 a 400" else de(p.bpm, p.bpm?.let { textoBpm(it.valor) })) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
+                // Con el resultado a la vista. Solo llenan el campo: nada cambia hasta «Guardar»
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((signo, veces) in listOf("÷2" to 0.5, "×2" to 2.0)) {
+                        val otro = bpmPorVeces(bpm, p.bpm?.valor, veces)?.let(::textoBpm)
+                        OutlinedButton({ otro?.let { bpm = it } }, Modifier.weight(1f), enabled = otro != null) {
+                            Text(if (otro == null) signo else "$signo = $otro", maxLines = 1)
+                        }
+                    }
+                }
                 OutlinedTextField(
                     tono, { tono = it }, label = { Text("Tonalidad") }, isError = tonoMal, singleLine = true, shape = CircleShape,
                     supportingText = {

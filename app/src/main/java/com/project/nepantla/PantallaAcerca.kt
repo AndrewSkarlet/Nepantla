@@ -96,6 +96,7 @@ val NOVEDADES = listOf(
     "Nepantla 0.8.0 Beta" to listOf(
         "Todo junto en una sola app: el modo USB exclusivo (prototipo, en Nepantla Depuración), los temas, el reporte completo y los arreglos del motor."
     ),
+    "Interfaz 0.11.1" to listOf("Al corregir el BPM de una canción, «÷2» y «×2» lo cambian a la mitad o al doble con un toque."),
     "Interfaz 0.11.0" to listOf("«Exportar reporte» dice también qué DAC está conectado y cómo va el modo USB exclusivo."),
     "Nepantla 0.7.0 Beta" to listOf(
         "Temas: cambia los colores, el fondo, la letra, las esquinas y la portada de fondo de toda la app.",

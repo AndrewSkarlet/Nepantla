@@ -34,6 +34,11 @@ val BPM_VALIDOS = 20.0..400.0
 // «128», «127,98». null = no es un BPM
 fun leerBpmEscrito(texto: String): Double? = texto.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in BPM_VALIDOS }
 
+// El BPM escrito, o el que vale hoy si el campo está vacío, al doble o a la mitad: es como más se equivoca el detector. null = no hay, o
+// se sale de lo válido
+fun bpmPorVeces(escrito: String, actual: Double?, veces: Double): Double? =
+    (if (escrito.isBlank()) actual else leerBpmEscrito(escrito))?.let { it * veces }?.takeIf { it in BPM_VALIDOS }
+
 fun textoBpm(v: Double): String = String.format(java.util.Locale.US, "%.1f", v).removeSuffix(".0")
 
 // ---------- Lo corregido a mano ----------
