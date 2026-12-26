@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import androidx.compose.foundation.Image
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -25,6 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.project.nepantla.artistas.Artista
+import com.project.nepantla.artistas.FuenteFotografiaExterna
+import com.project.nepantla.artistas.FuentePortadaDeAlbum
 import com.project.nepantla.artistas.ImagenArtista
 import com.project.nepantla.artistas.resolutorPredeterminado
 import kotlinx.coroutines.Dispatchers
@@ -81,24 +85,34 @@ object ImagenesArtistaPropias {
     }
 }
 
-// Lo que hay que dibujar para un artista: la portada de una canción, un mapa de bits propio o nada
-class ImagenResuelta(val idCancion: Long?, val bitmap: ImageBitmap?, val tipo: ImagenArtista)
+// Lo que hay que dibujar para un artista: la portada de una canción, un mapa de bits (propio o de internet) o nada.
+// `idColor`: la canción de la que sale el color de su página; con foto de internet, la de uno de sus álbumes
+class ImagenResuelta(val idCancion: Long?, val bitmap: ImageBitmap?, val tipo: ImagenArtista, val idColor: Long? = idCancion)
+
+const val LADO_FOTO_GRANDE = 960
+private const val LADO_FOTO = 320
 
 @Composable
-fun rememberImagenArtista(artista: Artista): ImagenResuelta {
+fun rememberImagenArtista(artista: Artista, ladoFoto: Int = LADO_FOTO): ImagenResuelta {
     val context = LocalContext.current
     val ids = ImagenesArtistaPropias.ids
     val version = ImagenesArtistaPropias.version
     val usarPortadas = AjustesArtistas.usarPortadasDeAlbum
-    val tipo = remember(artista, ids, usarPortadas) {
-        resolutorPredeterminado({ it in ids }, { usarPortadas }).resolver(artista)
+    val conFoto = FichasInternet.deArtista(artista)?.conImagen == true
+    val tipo = remember(artista, ids, usarPortadas, conFoto) {
+        val deInternet = FuenteFotografiaExterna { if (conFoto) ImagenArtista.Externa("Wikimedia Commons", it.clave) else null }
+        resolutorPredeterminado({ it in ids }, { usarPortadas }, listOf(deInternet)).resolver(artista)
     }
-    val bitmap by produceState<ImageBitmap?>(null, tipo, version) {
-        value = if (tipo is ImagenArtista.Personalizada) {
-            withContext(Dispatchers.IO) { ImagenesArtistaPropias.cargar(context, artista.id) }
-        } else null
+    val bitmap by produceState<ImageBitmap?>((tipo as? ImagenArtista.Externa)?.let { FichasInternet.fotoEnMemoria(it.referencia, ladoFoto) }, tipo, version) {
+        value = when (tipo) {
+            is ImagenArtista.Personalizada -> withContext(Dispatchers.IO) { ImagenesArtistaPropias.cargar(context, artista.id) }
+            is ImagenArtista.Externa -> FichasInternet.foto(context, tipo.referencia, ladoFoto)
+            else -> null
+        }
     }
-    return ImagenResuelta((tipo as? ImagenArtista.PortadaDeAlbum)?.idCancion, bitmap, tipo)
+    val idCancion = (tipo as? ImagenArtista.PortadaDeAlbum)?.idCancion
+    val idColor = idCancion ?: if (conFoto && tipo is ImagenArtista.Externa) remember(artista) { FuentePortadaDeAlbum.elegirPortada(artista)?.idCancion } else null
+    return ImagenResuelta(idCancion, bitmap, tipo, idColor)
 }
 
 // La imagen de un artista con la forma que se le pida (galleta, círculo…) y marcador con la inicial
@@ -109,12 +123,15 @@ fun ImagenDeArtista(
     forma: Shape,
     modifier: Modifier = Modifier,
     rellenar: Boolean = false,
-    resolucionMax: Int = 256
+    resolucionMax: Int = 256,
+    ladoFoto: Int = LADO_FOTO
 ) {
-    val r = rememberImagenArtista(artista)
+    val r = rememberImagenArtista(artista, ladoFoto)
     if (r.bitmap != null) {
         Image(
             r.bitmap, null, contentScale = ContentScale.Crop,
+            // En una foto vertical la cara está arriba: centrada se cortaría
+            alignment = if (r.tipo is ImagenArtista.Externa) BiasAlignment(0f, -0.6f) else Alignment.Center,
             modifier = modifier.then(if (rellenar) Modifier.fillMaxSize() else Modifier.size(tamano)).clip(forma)
         )
     } else {

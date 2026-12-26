@@ -24,6 +24,7 @@ import java.io.File
 
 // ---------- MusicBrainz en el teléfono (opcional) ----------
 //
+// Las fotos y las descripciones son otra opción, y pasan por FichasInternet.kt.
 // Todo pasa por aquí y solo si el usuario enciende «Enriquecer información con MusicBrainz» y
 // pulsa Iniciar. La biblioteca nunca espera a este servicio. Lo único que sale del teléfono es el
 // nombre normalizado de un artista y, solo para desempatar, hasta 3 títulos de sus álbumes.
@@ -32,7 +33,7 @@ object EnriquecimientoArtistas {
     private var almacen: AlmacenMusicBrainz? = null
     private var colaInterna: ColaEnriquecimiento? = null
     // Un limitador para toda la app: respeta el ritmo aunque se reinicie la cola
-    private val limitador = LimitadorRitmo()
+    internal val limitador = LimitadorRitmo()
 
     @Synchronized
     fun almacen(context: Context): AlmacenMusicBrainz =
@@ -89,6 +90,19 @@ object EnriquecimientoArtistas {
     // Lo que ya calculó la lectura de la biblioteca, salvo que MusicBrainz haya confirmado algo
     fun resolver(context: Context, datos: DatosBiblioteca): BibliotecaArtistas =
         if (firma(context) == 0) datos.artistas else agrupar(context, datos.unicas, datos.albumes)
+
+    // El identificador de un solo artista, con las mismas reglas y sin repetir lo ya consultado. null = no se sabe quién es
+    suspend fun identificar(context: Context, artista: com.project.nepantla.artistas.Artista): String? {
+        val guardado = almacen(context)
+        val ahora = System.currentTimeMillis()
+        if (!guardado.pendiente(artista.clave, ahora)) return guardado[artista.clave]?.takeIf { it.estado == EstadoMB.RESUELTO }?.mbid
+        val cliente = ClienteLimitado(ClienteMusicBrainzHttp(ClienteMusicBrainzHttp.agente(BuildConfig.VERSION_NAME)), limitador)
+        val entrada = ResolutorMusicBrainz(cliente).resolver(
+            artista.clave, artista.albumes.map { it.nombre }.filter { it.isNotBlank() }.distinct().take(3), ahora, guardado[artista.clave]?.intentos ?: 0
+        )
+        guardado.guardar(entrada)
+        return entrada.mbid
+    }
 
     fun pausar(context: Context) = cola(context).pausar()
     fun reanudar(context: Context) = cola(context).reanudar()

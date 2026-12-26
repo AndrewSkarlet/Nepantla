@@ -145,6 +145,9 @@ object PreferenciasVisuales {
 private val semillasCalculadas = java.util.concurrent.ConcurrentHashMap<Long, Int>()
 private const val SIN_COLOR = 0
 
+// `todas` = false: solo las que no tenían portada
+internal fun olvidarSemillas(todas: Boolean) { if (todas) semillasCalculadas.clear() else semillasCalculadas.values.removeAll { it == SIN_COLOR } }
+
 @Composable
 fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -155,7 +158,7 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
     // Color "semilla" de la portada; null = usar los colores normales del tema
     val estilo = PreferenciasVisuales.estilo
     val origen = PreferenciasVisuales.origenColor
-    val dePortada by produceState<Color?>(initialValue = null, idCancion, estilo, origen) {
+    val dePortada by produceState<Color?>(initialValue = null, idCancion, estilo, origen, Caratulas.version) {
         value = if (idCancion != null && origen == OrigenColor.PORTADA) {
             val guardado = semillasCalculadas[idCancion]
             if (guardado != null) {
@@ -426,7 +429,7 @@ fun rememberSemillaPortada(id: Long?): Color? {
     // Con los colores del sistema o los de Nepantla, todas las pantallas llevan el mismo
     val origen = PreferenciasVisuales.origenColor
     if (origen != OrigenColor.PORTADA) return semillaFija(context, origen)
-    val semilla by produceState<Color?>(initialValue = id?.let { semillasCalculadas[it] }?.takeIf { it != SIN_COLOR }?.let { Color(it) }, id, PreferenciasVisuales.estilo) {
+    val semilla by produceState<Color?>(initialValue = id?.let { semillasCalculadas[it] }?.takeIf { it != SIN_COLOR }?.let { Color(it) }, id, PreferenciasVisuales.estilo, Caratulas.version) {
         value = if (id == null) null else {
             val guardado = semillasCalculadas[id]
             if (guardado != null) {

@@ -87,7 +87,10 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
-    "Interfaz 1.5.6" to listOf(
+    "Interfaz 1.6.1" to listOf(
+        "Fotos y descripciones de artistas y álbumes, con su fuente y su licencia. Vienen apagadas: se encienden en Ajustes › Biblioteca › Artistas.",
+        "Con esa opción, los álbumes sin portada, como las ISO de SACD, también la buscan en internet.",
+        "Vuelve el botón para borrar los datos de MusicBrainz, que no se veía.",
         "En Audio › Salida puedes elegir AudioTrack, la salida clásica de Android."
     ),
     "Interfaz 1.5.5" to listOf(

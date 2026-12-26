@@ -77,7 +77,10 @@ fun PantallaArtista(
     }
     val context = LocalContext.current
     val alcance = rememberCoroutineScope()
-    val imagen = rememberImagenArtista(artista)
+    val conInternet = AjustesArtistas.fotosDeInternet
+    LaunchedEffect(artista, conInternet) { if (conInternet) FichasInternet.buscarArtista(context, artista) }
+    val ficha = FichasInternet.deArtista(artista)?.takeUnless { it.vacia }
+    val imagen = rememberImagenArtista(artista, LADO_FOTO_GRANDE)
 
     val veces = remember(artista) { Historial.veces(context) }
     val populares = remember(artista, veces) { CancionesPopulares.de(artista.canciones, veces, POPULARES) }
@@ -103,7 +106,7 @@ fun PantallaArtista(
     // ----- Colores: los de su imagen, como en el álbum -----
     val base = MaterialTheme.colorScheme
     val oscuro = base.onSurface.luminance() > 0.5f
-    val semilla = rememberSemillaPortada(imagen.idCancion)
+    val semilla = rememberSemillaPortada(imagen.idColor)
     val esquema = remember(semilla, base, oscuro, PreferenciasVisuales.amoled) { semilla?.let { esquemaDesdeSemilla(it, base, oscuro) } ?: base }
     val negro = oscuro && PreferenciasVisuales.amoled
     val fondo = remember(semilla, oscuro, negro) {
@@ -166,7 +169,7 @@ fun PantallaArtista(
                             .padding(top = 84.dp, start = 24.dp, end = 24.dp)
                     ) {
                         Box(Modifier.fillMaxWidth(0.62f).aspectRatio(1f).shadow(18.dp, FormaArtista)) {
-                            ImagenDeArtista(artista, tamano = 240.dp, forma = FormaArtista, rellenar = true, resolucionMax = 512)
+                            ImagenDeArtista(artista, tamano = 240.dp, forma = FormaArtista, rellenar = true, resolucionMax = 512, ladoFoto = LADO_FOTO_GRANDE)
                         }
                         Spacer(Modifier.height(22.dp))
                         Text(
@@ -294,6 +297,8 @@ fun PantallaArtista(
                     item(key = "tituloAparece") { TituloSeccionArtista("Aparece en", fondo) }
                     item(key = "filaAparece") { FilaDeAlbumes(apareceEn, fondo, onAbrirAlbum, conArtista = true) }
                 }
+
+                if (ficha != null) item(key = "descripcion") { DescripcionInternet("Sobre ${artista.nombre}", ficha, fondo, colorFila) }
 
                 // Pie del panel: que el fondo llegue hasta abajo aunque haya poco contenido
                 item(key = "pie") { Box(Modifier.fillMaxWidth().height(24.dp).background(fondo)) }
