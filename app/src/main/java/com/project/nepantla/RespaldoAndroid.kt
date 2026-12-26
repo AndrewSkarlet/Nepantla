@@ -69,7 +69,7 @@ object RespaldosNep {
             val s = porId[pista?.first ?: id]?.let { SenasRespaldo(it.senas, it.album, pista?.second) } ?: perdidas[id]?.let { SenasRespaldo(it, "") }
             if (s != null) canciones[id] = s
         }
-        return Respaldo(System.currentTimeMillis(), NOVEDADES.first().first, instalacion(c), ajustes, eq, canciones)
+        return Respaldo(System.currentTimeMillis(), "Nepantla ${BuildConfig.VERSION_NAME}", instalacion(c), ajustes, eq, canciones)
     }
 
     // Se arma aparte y se cambia al final: uno a medias no pisa el bueno

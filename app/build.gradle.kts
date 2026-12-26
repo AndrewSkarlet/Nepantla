@@ -36,14 +36,15 @@ android {
         applicationId = "com.project.nepantla"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.2.0 Alpha"
+        // Qué número sube con cada cambio: docs/ESTADO-versiones.md. versionCode nunca baja, o Android no instala la APK encima
+        versionCode = 3
+        versionName = "0.6.0 Beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Commit de git con el que se compiló (va en los informes de diagnóstico)
         buildConfigField("String", "COMMIT_GIT", "\"$commitGit\"")
         // Versión de la interfaz (se sube a mano con cada entrega de cambios visuales)
-        buildConfigField("String", "VERSION_INTERFAZ", "\"1.6.1\"")
+        buildConfigField("String", "VERSION_INTERFAZ", "\"0.8.1\"")
     }
 
     signingConfigs {
@@ -146,7 +147,7 @@ tasks.withType<Test>().configureEach {
         while (porVer.isNotEmpty()) {
             porVer.removeFirst().dependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>().forEach { d ->
                 val m = d.selected.moduleVersion
-                if (m != null && vistos.add("${m.group}:${m.name}")) porVer.add(d.selected)
+                if (m != null && vistos.add("${m.group}:${m.name}:${m.version}")) porVer.add(d.selected)
             }
         }
         vistos.joinToString(",")

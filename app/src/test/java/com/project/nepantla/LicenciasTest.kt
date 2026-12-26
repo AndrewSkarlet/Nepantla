@@ -26,7 +26,7 @@ class LicenciasTest {
     // Todo lo de Kotlin y Android que entra al APK, también lo que traen otras. La lista la pasa app/build.gradle.kts
     @Test
     fun loDeAndroidEstaCubierto() {
-        val delApk = System.getProperty("nepantla.modulos").orEmpty().split(',').filter { it.isNotEmpty() }
+        val delApk = System.getProperty("nepantla.modulos").orEmpty().split(',').filter { it.isNotEmpty() }.map { it.substringBeforeLast(':') }
         assertTrue("Gradle no pasó la lista", delApk.size > 20)
         val cubiertos = componentes.flatMap { it.modulos }
         fun cubre(c: String, m: String) = m == c || m.startsWith("$c:") || m.startsWith("$c.")

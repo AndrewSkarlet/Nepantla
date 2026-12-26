@@ -1565,8 +1565,8 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
   En Manual la fase sigue siendo lineal, salvo cuando lo elegido es exactamente Cálido (`esCalido`). Si no hay que remuestrear, los tres suenan igual.
 - **Mis dispositivos** sale de `PerfilesSalida.todas`: las salidas por las que ya sonó música. Al tocar una, «Ecualizador de este dispositivo».
 - **Ecualizador**: ver abajo.
-- **Acerca de**: al cambiar de versión de Symphonia hay que actualizar `VERSION_SYMPHONIA` (lo comprueba `AcercaTest`), y al añadir una
-  dependencia, los créditos. Las novedades están en `NOVEDADES`.
+- **Acerca de**: al cambiar de versión de Symphonia hay que actualizar `VERSION_SYMPHONIA` (lo comprueba `AcercaTest`), y al añadir o
+  subir una dependencia, los créditos, que llevan su versión. Cada parte de Nepantla tiene su número: [ESTADO-versiones.md](ESTADO-versiones.md). Las novedades están en `NOVEDADES`.
 
 ## Ecualizador
 

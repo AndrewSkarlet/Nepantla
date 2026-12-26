@@ -52,42 +52,52 @@ const val VERSION_SYMPHONIA = "0.6.1"
 // Lo que ya corrigió su rama principal y falta publicar: el commit que fija [patch.crates-io]. null = la publicada, tal cual
 val COMMIT_SYMPHONIA: String? = "a0fded4"
 
-// Lo que la app y el motor usan, con su licencia. Al añadir una dependencia, va aquí, y se corre tools/licencias/generar.py para su texto
-data class Credito(val nombre: String, val licencia: String, val nota: String? = null)
+// Nuestras librerías, con la versión que lleva el motor: la de motor/Cargo.lock (lo comprueba AcercaTest)
+const val VERSION_CODECS = "0.1.0"
+const val VERSION_CUICLATL = "0.3.0"
+
+// Lo de otros que usan la app y el motor, con su licencia. Al añadir o subir una dependencia, va aquí, y se corre
+// tools/licencias/generar.py para su texto. Sin `version`: la pone el sistema, o son varias piezas y cada una lleva la suya
+data class Credito(val nombre: String, val version: String?, val licencia: String, val nota: String? = null)
 
 val CREDITOS_INTERFAZ = listOf(
-    Credito("Kotlin y Jetpack Compose", "Apache 2.0", "Material 3 Expressive"),
-    Credito("AndroidX", "Apache 2.0", "Core, Lifecycle, Activity, Palette, Graphics Shapes, Profile Installer"),
-    Credito("Media3 Session", "Apache 2.0", "Sesión multimedia y notificación"),
-    Credito("Material Components", "Apache 2.0", "Esquemas de color HCT"),
-    Credito("Iconos de Material Design", "Apache 2.0", "De Google"),
-    Credito("Haze, de Chris Banes", "Apache 2.0", "Efecto de vidrio"),
-    Credito("Bouncy Castle", "MIT", "Emparejar teléfonos con un código"),
-    Credito("ZXing", "Apache 2.0", "Código QR para emparejar")
+    Credito("Kotlin", "2.2.10", "Apache 2.0", "Lenguaje de la app"),
+    Credito("Jetpack Compose", "2026.02.01", "Apache 2.0", "Las pantallas, con Material 3 Expressive"),
+    Credito("AndroidX", null, "Apache 2.0", "Core, Lifecycle, Activity, Palette, Graphics Shapes, Profile Installer"),
+    Credito("Media3 Session", "1.11.1", "Apache 2.0", "Sesión multimedia y notificación"),
+    Credito("Material Components", "1.12.0", "Apache 2.0", "Esquemas de color HCT"),
+    Credito("Iconos de Material Design", null, "Apache 2.0", "De Google"),
+    Credito("Haze, de Chris Banes", "1.7.2", "Apache 2.0", "Efecto de vidrio"),
+    Credito("Bouncy Castle", "1.87", "MIT", "Emparejar teléfonos con un código"),
+    Credito("ZXing", "3.6.0", "Apache 2.0", "Código QR para emparejar")
 )
 
 val CREDITOS_MOTOR = listOf(
-    Credito("Rust", "MIT / Apache 2.0", "Lenguaje de Nepantla Core"),
-    Credito("Symphonia", "MPL 2.0", "FLAC, MP3, AAC, ALAC, Vorbis, PCM y sus archivos"),
-    Credito("Nepantla Codecs", "MPL 2.0", "Decodificadores y lectores propios: AC-3, E-AC-3, DTS, ADPCM, Matroska, ISO de SACD y más"),
-    Credito("libmpcdec", "BSD", "Musepack, pasado a Rust en Nepantla Codecs"),
-    Credito("libspeex", "BSD", "Speex, pasado a Rust en Nepantla Codecs"),
-    Credito("opencore-amr", "Apache 2.0", "AMR, pasado a Rust en Nepantla Codecs"),
-    Credito("libopus", "BSD"),
-    Credito("WavPack", "BSD"),
-    Credito("ape-decoder", "MIT / Apache 2.0", "Monkey's Audio, basado en su SDK (BSD)"),
-    Credito("libsoxr", "LGPL 2.1", "Remuestreo. Su código y nuestros cambios, en Código fuente"),
-    Credito("Rubato y audioadapter", "MIT / Apache 2.0", "Remuestreo"),
-    Credito("ebur128", "MIT", "Sonoridad para ReplayGain"),
-    Credito("Signalsmith Stretch", "MIT", "Velocidad y tono"),
-    Credito("rusty-chromaprint", "MIT", "Huella de audio"),
-    Credito("AAudio", "Apache 2.0", "Salida de audio"),
-    Credito("jni, serde y otras piezas", "MIT / Apache 2.0")
+    Credito("Rust", null, "MIT / Apache 2.0", "Lenguaje de Nepantla Core"),
+    Credito("Symphonia", VERSION_SYMPHONIA, "MPL 2.0", listOfNotNull("FLAC, MP3, AAC, ALAC, Vorbis, PCM y sus archivos", COMMIT_SYMPHONIA?.let { "Commit $it" }).joinToString(". ")),
+    Credito("libmpcdec", "r495", "BSD", "Musepack, pasado a Rust en Nepantla Codecs"),
+    Credito("libspeex", "1.2.1", "BSD", "Speex, pasado a Rust en Nepantla Codecs"),
+    Credito("opencore-amr", "0.1.6", "Apache 2.0", "AMR, pasado a Rust en Nepantla Codecs"),
+    Credito("libopus", "1.6.1", "BSD", "Opus"),
+    Credito("WavPack", "5.6.0", "BSD", "WavPack"),
+    Credito("ape-decoder", "0.3.2", "MIT / Apache 2.0", "Monkey's Audio, basado en su SDK (BSD)"),
+    Credito("libsoxr", "0.1.3", "LGPL 2.1", "Remuestreo. Su código y nuestros cambios, en Código fuente"),
+    Credito("Rubato y audioadapter", "5.1.1", "MIT / Apache 2.0", "Remuestreo"),
+    Credito("ebur128", "0.1.11", "MIT", "Sonoridad para ReplayGain"),
+    Credito("Signalsmith Stretch", "1.4.0", "MIT", "Velocidad y tono"),
+    Credito("rusty-chromaprint", "0.3.0", "MIT", "Huella de audio"),
+    Credito("AAudio y AudioTrack", null, "Apache 2.0", "Salida de audio. Vienen con Android"),
+    Credito("jni, serde y otras piezas", null, "MIT / Apache 2.0", "Sus versiones, en Ver licencias")
 )
 
-// Lo que cambió, de lo más nuevo a lo más viejo
+// Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
-    "Interfaz 1.6.1" to listOf(
+    "Nepantla 0.6.0 Beta" to listOf(
+        "Numeración nueva: la app, el motor y la interfaz llevan cada uno su versión, y sube la de lo que cambia.",
+        "La interfaz 1.6.1 ahora es la 0.8.1. Las de antes conservan aquí el número que tenían.",
+        "«Acerca de» separa el ecosistema Nepantla de las tecnologías externas, con la versión de cada una."
+    ),
+    "Interfaz 0.8.1" to listOf(
         "Ajustes › Respaldo: guarda en un archivo .nep tus ajustes, ecualizadores, favoritos, listas e historial, y restáuralos en este teléfono o en otro.",
         "Fotos y descripciones de artistas y álbumes, con su fuente y su licencia. Vienen apagadas: se encienden en Ajustes › Biblioteca › Artistas.",
         "Con esa opción, los álbumes sin portada, como las ISO de SACD, también la buscan en internet.",
@@ -194,7 +204,7 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
     var error by remember { mutableStateOf(RegistroErrores.leer(context)) }
     var viendoError by remember { mutableStateOf(false) }
 
-    SeccionDeFilas("Versiones") {
+    SeccionDeFilas("Ecosistema Nepantla") {
         fila("app") {
             // 7 toques seguidos: Nepantla Depuración
             var toques by remember { mutableIntStateOf(0) }
@@ -204,7 +214,7 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
                 aviso[0] = Toast.makeText(context, texto, Toast.LENGTH_SHORT).also { it.show() }
             }
             LaunchedEffect(toques) { if (toques > 0) { delay(3_000); toques = 0 } }
-            FilaDato("App", BuildConfig.VERSION_NAME) {
+            FilaDato("Nepantla", BuildConfig.VERSION_NAME, "La app") {
                 if (Depuracion.activa) avisar("Nepantla Depuración ya está activada")
                 else {
                     toques++
@@ -213,9 +223,10 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
                 }
             }
         }
-        fila("motor") { FilaDato("Motor", versionMotor ?: "No incluido") }
-        fila("interfaz") { FilaDato("Interfaz", BuildConfig.VERSION_INTERFAZ) }
-        fila("symphonia") { FilaDato("Symphonia", listOfNotNull(VERSION_SYMPHONIA, COMMIT_SYMPHONIA).joinToString(" · ")) }
+        fila("motor") { FilaDato("Motor", versionMotor ?: "No incluido", "Nepantla Core: el sonido") }
+        fila("interfaz") { FilaDato("Interfaz", BuildConfig.VERSION_INTERFAZ, "Las pantallas") }
+        fila("codecs") { FilaDato("Nepantla Codecs", VERSION_CODECS, "AC-3, E-AC-3, DTS, ADPCM, Matroska, ISO de SACD y más\nMPL 2.0") }
+        fila("cuiclatl") { FilaDato("Nepantla Cuiclatl", VERSION_CUICLATL, "BPM, tonalidad y golpes") }
     }
     SeccionDeFilas("Novedades") {
         fila("novedades") { FilaAjuste("Qué cambió en esta versión", "Lo nuevo y lo corregido", icono = R.drawable.ic_sparkle, onClick = { onAbrir(SeccionAjustes.NOVEDADES) }) }
@@ -235,8 +246,8 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
         fila("codigo") { FilaAjuste("Código fuente", "Dónde descargar el código de las librerías", icono = R.drawable.ic_code, onClick = { onAbrir(SeccionAjustes.CODIGO) }) }
         fila("licencias") { FilaAjuste("Ver licencias", "Textos completos y autores", icono = R.drawable.ic_check, onClick = { onAbrir(SeccionAjustes.LICENCIAS) }) }
     }
-    SeccionDeFilas("Créditos · Interfaz") { CREDITOS_INTERFAZ.forEach { c -> fila(c.nombre) { FilaDato(c.nombre, c.licencia, c.nota) } } }
-    SeccionDeFilas("Créditos · Motor") { CREDITOS_MOTOR.forEach { c -> fila(c.nombre) { FilaDato(c.nombre, c.licencia, c.nota) } } }
+    SeccionDeFilas("Tecnologías externas · Interfaz") { CREDITOS_INTERFAZ.forEach { c -> fila(c.nombre) { FilaExterna(c) } } }
+    SeccionDeFilas("Tecnologías externas · Motor") { CREDITOS_MOTOR.forEach { c -> fila(c.nombre) { FilaExterna(c) } } }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -250,6 +261,9 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
         DialogoError(texto, onCerrar = { viendoError = false }) { RegistroErrores.borrar(context); error = null; viendoError = false }
     }
 }
+
+@Composable
+private fun FilaExterna(c: Credito) = FilaDato(c.nombre, c.version.orEmpty(), listOfNotNull(c.nota, c.licencia).joinToString("\n"))
 
 // Nombre a la izquierda y el dato a la derecha
 @Composable

@@ -15,7 +15,7 @@ Un `.nep` es un ZIP. Sus entradas, en este orden:
 |---|---|
 | `formato` | `nepantla-respaldo` |
 | `version` | 1. Una mayor que la que se conoce no se lee: se pide actualizar la app |
-| `creado`, `app` | Cuándo (ms desde 1970) y con qué versión de la interfaz |
+| `creado`, `app` | Cuándo (ms desde 1970) y con qué versión de la app (hasta la interfaz 1.6.1, la de la interfaz). Solo informa: no se compara |
 | `instalacion` | Un número al azar de esa instalación. No identifica al teléfono ni a la persona |
 | `ajustes` | Archivo de ajustes → clave → valor. Solo lo de `AJUSTES_NEP`, y con su tipo; lo demás se ignora |
 | `ecualizadores` | `perfiles`, `usos` (quién usa cada uno), `propios` (el que se creó para cada quien) y `sin_guardar` |
