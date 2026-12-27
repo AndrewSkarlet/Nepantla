@@ -17,7 +17,7 @@ internal const val MAXIMO_TEMA = 64_000
 private const val MAXIMO_NOMBRE_TEMA = 40
 private const val MAXIMO_COLORES_DEGRADADO = 4
 
-// Lo que se escoge de una lista. `clave` es lo que se escribe; el primero de cada una es como viene Nepantla
+// Lo que se escoge de una lista. `clave` es lo que se escribe; el primero de cada una es el de Nepantla Expresive
 interface OpcionTema { val clave: String; val titulo: String }
 
 enum class LetraTema(override val clave: String, override val titulo: String) : OpcionTema {
@@ -37,7 +37,7 @@ enum class EstiloMiniTema(override val clave: String, override val titulo: Strin
 enum class BarraMiniTema(override val clave: String, override val titulo: String) : OpcionTema { ARRIBA("arriba", "Arriba"), ABAJO("abajo", "Abajo"), OCULTA("oculta", "Oculta") }
 enum class EstiloNavegacionTema(override val clave: String, override val titulo: String) : OpcionTema { PEGADA("pegada", "Pegada"), FLOTANTE("flotante", "Flotante") }
 
-// null en cualquiera: como viene Nepantla
+// null en cualquiera: como en Nepantla Expresive
 data class ReproductorTema(
     val barra: BarraTema? = null, val indicador: IndicadorTema? = null, val grosor: Int? = null, val colorBarra: TintaTema? = null,
     val controles: ControlesTema? = null, val boton: BotonTema? = null, val colorBoton: TintaTema? = null, val aleatorio: AleatorioTema? = null,
@@ -452,7 +452,7 @@ val VARIANTES: List<TemaPropio> by lazy {
            reproductor {
              barra: linea; indicador: punto; grosor: 2; color-barra: texto;
              controles: sueltos; boton: circulo; color-boton: texto; aleatorio: junto;
-             portada: tarjeta; fondo: liso; titulo: centro; insignia: si
+             portada: tarjeta; fondo: liso; titulo: centro; insignia: no
            }
            mini { estilo: pegado; esquinas: 0; barra: arriba; botones: sueltos }
            navegacion { indicador: no; color: texto }""",

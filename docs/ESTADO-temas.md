@@ -42,6 +42,15 @@ Andrew, 27 de diciembre de 2026: Google Sans por defecto, la de uso libre, y des
 - Entera pesa 5 MB. `tools/fuentes/google_sans.py` deja 318 KB: latino (también vietnamita), griego y cirílico, de 400 a 700 de grosor. Lo demás lo pone el teléfono.
 - El recorte quita las uniones que dibujan el logo de Google: la licencia es de las letras, no de la marca.
 
+## Ajustes de Andrew (27 dic 2026, interfaz 0.18.0)
+
+- Probó los temas en su teléfono: «todo bien», salvo NepantlaBuz con títulos largos. Se le quita el sello de calidad, el título se centra de verdad y se achica antes de
+  cortarse, y la «E» va con el artista. Lo mismo en los otros con la portada en tarjeta.
+- Sin tema, el aspecto se llama «Nepantla Expresive» (así lo escribió).
+- Color: solo Clásico y Vibrante, cada uno con Suave, Fiel y Vivo, y Sistema. Se quitaron la hoja «Estilo de color», el ámbar fijo y los estilos Contenido y Expresivo.
+  Clásico no tenía intensidades: «Fiel» es como era, y las otras dos cambian su saturación. Vibrante lleva las tres que ya había.
+- Con un tema puesto, esas opciones se apagan, y «Reiniciar tema» lo quita.
+
 ## Temas con JavaScript: evaluado, sin hacer
 
 La interfaz es nativa (Compose). No hay una página a la que aplicarle CSS o JavaScript: un programa solo podría cambiar lo que la app le ofrezca.

@@ -541,7 +541,9 @@ fun TituloConExplicito(
     color: Color = Color.Unspecified,
     fontWeight: FontWeight? = null,
     maxLines: Int = 1,
-    colorEtiqueta: Color = MaterialTheme.colorScheme.onSurfaceVariant
+    colorEtiqueta: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    // Hasta cuánto se achica para que quepa entero; null: se corta con «…»
+    minimo: androidx.compose.ui.unit.TextUnit? = null
 ) {
     val explicito = rememberExplicito(cancion)
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -552,6 +554,7 @@ fun TituloConExplicito(
             fontWeight = fontWeight,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
+            autoSize = minimo?.let { androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = it, maxFontSize = style.fontSize, stepSize = 1.sp) },
             modifier = Modifier.weight(1f, fill = false)
         )
         if (explicito) EtiquetaExplicito(colorEtiqueta)

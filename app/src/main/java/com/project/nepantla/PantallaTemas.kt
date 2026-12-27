@@ -101,7 +101,7 @@ internal fun AjustesTemas() {
     }
     val propios = TemasUsuario.guardados
     GrupoDeFilas {
-        fila("ninguno") { FilaAjuste("Como viene Nepantla", "Sin tema", onClick = { poner(null) }) { if (TemasUsuario.elegido == null) Elegido() } }
+        fila("ninguno") { FilaAjuste(SIN_TEMA, "El aspecto de la app", onClick = { poner(null) }) { if (TemasUsuario.elegido == null) Elegido() } }
         TemasUsuario.sinTapar(listOf(TEMA_ZOE)).forEach { t -> fila(t.clave) { FilaTema(t) } }
     }
     SeccionDeFilas("Tus temas") { propios.forEach { t -> fila(t.clave) { FilaTema(t) } } }
@@ -140,7 +140,7 @@ internal fun AjustesTemas() {
         }
     }
     borrando?.let { t ->
-        DialogoPregunta("¿Borrar «${t.nombre}»?", "Se quita de este teléfono. Si es el que está puesto, Nepantla vuelve a verse como viene.", "Borrar", "Cancelar", peligro = true, onRechazar = { borrando = null }) {
+        DialogoPregunta("¿Borrar «${t.nombre}»?", "Se quita de este teléfono. Si es el que está puesto, vuelve $SIN_TEMA.", "Borrar", "Cancelar", peligro = true, onRechazar = { borrando = null }) {
             borrando = null
             if (TemasUsuario.elegido?.clave == t.clave) CambioDeTema.con(context) { TemasUsuario.borrar(t) } else TemasUsuario.borrar(t)
         }
@@ -205,7 +205,7 @@ private fun VistaPreviaTema(t: TemaPropio) = Row(
 private fun CuadroDePrueba(t: TemaPropio, oscuro: Boolean, modifier: Modifier) {
     // Sin acento propio lo pone la portada: aquí, el que haya ahora
     val semilla = t.paleta(oscuro).acento?.let(::Color) ?: MaterialTheme.colorScheme.primary
-    val c = remember(t, oscuro, semilla, PreferenciasVisuales.estilo) {
+    val c = remember(t, oscuro, semilla, PreferenciasVisuales.color, PreferenciasVisuales.intensidad) {
         val base = if (oscuro) darkColorScheme() else lightColorScheme()
         conTema(esquemaDeColor(semilla, base, oscuro), oscuro, t, semilla) { esquemaDeColor(it, base, oscuro) }
     }

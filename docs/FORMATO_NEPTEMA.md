@@ -32,7 +32,7 @@ navegacion  { indicador: no; }
 | `portada` | `velo` | 40 % a 95 %: qué tan tapada va la portada de fondo | 55 % (75 % antes de Android 12) |
 | | `desenfoque` | 0 a 100 | 60 |
 
-El reproductor, el mini y la barra de abajo. Lo que falta queda como viene Nepantla: la primera opción de cada una.
+El reproductor, el mini y la barra de abajo. Lo que falta queda como en Nepantla Expresive, el aspecto sin tema: la primera opción de cada una.
 
 | Parte | Propiedad | Valor |
 |---|---|---|

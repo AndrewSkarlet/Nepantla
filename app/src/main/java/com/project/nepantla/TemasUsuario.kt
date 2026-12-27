@@ -39,9 +39,6 @@ object TemasUsuario {
     // Los que hizo o abrió la persona; los de muestra van aparte
     var guardados by mutableStateOf<List<TemaPropio>>(emptyList())
         private set
-    // Con un tema puesto se puede volver al color de la portada, del sistema o de Nepantla sin quitar lo demás
-    var usarAcento by mutableStateOf(true)
-        private set
 
     private var prefs: SharedPreferences? = null
 
@@ -52,7 +49,6 @@ object TemasUsuario {
         guardados = leerGuardados(p.getString("guardados", null))
         val clave = p.getString("elegido", null)
         elegido = todos().firstOrNull { it.clave == clave }
-        usarAcento = p.getBoolean("usar_acento", true)
         FuentesTema.iniciar(context.applicationContext)
         vigilarFuente(context.applicationContext, p)
         val enUso = guardados.mapNotNullTo(HashSet()) { it.fuente }
@@ -80,16 +76,10 @@ object TemasUsuario {
     fun todos(): List<TemaPropio> = guardados + sinTapar(TEMAS_INCLUIDOS)
     fun sinTapar(l: List<TemaPropio>): List<TemaPropio> = l.filter { m -> guardados.none { it.clave == m.clave } }
 
-    // null = como viene Nepantla
+    // null = Nepantla Expresive
     fun elegir(t: TemaPropio?) {
         elegido = t
-        usarAcento = true
-        prefs?.edit()?.putString("elegido", t?.clave.orEmpty())?.putBoolean("usar_acento", true)?.apply()
-    }
-
-    fun cambiarUsarAcento(si: Boolean) {
-        usarAcento = si
-        prefs?.edit()?.putBoolean("usar_acento", si)?.apply()
+        prefs?.edit()?.putString("elegido", t?.clave.orEmpty())?.apply()
     }
 
     // Lo agrega o cambia el que se llama igual. `antes`: el que se estaba editando, por si le cambiaron el nombre. false = ya no caben
@@ -151,11 +141,14 @@ object TemasUsuario {
     )
 }
 
+// Como viene la app, sin tema. El nombre es de Andrew, escrito así
+const val SIN_TEMA = "Nepantla Expresive"
+
 fun nombreDeArchivoTema(t: TemaPropio): String = t.nombre.replace(Regex("""[/:*?<>|]"""), "").trim(' ', '.').ifEmpty { "Tema" } + EXTENSION_TEMA
 
 // ---------- Aplicarlo ----------
 
-fun acentoDeTema(oscuro: Boolean): Color? = if (TemasUsuario.usarAcento) TemasUsuario.elegido?.paleta(oscuro)?.acento?.let(::Color) else null
+fun acentoDeTema(oscuro: Boolean): Color? = TemasUsuario.elegido?.paleta(oscuro)?.acento?.let(::Color)
 
 fun fondoDeTema(oscuro: Boolean): Color? = TemasUsuario.elegido?.paleta(oscuro)?.fondo?.firstOrNull()?.let { Color(superficieLegible(it, oscuro)) }
 

@@ -77,7 +77,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -134,7 +137,7 @@ fun PantallaReproductor(
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
     var verLetras by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var altoControles by remember { mutableIntStateOf(0) }
-    // Lo que cambia el tema puesto. Vacío: como viene Nepantla
+    // Lo que cambia el tema puesto. Vacío: Nepantla Expresive
     val delTema = TemasUsuario.elegido?.reproductor ?: ReproductorTema()
     val enTarjeta = delTema.portada == PortadaTema.TARJETA
 
@@ -152,7 +155,7 @@ fun PantallaReproductor(
     // cover.mp4, si el álbum lo trae
     val video = rememberVideoPortada(idPortada)
     var videoCubre by remember { mutableStateOf(false) }
-    val semilla = if (marcador != null && PreferenciasVisuales.origenColor == OrigenColor.PORTADA && acentoDeTema(temaOscuro) == null) colorSinPortada(tituloMarcador) else semillaPortada
+    val semilla = if (marcador != null && PreferenciasVisuales.color != ColorApp.SISTEMA && acentoDeTema(temaOscuro) == null) colorSinPortada(tituloMarcador) else semillaPortada
     val primarioTema = MaterialTheme.colorScheme.primary
     val esquema = remember(semilla, primarioTema, temaOscuro, PreferenciasVisuales.amoled, TemasUsuario.elegido) {
         esquemaDesdeSemilla(
@@ -437,21 +440,29 @@ fun PantallaReproductor(
                     modifier = Modifier.weight(1f)
                 ) { (cancion, titulo, artista) ->
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (centrado) Alignment.CenterHorizontally else Alignment.Start) {
-                        TituloConExplicito(
-                            cancion = cancion,
-                            titulo = titulo,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2
+                        // Uno largo se achica antes de cortarse, y sus renglones van juntos
+                        val base = MaterialTheme.typography.headlineMedium
+                        val estilo = base.copy(lineHeight = 1.22.em, textAlign = if (centrado) TextAlign.Center else TextAlign.Start)
+                        val minimo = base.fontSize * 0.72f
+                        // Con un título de dos renglones, la «E» a su lado queda suelta: en estos acomodos va con el artista
+                        val conArtista = enTarjeta || centrado
+                        if (conArtista) Text(
+                            titulo, style = estilo, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
+                            autoSize = TextAutoSize.StepBased(minFontSize = minimo, maxFontSize = base.fontSize, stepSize = 1.sp)
                         )
+                        else TituloConExplicito(cancion = cancion, titulo = titulo, style = estilo, fontWeight = FontWeight.Bold, maxLines = 2, minimo = minimo)
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            artista,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                artista,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (conArtista && rememberExplicito(cancion)) EtiquetaExplicito()
+                        }
                     }
                 }
                 Crossfade(targetState = info?.categoria?.takeIf { conInsignia }, animationSpec = tween(220), label = "insigniaCalidad") { categoria ->

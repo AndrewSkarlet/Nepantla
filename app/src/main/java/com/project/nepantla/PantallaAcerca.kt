@@ -94,6 +94,12 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Interfaz 0.18.0" to listOf(
+        "El color de la app tiene tres opciones: Clásico, Vibrante y Sistema. Las dos primeras, con tres intensidades. Se quita «Estilo de color».",
+        "Con un tema puesto, esas opciones se apagan y aparece «Reiniciar tema».",
+        "El aspecto de la app sin tema se llama «$SIN_TEMA».",
+        "En el reproductor, un título largo se achica para caber, y NepantlaBuz ya no lleva el sello de calidad."
+    ),
     "Nepantla 0.12.1 Beta" to listOf("La app queda limpia: ya no convierte ajustes, colas, ecualizadores ni informes de versiones anteriores."),
     "Interfaz 0.17.0" to listOf("La letra de la app es Google Sans. En Apariencia puedes volver a la de tu teléfono, y un tema puede escoger cualquiera de las dos."),
     "Nepantla 0.12.0 Beta" to listOf("Todo junto en una sola app: los temas nuevos, las listas con su propio sonido, BitperfectXMixed y la vibración con la música."),

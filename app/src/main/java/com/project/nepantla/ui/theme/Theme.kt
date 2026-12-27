@@ -35,7 +35,7 @@ fun NepantlaTheme(
     darkTheme: Boolean = temaOscuro(),
     negro: Boolean = PreferenciasVisuales.amoled,
     dynamicColor: Boolean = true,
-    // null = sin tema: como viene Nepantla
+    // null = sin tema: Nepantla Expresive
     tema: TemaPropio? = TemasUsuario.elegido,
     content: @Composable () -> Unit
 ) {

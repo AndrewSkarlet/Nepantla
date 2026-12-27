@@ -13,11 +13,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,7 +42,6 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun AjustesApariencia(onTemas: () -> Unit) {
     val visuales = PreferenciasVisuales
-    var eligiendoEstilo by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     var sinPermisoDeVideo by remember(VideosPortada.version) { mutableStateOf(faltaPermisoDeVideo(context)) }
@@ -75,32 +75,34 @@ internal fun AjustesApariencia(onTemas: () -> Unit) {
     SeccionDeFilas("Color") {
         // Aquí también porque en el modo Simple no se ve «Extensiones y temas»
         fila("temas") {
-            FilaAjuste("Temas", TemasUsuario.elegido?.nombre ?: "Ninguno: como viene Nepantla", icono = R.drawable.ic_palette, onClick = onTemas) {
+            FilaAjuste("Temas", TemasUsuario.elegido?.nombre ?: SIN_TEMA, icono = R.drawable.ic_palette, onClick = onTemas) {
                 Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         fila("color") {
-            // El acento lo pone el tema: ninguno de los tres va marcado, y tocar uno lo cambia sin quitar lo demás
-            val deTema = acentoDeTema(MaterialTheme.colorScheme.onSurface.luminance() > 0.5f) != null
+            // Los colores los pone el tema: esto se ve, pero no responde hasta quitarlo
+            val tema = TemasUsuario.elegido
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 GrupoConectado(
-                    opciones = OrigenColor.entries.map { it.titulo }, seleccion = if (deTema) -1 else visuales.origenColor.ordinal, fondoSinElegir = colorSobreTarjeta(),
-                    deshabilitadas = origenesNoDisponibles(Build.VERSION.SDK_INT), onSeleccion = { TemasUsuario.cambiarUsarAcento(false); visuales.cambiarOrigenColor(OrigenColor.entries[it]) }
+                    opciones = ColorApp.entries.map { it.titulo }, seleccion = visuales.color.ordinal, fondoSinElegir = colorSobreTarjeta(),
+                    deshabilitadas = if (tema != null) ColorApp.entries.indices.toSet() else coloresNoDisponibles(Build.VERSION.SDK_INT),
+                    onSeleccion = { visuales.cambiarColor(ColorApp.entries[it]) }
                 )
                 Text(
-                    if (deTema) "El color lo pone el tema «${TemasUsuario.elegido?.nombre}». Toca uno de estos para usar otro." else visuales.origenColor.ayuda, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    if (tema != null) "Los colores los pone el tema «${tema.nombre}»." else visuales.color.ayuda,
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text("Intensidad", style = MaterialTheme.typography.titleSmall)
-                GrupoConectado(
-                    opciones = IntensidadColor.entries.map { it.titulo }, seleccion = indiceIntensidad(visuales.estilo), fondoSinElegir = colorSobreTarjeta(),
-                    onSeleccion = { visuales.cambiarEstilo(IntensidadColor.entries[it].estilo) }
-                )
-            }
-        }
-        // Los seis de siempre: Clásico, Contenido y Expresivo no son ninguna de las tres intensidades
-        fila("estilo") {
-            FilaAjuste("Estilo de color", visuales.estilo.titulo, icono = R.drawable.ic_palette, onClick = { eligiendoEstilo = true }) {
-                Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (visuales.color != ColorApp.SISTEMA) {
+                    Text("Intensidad", style = MaterialTheme.typography.titleSmall)
+                    GrupoConectado(
+                        opciones = IntensidadColor.entries.map { it.titulo }, seleccion = visuales.intensidad.ordinal, fondoSinElegir = colorSobreTarjeta(),
+                        deshabilitadas = if (tema != null) IntensidadColor.entries.indices.toSet() else emptySet(),
+                        onSeleccion = { visuales.cambiarIntensidad(IntensidadColor.entries[it]) }
+                    )
+                }
+                if (tema != null) Button(
+                    { CambioDeTema.con(context) { TemasUsuario.elegir(null) } }, Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) { Text("Reiniciar tema", fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -141,7 +143,6 @@ internal fun AjustesApariencia(onTemas: () -> Unit) {
             FilaInterruptor("Mostrar al ajolote", "La mascota en Ajustes y Biblioteca", visuales.ajolote, icono = R.drawable.ic_ajolote) { visuales.cambiarAjolote(it) }
         }
     }
-    if (eligiendoEstilo) HojaEstiloDeColor { eligiendoEstilo = false }
 }
 
 // Los colores de verdad: cambia al momento con lo que se elige abajo
@@ -165,27 +166,6 @@ private fun VistaPrevia() {
                 }
             }
             Box(Modifier.size(48.dp).background(c.primary, CircleShape))
-        }
-    }
-}
-
-@Composable
-private fun HojaEstiloDeColor(onCerrar: () -> Unit) {
-    Solapa(onCerrar = onCerrar, completa = true) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 20.dp)) {
-            Box(Modifier.padding(horizontal = 16.dp)) { TituloHoja("Estilo de color") }
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                val estilos = EstiloColor.entries
-                estilos.forEachIndexed { i, e ->
-                    Column(Modifier.fillMaxWidth().clip(formaEnGrupo(i, estilos.size)).background(colorTarjeta())) {
-                        FilaAjuste(e.titulo, e.descripcion, onClick = { PreferenciasVisuales.cambiarEstilo(e) }) {
-                            if (PreferenciasVisuales.estilo == e) {
-                                Icon(painterResource(R.drawable.ic_check), "Elegido", tint = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }

@@ -7,28 +7,29 @@ import org.junit.Test
 // Interfaz 1.2.0 #15: Apariencia
 class AparienciaTest {
     @Test
-    fun lasTresIntensidadesSonEstilosQueYaHabia() {
-        assertEquals(0, indiceIntensidad(EstiloColor.TONAL))
-        assertEquals(1, indiceIntensidad(EstiloColor.FIEL))
-        assertEquals(2, indiceIntensidad(EstiloColor.VIBRANTE))
+    fun soloHayTresColoresYTresIntensidades() {
+        assertEquals(listOf("Clásico", "Vibrante", "Sistema"), ColorApp.entries.map { it.titulo })
+        assertEquals(listOf("Suave", "Fiel", "Vivo"), IntensidadColor.entries.map { it.titulo })
     }
 
     @Test
-    fun losOtrosEstilosNoMarcanNingunaIntensidad() {
-        // Siguen disponibles en «Estilo de color»: nadie pierde el que tenía
-        listOf(EstiloColor.CLASICO, EstiloColor.CONTENIDO, EstiloColor.EXPRESIVO).forEach { assertEquals(-1, indiceIntensidad(it)) }
-        assertEquals(6, EstiloColor.entries.size)
+    fun enClasicoCadaIntensidadLlevaMasColor() {
+        for (s in listOf(0.06f, 0.3f, 0.5f, 0.8f, 1f)) {
+            val (suave, fiel, vivo) = IntensidadColor.entries.map { saturacionClasica(s, it) }
+            assertTrue("$s: $suave $fiel $vivo", suave < fiel && fiel < vivo && vivo <= 1f)
+            assertEquals(s.coerceIn(0.35f, 0.85f), fiel, 0f) // como era antes de haber intensidades
+        }
     }
 
     @Test
     fun losColoresDelSistemaPidenAndroid12() {
-        assertEquals(setOf(OrigenColor.SISTEMA.ordinal), origenesNoDisponibles(30))
-        assertTrue(origenesNoDisponibles(31).isEmpty())
+        assertEquals(setOf(ColorApp.SISTEMA.ordinal), coloresNoDisponibles(30))
+        assertTrue(coloresNoDisponibles(31).isEmpty())
     }
 
     @Test
     fun deFabricaTodoSigueComoEstaba() {
-        assertEquals(OrigenColor.PORTADA, PreferenciasVisuales.origenColor)
+        assertEquals(ColorApp.CLASICO to IntensidadColor.FIEL, PreferenciasVisuales.color to PreferenciasVisuales.intensidad)
         assertTrue(PreferenciasVisuales.animaciones && PreferenciasVisuales.ajolote && PreferenciasVisuales.fondoConPortada)
     }
 

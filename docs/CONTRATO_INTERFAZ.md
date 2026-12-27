@@ -1546,10 +1546,10 @@ y guardar.
 
 ## Apariencia
 
-- **Color** (`OrigenColor`): de la portada, del sistema (Android 12 o más) o el ámbar de Nepantla. Los dos últimos valen en todas las pantallas
-  (`semillaFija`). La **intensidad** son tres de los `EstiloColor` que ya había; los seis siguen en «Estilo de color».
+- **Color** (`PreferenciasVisuales.color`): Clásico, Vibrante (los dos, de la portada) o Sistema (Android 12 o más, igual en todas las pantallas). La **intensidad**
+  (`.intensidad`: Suave, Fiel, Vivo) vale en los dos primeros. Con un tema puesto no se pueden cambiar.
 - **Letra** (`PreferenciasVisuales.letra`): Google Sans, de fábrica, o la del sistema. Llega sola por `MaterialTheme.typography`: no se pone `fontFamily` a mano.
-- **Temas** (`TemasUsuario.elegido`; `null`, de fábrica): los colores, la letra y las formas llegan solos por `MaterialTheme`. Una tarjeta con esquinas propias usa
+- **Temas** (`TemasUsuario.elegido`; `null`, de fábrica: «Nepantla Expresive»): los colores, la letra y las formas llegan solos por `MaterialTheme`. Una tarjeta con esquinas propias usa
   `esquina(24)` en vez de `24.dp`. Una pantalla que calcule su fondo mira antes `fondoDeTema(oscuro)`, y su acento, `acentoDeTema(oscuro)`. El formato, en `FORMATO_NEPTEMA.md`.
   El acomodo del reproductor, el mini y la barra de abajo está en `elegido.reproductor`, `.mini` y `.navegacion` (`null` en una propiedad: como viene). Para cambiar
   de tema desde una pantalla, `CambioDeTema.con(context) { … }`: hace el cambio y lo anima.
