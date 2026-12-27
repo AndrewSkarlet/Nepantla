@@ -35,7 +35,7 @@ class InformeDsdTest {
             for (k in esperado.keys()) assertEquals(k, esperado.get(k).toString(), d.get(k).toString())
         }
         val linea = "dsd: DSD128 · 5644800 Hz → 176400 Hz · modo ligero · f32 · tiempo real 21.57× (mín 14.2×) · " +
-            "subdesbordamientos: motor 3, AAudio 1"
+            "subdesbordamientos: motor 3, salida 1"
         val texto = InformeReproduccion.aTexto(j)
         assertEquals(texto, 2, texto.lines().count { it == linea })
     }
