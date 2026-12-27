@@ -6,6 +6,8 @@ PAQUETE=com.project.nepantla
 SALIDA="${SALIDA:-${RUNNER_TEMP:-/tmp}/capturas}"; mkdir -p "$SALIDA"
 TEMAS="${TEMAS:-ninguno nepantlafy nepantlabuz nepantlamusic}"
 MUSICA=$(mktemp -d)
+command -v ffmpeg > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1; }
+command -v ffmpeg > /dev/null || { echo "::error::Sin ffmpeg no hay capturas"; exit 1; }
 
 n=0
 for disco in "Mar de fondo|Las Pruebas|0x1f6f8b|0xf2c14e" "Tierra roja|Los Tonos|0xb23a2e|0x2b1a3d"; do

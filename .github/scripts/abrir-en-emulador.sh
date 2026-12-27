@@ -25,7 +25,8 @@ trap 'adb emu kill > /dev/null 2>&1 || true' EXIT
 timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 echo "Emulador listo: Android $(adb shell getprop ro.build.version.release), $(adb shell getprop ro.product.cpu.abilist)"
 
-adb install -r -g "$APK"
+# Con --abi: hay librerías ajenas con versión de PC, Android la instalaba con esas y el motor no aparecía
+adb install -r -g --abi arm64-v8a "$APK" || adb install -r -g "$APK"
 adb logcat -c
 adb shell am start -W -n "$PAQUETE/.MainActivity"
 sleep 20
