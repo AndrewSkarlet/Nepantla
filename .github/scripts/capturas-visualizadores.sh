@@ -16,6 +16,8 @@ adb root > /dev/null; sleep 3; adb wait-for-device
 adb shell mkdir -p /sdcard/Music/Visualizadores; adb push "$MUSICA/ritmo.mp3" /sdcard/Music/Visualizadores/ > /dev/null
 adb shell content call --method scan_volume --uri content://media --arg external_primary > /dev/null
 adb shell settings put system screen_off_timeout 1800000
+# El aviso de pantalla completa de Android tapa media pantalla y no deja deslizar
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell am force-stop $PAQUETE; adb shell am start -W -n "$PAQUETE/.MainActivity" > /dev/null; sleep 10
 
 tocar "Ajustes" && adb shell input swipe 540 1700 540 500 400; sleep 2

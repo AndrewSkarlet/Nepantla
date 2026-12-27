@@ -1,4 +1,4 @@
-# Lo que comparten los guiones que recorren la app en el emulador (capturas.sh y capturas-visualizadores.sh). Pide PAQUETE y SALIDA
+# Lo que comparten los guiones que recorren la app en el emulador (capturas.sh, capturas-visualizadores.sh y recorrer-descargador.sh). Pide PAQUETE y SALIDA
 
 # Si el emulador se cae, adb espera para siempre: con tope se termina y se dice
 adb() { timeout 60 adb "$@"; }
