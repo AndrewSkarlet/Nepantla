@@ -63,8 +63,10 @@ for v in imagen agujero; do
   adb shell input tap $EN_MEDIO; sleep 3; captura "siempre-$v-3-tocado"; [ $v = agujero ] || cerrar_app
 done
 cerrar_app; ajustar boolean visual_siempre false
+# El último fue el agujero, y las partículas son de «Tu imagen»
+ajustar texto visual_ultimo imagen
 for t in CHISPAS LLUVIA ARENA NIEVE; do
-  ajustar texto visual_particulas $t; abrir_visualizador; sleep 12; captura "particulas-$t"; cerrar_app
+  ajustar texto visual_particulas $t; abrir_visualizador; sleep 12; captura "particulas-$t-1"; sleep 3; captura "particulas-$t-2"; cerrar_app
 done
 for v in agujero bandas; do
   ajustar texto visual_ultimo $v; abrir_visualizador; sleep 10; captura "$v-1"; sleep 4; captura "$v-2"
