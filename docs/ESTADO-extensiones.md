@@ -47,4 +47,5 @@ sencillo en Android 12 o anterior.
 - Tocar el video quita los controles, y entonces la pantalla no se apaga. El botón de arriba cambia entre video y portada, y se recuerda.
 - De fábrica, encendido: solo hace algo si hay un video. Desde Android 13 pide el permiso de videos, en Ajustes › Extensiones.
 - **Límites:** no se ve al controlar otro teléfono, en las pistas de un `.cue` ni de una ISO. Nepantla Red manda la canción sin su video.
-- **Falta ver en un teléfono:** que vaya a tiempo, también por Bluetooth, y cuánta batería gasta.
+- En el emulador de GitHub, el contador del video coincidió con el tiempo de la canción en pausa y después de mover la barra; sonando, a uno o dos segundos, porque ahí se dibuja
+  menos de un cuadro por segundo. **Falta ver en un teléfono** que vaya a tiempo, también por Bluetooth, y cuánta batería gasta.
