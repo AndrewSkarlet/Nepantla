@@ -38,7 +38,7 @@ object ContextoInforme {
         // Uso y contenido con que Android registró las reproducciones activas
         put("reproducciones_activas", JSONArray(UsoAndroid.reproducciones(context)))
         // La lista de salidas según AudioDeviceInfo ya no va (0.13.0): no sirve para decidir y la
-        // mide mejor la Sonda. Los informes viejos la traen y se siguen leyendo.
+        // mide mejor la Sonda.
     }
 
     // Nombre para la interfaz: getProductName() limpio, o el tipo traducido si es genérico
@@ -130,7 +130,7 @@ fun textoMuestrasLimitadas(pista: JSONObject?, sesion: JSONObject?): String {
     val enSesion = sesion?.optLong("muestras_limitadas") ?: 0
     val pico = pista?.decimalONulo("pico_previo_dbfs")?.let { " · pico antes del limitador ${textoDbfs(it)}" } ?: ""
     if (pista == null || pista.isNull("limitador")) {
-        // Esquema 3: el limitador del ecualizador no se marcaba en la pista, pero sí contaba
+        // La pista aún no dice si lleva limitador, y la sesión ya contó
         if (enSesion > 0) return "Pista: ${pista?.optLong("muestras_limitadas") ?: 0} · Sesión: $enSesion$pico"
         return "Sin limitador (sin remuestreo ni ecualizador)"
     }
@@ -139,12 +139,12 @@ fun textoMuestrasLimitadas(pista: JSONObject?, sesion: JSONObject?): String {
 }
 
 // ---------- Ecualizador v1 (0.13.0, bloque 2) ----------
-// `eq` = el bloque «ecualizador» del motor (null en informes del esquema 3 o sin salida abierta)
+// `eq` = el bloque «ecualizador» del motor (null sin salida abierta)
 
 private fun textoDb(v: Double): String = String.format(java.util.Locale.US, "%+.2f dB", v).replace('-', '−')
 
 fun lineasEcualizador(eq: JSONObject?): List<String> {
-    if (eq == null) return listOf("No informado (informe anterior al esquema 4, o sin salida abierta)")
+    if (eq == null) return listOf("No informado (sin salida abierta)")
     if (!eq.optBoolean("activo")) return listOf("Apagado")
     if (eq.optBoolean("plano")) return listOf("Plano: Core lo salta (las muestras salen intactas)")
     val modo = if (eq.optString("modo") == "GRAFICO") "gráfico" else "paramétrico"
@@ -179,7 +179,7 @@ fun lineasEcualizador(eq: JSONObject?): List<String> {
 
 // «bit_perfecta» del informe del motor (esquema 4): sin remuestreo del motor y sin ecualizador
 fun textoBitPerfecta(motor: JSONObject?): String = when {
-    motor == null || !motor.has("bit_perfecta") -> "no informado (informe anterior al esquema 4)"
+    motor == null || !motor.has("bit_perfecta") -> "no informado"
     motor.isNull("bit_perfecta") -> "desconocido"
     motor.optBoolean("bit_perfecta") -> "sí (sin remuestreo del motor ni ecualizador)"
     else -> "no (remuestreo del motor, ecualizador, ReplayGain, crossfade o velocidad y tono)"

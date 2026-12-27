@@ -648,8 +648,7 @@ dos álbumes con el mismo nombre y el mismo artista de álbum comparten EQ.
 - `fijar…` con un perfil que no existe → `PERFIL_INEXISTENTE` y no cambia nada.
 - `PerfilesEq.borrar(id)` quita también sus asignaciones (las cuatro tablas).
 - `AlmacenEq.efectivo(context, contexto)` → el `EqEfectivo` y el `PerfilGuardado` que suena.
-- **Migración**: `EsquemaEq.migrar(base, anterior)` (desde `onUpgrade`): 2 → 3 agrega `eq_album`
-  sin tocar lo guardado (probado con una base del esquema 2).
+- Una base de otra versión se borra y se hace de nuevo (`desdeCero`, app 0.12.1).
 
 ### Qué falta para conectar a la interfaz
 
@@ -801,12 +800,9 @@ D (conexión en la app).
 `MediaItem` (`mediaItemDe(cancion, playlist)`), leído con `MediaItem.playlistOrigen`. Viaja con la
 canción: mezclar, mover o restaurar la cola no lo pierde.
 
-**Cola guardada** — `nepantla_cola.db` versión 2: columna `playlist` en `cola` (`FilaCola.playlist`).
+**Cola guardada** — `nepantla_cola.db` versión 3: columna `playlist` en `cola` (`FilaCola.playlist`).
 
-- Migración 1 → 2: `ALTER TABLE … ADD COLUMN`; las colas guardadas antes se conservan y quedan
-  **sin playlist**. `VERSION_COLA_GUARDADA` (el formato de la fila de estado) no cambia: una cola
-  vieja se sigue restaurando.
-- La firma de una cola sin origen es la misma que antes (no se reescribe por la migración).
+- Una cola guardada por otra versión de las tablas se descarta (`desdeCero`, app 0.12.1).
 - El SQL de la cola pasó a `TablasCola` (sobre `BaseSql`): mismo comportamiento, ahora probado con
   SQLite real.
 
@@ -937,23 +933,6 @@ Desde #4D el reproductor manda **siempre** el campo `eq` en la petición de cada
 (junta los cambios seguidos: una vez, 60 ms después del último) y llama a `fijarEcualizadorPista`
 **solo si cambió el hash**. Un cambio de nivel o de nombre con el mismo contenido no toca el audio.
 Core cambia la actual con rampa o fundido y la siguiente empieza con lo nuevo (#4C).
-
-**Migración del EQ global temporal** (`migrarGlobalTemporal`, al abrir `nepantla_eq.db` por primera
-vez, antes de cualquier lectura). El texto de la pantalla temporal (`ecualizador_perfil_v1`) se
-guarda como perfil «Global» y se asigna como global:
-
-| Situación | Resultado |
-|---|---|
-| Ya hecha (marcada en `eq_migraciones`) | `YA_HECHA`: nada |
-| Sin texto guardado | `SIN_PERFIL` |
-| Ya hay un global asignado | `GLOBAL_YA_ASIGNADO`: no se toca |
-| Texto inválido | `INVALIDO` |
-| No existe «Global» | `CREADO` y asignado |
-| Existe «Global» con lo mismo | `EXISTENTE_IGUAL`: se asigna |
-| Existe «Global» distinto | `CREADO_COPIA`: «Global (copia)», asignado; el existente **no** se sobrescribe |
-
-Se marca en la misma transacción (en todos los casos): no se repite en cada arranque. Esquema de
-`nepantla_eq.db`: **v4** (`eq_migraciones`).
 
 **La pantalla temporal del EQ** (deslizadores y perfiles fijos del Laboratorio) edita el perfil
 **asignado como global** (si no hay, usa o crea «Global» y lo asigna; «Sin EQ» = sin global). Guarda
@@ -1622,7 +1601,6 @@ canción (`DestinoEq`), o el de un dispositivo. Solo arma el perfil v1 de `Perfi
 - **Por dispositivo** (25 dic 2026): ocupa el lugar del global mientras suena por esa salida. La clave es `claveSalida`, en la tabla `eq_dispositivo`.
   `DetectorSalida.detectar` avisa la salida a `AlmacenEq.fijarSalida`, y la canción que suena y la siguiente se recalculan. Se pone en Perfil › Mis dispositivos o al
   guardar un perfil del global («Usar en»). Si Android no dice por dónde suena (antes de Android 13), vale el global.
-- **`EsquemaEq.VERSION` sigue en 4** aunque hay tres tablas nuevas: se crean al abrir, y así una APK anterior todavía abre la base.
 - **`LocalEcualizarCancion`** abre el EQ de una canción desde cualquier menú. Las de carpetas elegidas (id negativo) ya pueden tener el suyo.
 
 # Motor dsp-64
@@ -1656,8 +1634,7 @@ canción (`DestinoEq`), o el de un dispositivo. Solo arma el perfil v1 de `Perfi
 ## Ecualizador gráfico de 12 bandas (0.32.0)
 
 - `BANDAS_GRAFICO_EQ` es 12 y `CENTROS_GRAFICO_EQ` va de 25 Hz a 14 kHz, con `Q_GRAFICO_EQ` = 1.71. Son los de Core; lo comprueba `PerfilEqTest`.
-- Un perfil de 10 bandas se convierte **al leerlo** (`aDoceBandas`), también al importarlo. Lo guardado no se reescribe hasta que se vuelva a guardar, así
-  que una APK anterior lo abre. Uno ya guardado con 12 no: la APK anterior lo omite.
+- Un perfil de 10 bandas ya no se lee (desde la app 0.12.1).
 - Core rechaza cualquier otra cantidad (`BANDAS_NO_ADMITIDAS`).
 
 ## Crossfeed para audífonos (0.32.0)

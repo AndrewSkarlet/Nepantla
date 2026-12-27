@@ -22,7 +22,6 @@ class EqPorPistaTest {
 
     private val graves = PerfilEq.desdeJson("""{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"SHELF_BAJO","frecuencia_hz":120,"q":0.7071,"ganancia_db":6}]}}""").valor!!
     private val medios = PerfilEq.desdeJson("""{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1500,"q":1,"ganancia_db":-9}]}}""").valor!!
-    private val textoTemporal = """{"version":1,"activo":true,"modo":"GRAFICO","preamp":{"modo":"AUTOMATICO"},"grafico":{"ganancias_db":[3,0,0,0,0,0,0,0,0,-2]}}"""
 
     private fun eqDe(c: ContextoEq): EqDePista {
         val e = asignaciones.efectivo(c)
@@ -208,101 +207,5 @@ class EqPorPistaTest {
         assertEquals(1, t.renombrarPlaylist("Jazz", null))
         assertEquals(listOf("Roca", null, "Roca", null), t.leer().first.map { it.playlist })
         assertEquals(0, t.renombrarPlaylist("Nada", "Otra"))
-    }
-
-    // ----- Migración del EQ global temporal -----
-
-    private fun migrar(texto: String) = migrarGlobalTemporal(base, perfiles, asignaciones, texto)
-
-    @Test
-    fun migracion_crea_global_una_sola_vez() {
-        assertEquals(ResultadoMigracionEq.CREADO, migrar(textoTemporal))
-        val global = perfiles.obtener(asignaciones.global()!!)!!
-        assertEquals("Global", global.nombre)
-        assertEquals(PerfilEq.desdeJson(textoTemporal).valor, global.perfil)
-        // No se repite: ni con otro texto, ni si el usuario cambió el global después
-        perfiles.guardar(global.id, graves)
-        assertEquals(ResultadoMigracionEq.YA_HECHA, migrar(textoTemporal))
-        assertEquals(ResultadoMigracionEq.YA_HECHA, migrar(""))
-        assertEquals(graves, perfiles.obtener(global.id)!!.perfil)
-        assertEquals(1, perfiles.listar().size)
-    }
-
-    @Test
-    fun migracion_no_sobrescribe_un_global_que_ya_existe() {
-        val existente = perfiles.crear("global", graves).valor!!
-        assertEquals(ResultadoMigracionEq.CREADO_COPIA, migrar(textoTemporal))
-        assertEquals(graves, perfiles.obtener(existente.id)!!.perfil)
-        val asignado = perfiles.obtener(asignaciones.global()!!)!!
-        assertEquals("Global (copia)", asignado.nombre)
-        assertEquals(PerfilEq.desdeJson(textoTemporal).valor, asignado.perfil)
-    }
-
-    @Test
-    fun migracion_con_un_global_igual_lo_asigna() {
-        val existente = perfiles.crear("Global", PerfilEq.desdeJson(textoTemporal).valor!!).valor!!
-        assertEquals(ResultadoMigracionEq.EXISTENTE_IGUAL, migrar(textoTemporal))
-        assertEquals(existente.id, asignaciones.global())
-        assertEquals(1, perfiles.listar().size)
-    }
-
-    @Test
-    fun migracion_sin_nada_que_migrar_queda_marcada() {
-        assertEquals(ResultadoMigracionEq.SIN_PERFIL, migrar(""))
-        assertEquals(ResultadoMigracionEq.YA_HECHA, migrar(textoTemporal))
-        assertNull(asignaciones.global())
-    }
-
-    @Test
-    fun migracion_respeta_un_global_ya_elegido_y_un_texto_invalido() {
-        val g = perfiles.crear("Mío", graves).valor!!
-        asignaciones.fijarGlobal(g.id)
-        assertEquals(ResultadoMigracionEq.GLOBAL_YA_ASIGNADO, migrar(textoTemporal))
-        assertEquals(g.id, asignaciones.global())
-        val otra = BaseSqlPrueba()
-        try {
-            assertEquals(ResultadoMigracionEq.INVALIDO, migrarGlobalTemporal(otra, PerfilesEq(otra), AsignacionesEqSql(otra), "{no es json"))
-            assertEquals(ResultadoMigracionEq.YA_HECHA, migrarGlobalTemporal(otra, PerfilesEq(otra), AsignacionesEqSql(otra), textoTemporal))
-        } finally { otra.close() }
-    }
-
-    @Test
-    fun el_esquema_4_agrega_las_migraciones_sin_tocar_lo_guardado() {
-        val vieja = BaseSqlPrueba()
-        try {
-            // Una base v3 (sin eq_migraciones) con un perfil
-            vieja.ejecutar("CREATE TABLE perfiles_eq (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, nombre_clave TEXT NOT NULL UNIQUE, perfil TEXT NOT NULL, creado INTEGER NOT NULL, modificado INTEGER NOT NULL)")
-            vieja.ejecutar("INSERT INTO perfiles_eq (nombre, nombre_clave, perfil, creado, modificado) VALUES ('Rock', 'rock', ?, 1, 1)", graves.aJson())
-            EsquemaEq.migrar(vieja, 3)
-            assertEquals(4, EsquemaEq.VERSION)
-            assertTrue(vieja.consultar("SELECT name FROM sqlite_master WHERE name = 'eq_migraciones'").isNotEmpty())
-            assertEquals(listOf("Rock"), PerfilesEq(vieja).listar().map { it.nombre })
-        } finally { vieja.close() }
-    }
-
-    // ----- La pantalla temporal edita el perfil global -----
-
-    @Test
-    fun la_pantalla_temporal_edita_el_global() {
-        // Sin global: crea «Global» y lo asigna
-        val id = guardarComoGlobal(base, perfiles, asignaciones, textoTemporal)!!
-        assertEquals(id, asignaciones.global())
-        assertEquals("Global", perfiles.obtener(id)!!.nombre)
-        // Con un global elegido (otro perfil): edita ESE
-        val mio = perfiles.crear("Mío", graves).valor!!
-        asignaciones.fijarGlobal(mio.id)
-        assertEquals(mio.id, guardarComoGlobal(base, perfiles, asignaciones, medios.aJson()))
-        assertEquals(medios, perfiles.obtener(mio.id)!!.perfil)
-        assertNotEquals(medios, perfiles.obtener(id)!!.perfil)
-        // Mismo contenido: no se reescribe
-        val antes = perfiles.obtener(mio.id)!!.modificado
-        guardarComoGlobal(base, perfiles, asignaciones, medios.aJson())
-        assertEquals(antes, perfiles.obtener(mio.id)!!.modificado)
-        // Inválido: nada cambia
-        assertEquals(mio.id, guardarComoGlobal(base, perfiles, asignaciones, "{x"))
-        // «Sin EQ»: sin global
-        assertNull(guardarComoGlobal(base, perfiles, asignaciones, ""))
-        assertNull(asignaciones.global())
-        assertEquals(FuenteEq.NINGUNO, eqDe(ContextoEq(1)).fuente)
     }
 }

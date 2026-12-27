@@ -13,7 +13,7 @@ import org.json.JSONObject
 // Todo se puede volver a hacer: no va en las copias de seguridad.
 class TablasRed(private val base: BaseSql, nuevaEpoca: () -> String) : RegistroDeCambios, CopiaDeBibliotecas {
     companion object {
-        // Sube con cada tabla nueva: crear() solo agrega las que falten
+        // Sube al cambiar las tablas: se vuelven a hacer (desdeCero)
         const val VERSION = 2
         fun crear(base: BaseSql) {
             base.ejecutar("CREATE TABLE IF NOT EXISTS mias (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, ficha TEXT)")

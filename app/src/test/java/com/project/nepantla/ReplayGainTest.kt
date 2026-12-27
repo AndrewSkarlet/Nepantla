@@ -131,7 +131,7 @@ class ReplayGainTest {
         assertTrue(medidaVigente(m, fila(100, 1_000)))
         assertFalse(medidaVigente(m, fila(101, 1_000)))
         assertFalse("reemplazado por otro más viejo", medidaVigente(m, fila(100, 900)))
-        // Medidas de antes, sin tamaño: por la fecha (MediaStore en segundos, las carpetas en ms)
+        // Medida sin saber su tamaño: por la fecha (MediaStore en segundos, las carpetas en ms)
         val vieja = m.copy(tamano = 0, modificado = 0)
         assertTrue(medidaVigente(vieja, fila(100, 1_999)))
         assertFalse(medidaVigente(vieja, fila(100, 2_001)))

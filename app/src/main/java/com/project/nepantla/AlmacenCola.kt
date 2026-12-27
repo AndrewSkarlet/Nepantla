@@ -35,11 +35,10 @@ class ColaRestaurada(
 )
 
 // El SQL de la cola sobre BaseSql (0.16.0 #4A): lo usa AlmacenCola en el teléfono y las pruebas
-// con SQLite real (migración incluida). Versión 2 = columna `playlist` (origen de cada canción).
-// Lo demás del estado va en `extras` (0.30.0), sin subir la versión: una app anterior no puede abrir una base más nueva.
+// con SQLite real. Al cambiar las tablas sube VERSION: la cola guardada se pierde y se empieza de nuevo (desdeCero).
 class TablasCola(private val base: BaseSql) {
     companion object {
-        const val VERSION = 2
+        const val VERSION = 3
 
         fun crear(base: BaseSql) {
             base.ejecutar("CREATE TABLE IF NOT EXISTS cola (pos INTEGER PRIMARY KEY, media_id INTEGER NOT NULL, uri TEXT, pos_original INTEGER, playlist TEXT)")
@@ -49,14 +48,6 @@ class TablasCola(private val base: BaseSql) {
                     "aleatorio INTEGER NOT NULL, firma INTEGER, guardado_ms INTEGER NOT NULL)"
             )
             base.ejecutar("CREATE TABLE IF NOT EXISTS extras (clave TEXT PRIMARY KEY, valor INTEGER NOT NULL)")
-        }
-
-        // 1 → 2: agrega `playlist` (NULL = sin playlist: las colas guardadas antes siguen igual)
-        fun migrar(base: BaseSql, anterior: Int) {
-            if (anterior < 2 && base.consultar("PRAGMA table_info(cola)").none { it[1] == "playlist" }) {
-                base.ejecutar("ALTER TABLE cola ADD COLUMN playlist TEXT")
-            }
-            crear(base) // lo que esa versión no tenía
         }
 
         private const val BLOQUEADAS = "bloqueadas"
@@ -114,9 +105,7 @@ object AlmacenCola {
 
     private class Base(context: Context) : SQLiteOpenHelper(context, "nepantla_cola.db", null, TablasCola.VERSION) {
         override fun onCreate(db: SQLiteDatabase) = TablasCola.crear(BaseSqlAndroid(db))
-        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = TablasCola.migrar(BaseSqlAndroid(db), anterior)
-        // Las tablas agregadas sin subir la versión
-        override fun onOpen(db: SQLiteDatabase) = TablasCola.crear(BaseSqlAndroid(db))
+        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = desdeCero(BaseSqlAndroid(db), TablasCola::crear)
     }
 
     @Volatile private var base: Base? = null

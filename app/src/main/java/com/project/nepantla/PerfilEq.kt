@@ -135,7 +135,7 @@ data class PerfilEq(
             val perfil = PerfilEq(
                 activo = j.optBoolean("activo", true), modo = modo,
                 preampAutomatico = !manual, preampDb = if (manual) preamp!!.getDouble("db") else 0.0,
-                graficoDb = grafico?.let(::aDoceBandas) ?: List(BANDAS_GRAFICO_EQ) { 0.0 },
+                graficoDb = grafico ?: List(BANDAS_GRAFICO_EQ) { 0.0 },
                 bandas = bandas ?: emptyList()
             )
             return ResultadoEq.de(perfil, validarPerfilEq(perfil))
@@ -252,25 +252,6 @@ object EditorEq {
 // Centros y Q del modo gráfico, como Core (ecualizador.rs). A la misma distancia, 0.83 de octava
 val CENTROS_GRAFICO_EQ: List<Double> = listOf(25.0, 45.0, 80.0, 140.0, 250.0, 450.0, 800.0, 1400.0, 2500.0, 4500.0, 8000.0, 14000.0)
 const val Q_GRAFICO_EQ = 1.71
-
-// Los de antes de la 0.32.0: 10 bandas de una octava
-val CENTROS_10_BANDAS_EQ: List<Double> = List(10) { 1000.0 * Math.pow(2.0, (it - 5).toDouble()) }
-val Q_10_BANDAS_EQ: Double = Math.sqrt(2.0)
-
-// Un gráfico de 10 bandas, con lo que le toca a cada una de las 12 entre sus dos vecinas (en medios dB). No suena idéntico:
-// medido a 48 kHz, la curva se aparta hasta 2.4 dB en los ajustes rápidos, y 3.6 arriba de 16 kHz. Con una sola banda al máximo,
-// unos 5 dB, y 7.6 si es la de 16 kHz. Se convierte al leer y lo guardado no se toca: solo cambia
-// cuando el perfil se vuelve a guardar, así que una APK anterior lo sigue abriendo. Otra cantidad se queda igual (y es un error)
-fun aDoceBandas(db: List<Double>): List<Double> {
-    if (db.size != CENTROS_10_BANDAS_EQ.size) return db
-    return CENTROS_GRAFICO_EQ.map { hz ->
-        // Posición entre las viejas, que van de octava en octava desde 31.25 Hz
-        val x = (Math.log(hz / CENTROS_10_BANDAS_EQ[0]) / Math.log(2.0)).coerceIn(0.0, 9.0)
-        val i = x.toInt().coerceAtMost(8)
-        // + 0.0: que no quede un −0
-        Math.round((db[i] + (db[i + 1] - db[i]) * (x - i)) * 2) / 2.0 + 0.0
-    }
-}
 
 // ---------- Curva de respuesta (0.16.0 #2b) ----------
 // La calcula Core (MotorNepantla.respuestaEcualizador) con los mismos coeficientes que suenan.

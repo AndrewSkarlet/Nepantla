@@ -458,8 +458,8 @@ object DiagnosticoReproduccion {
 
     fun listar(context: Context): List<File> = almacen.listar(context)
 
-    // Los informes de esquemas anteriores se migran al leerlos (el archivo no se toca)
-    fun leer(archivo: File): JSONObject? = runCatching { InformeReproduccion.migrar(JSONObject(archivo.readText())) }.getOrNull()
+    // null: dañado, o de otra versión del esquema
+    fun leer(archivo: File): JSONObject? = runCatching { JSONObject(archivo.readText()).takeIf { it.optInt("schema_version") == InformeReproduccion.VERSION_ESQUEMA } }.getOrNull()
 
     fun borrar(archivo: File) { almacen.borrar(archivo); versionHistorial++ }
 
@@ -469,7 +469,7 @@ object DiagnosticoReproduccion {
     // de compartir del sistema se abre después, en el hilo de quien llama (Main).
     suspend fun compartir(context: Context, archivo: File, incluirNombres: Boolean, incluirDispositivos: Boolean = false) {
         val archivos = withContext(Dispatchers.IO) {
-            val original = leer(archivo) ?: error("El informe está dañado")
+            val original = leer(archivo) ?: error("El informe está dañado o es de otra versión de Nepantla")
             PrivacidadDispositivos.recordarConectados(context)
             val copia = InformeReproduccion.paraCompartir(original, incluirNombres, incluirDispositivos)
             val base = archivo.nameWithoutExtension

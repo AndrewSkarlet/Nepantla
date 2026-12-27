@@ -34,7 +34,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
         SQLiteOpenHelper(context, File(context.noBackupFilesDir, "nepantla_biblioteca.db").path, null, TablasBiblioteca.VERSION) {
         override fun onCreate(db: SQLiteDatabase) = TablasBiblioteca.crear(BaseSqlAndroid(db))
         // Son datos que se vuelven a leer: una versión que cambie tablas puede empezar de cero
-        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = TablasBiblioteca.crear(BaseSqlAndroid(db))
+        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = desdeCero(BaseSqlAndroid(db), TablasBiblioteca::crear)
     }
 
     // Lee las filas directo del cursor, sin pasar por listas (BaseSql.recorrer)
@@ -115,7 +115,6 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
 
     private fun leerCambios(alcance: AlcanceLectura): LecturaBiblioteca = synchronized(candado) {
         if (!conPermiso()) return LecturaBiblioteca.SinPermiso
-        if (alcance == AlcanceLectura.COMPLETO) CachesViejas.importar(app)
         cargadas()
         val a = ajustes()
         if (alcance != AlcanceLectura.BASE) {
@@ -124,7 +123,6 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
                 runCatching { leerCarpetas(a) }.onFailure { Log.w(TAG, "No se pudieron recorrer las carpetas", it) }
                 tablas.olvidarAnalisisSueltos()
                 tablas.ponerEstado(mapOf(COMPLETA to "1"))
-                CachesViejas.borrar(app)
             }
         }
         val lectura = if (publicada == revision to a) LecturaBiblioteca.SinCambios else armar(a)
@@ -259,7 +257,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
         val cambios = compararBiblioteca(guardadas, leidas, huellas.keys) { !vacia && puesta(it) }
         // Lo que va antes de «|» solo cambia si cambia la base de Android; lo demás son las memorias puestas
         val version = marca.substringBefore('|')
-        val anterior = tablas.estado(TablasBiblioteca.VERSION_ANDROID) ?: tablas.estado(MARCA)?.substringBefore('|')
+        val anterior = tablas.estado(TablasBiblioteca.VERSION_ANDROID)
         aplicar(cambios, rehecha = anterior != null && anterior != version)
         tablas.ponerEstado(mapOf(TablasBiblioteca.VERSION_ANDROID to version, MARCA to marca, GENERACION to generacion?.toString()))
         Log.i(TAG, "MediaStore: ${huellas.size} archivos, ${leidas.size} leídos, ${cambios.poner.size} nuevos o cambiados, " +
@@ -286,7 +284,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
                 if (previa != null && previa.tamano == e.tamano && previa.modificado == e.modificadoMs && !faltaVerSiTieneAudio(previa)) previa.copy(arbol = e.arbol, ruta = e.documento ?: previa.ruta)
                 else {
                     leidos++
-                    filaPropia(e, CachesViejas.metadatos(e) ?: MotorNepantla.metadatos(app, Uri.parse(e.uri)))
+                    filaPropia(e, MotorNepantla.metadatos(app, Uri.parse(e.uri)))
                 }
             }
             // Una carpeta que ya no está elegida se olvida; una que no se pudo leer entera, no

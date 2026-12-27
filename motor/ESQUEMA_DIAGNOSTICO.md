@@ -89,7 +89,7 @@ detener y la pista siguiente lista).
 
 ## Esquema 5 (0.13.0, punto D): fuera lo que ya mide la Sonda
 
-`version_esquema` pasa a 5. Se **quitan** (los informes viejos los siguen trayendo; la app los lee igual):
+`version_esquema` pasa a 5. Se **quitan** (la app ya no lee los informes de esquemas anteriores, desde la 0.12.1):
 
 | Campo | Por qué |
 |---|---|

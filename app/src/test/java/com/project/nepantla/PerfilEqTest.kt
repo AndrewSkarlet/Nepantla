@@ -134,7 +134,6 @@ class PerfilEqTest {
     @Test
     fun ocho_tipos_con_sus_codigos_apo() {
         assertEquals(listOf("PK", "LSC", "HSC", "LPQ", "HPQ", "BP", "NO", "AP"), TipoFiltroEq.entries.map { it.codigoApo })
-        assertEquals(listOf(31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0), CENTROS_10_BANDAS_EQ)
         // Los mismos que Core: con otros, los deslizadores dirían una frecuencia y sonaría otra
         val motor = java.io.File("../motor/src/ecualizador.rs").readText()
         val centros = Regex("CENTROS_GRAFICO: \\[f64; 12\\] = \\[([^\\]]+)]").find(motor)!!.groupValues[1].split(',').map { it.trim().replace("_", "").toDouble() }
@@ -143,16 +142,9 @@ class PerfilEqTest {
     }
 
     @Test
-    fun los_perfiles_de_10_bandas_pasan_a_12() {
-        assertEquals("parejo sigue parejo", List(12) { 6.0 }, aDoceBandas(List(10) { 6.0 }))
-        assertEquals(listOf(5.5, 5.0, 4.5, 2.5, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), aDoceBandas(listOf(5.5, 5.0, 3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)))
-        assertEquals("250 Hz y 8 kHz están en las dos", listOf(4.0, -3.0), aDoceBandas(listOf(0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 0.0, -3.0, 0.0)).let { listOf(it[4], it[10]) })
-        // Al leer un perfil guardado, con sus filtros paramétricos intactos
-        val viejo = """{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[3,0,0,0,0,0,0,0,0,-2]},"parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1000}]}}"""
-        val p = PerfilEq.desdeJson(viejo).valor!!
-        assertEquals(12, p.graficoDb.size)
-        assertEquals(1, p.bandas.size)
-        assertEquals("lo que va a Core ya es de 12", p, PerfilEq.desdeJson(p.aJson()).valor)
+    fun un_perfil_guardado_se_lee_igual_y_otra_cantidad_de_bandas_se_rechaza() {
+        val p = PerfilEq(modo = ModoEq.GRAFICO, graficoDb = List(12) { it / 2.0 }, bandas = listOf(BandaEq(frecuenciaHz = 1000.0)))
+        assertEquals(p, PerfilEq.desdeJson(p.aJson()).valor)
         assertEquals("BANDAS_NO_ADMITIDAS", PerfilEq.desdeJson("""{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0]}}""").errores.single().codigo)
     }
 }

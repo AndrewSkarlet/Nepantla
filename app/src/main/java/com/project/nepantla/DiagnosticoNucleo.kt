@@ -322,9 +322,9 @@ object InformeReproduccion {
     // Las mismas secciones de app y dispositivo que InformeDiagnostico, más instantáneas y una
     // línea de tiempo de eventos.
     // 5: cada evento lleva origen (USUARIO/SISTEMA/MOTOR/AUTOMATICO/APLICACION), motor,
-    //    sesión y pista; los informes de esquema 4 se migran al leerlos (migrar()).
+    //    sesión y pista.
     // 6 (0.13.0): Nepantla Core es el único motor; ya no hay instantáneas ni eventos de
-    //    ExoPlayer. Los informes viejos se leen igual (EXOPLAYER sigue reconociéndose).
+    //    ExoPlayer.
     const val VERSION_ESQUEMA = 6
     const val TIPO = "NEPANTLA_DIAGNOSTICO_REPRODUCCION"
     const val EXTENSION = "nadreport"
@@ -365,44 +365,6 @@ object InformeReproduccion {
             })
             put("eventos", eventos)
         }
-    }
-
-    // Informes viejos (esquema 4) → esquema 5. En el 4, "origen" mezclaba quién lo
-    // originó con qué motor lo informó: APP / SISTEMA / NEPANTLA_CORE / EXOPLAYER.
-    // No se inventa nada: lo que no se puede saber queda en null.
-    fun migrar(original: JSONObject): JSONObject {
-        val version = original.optInt("schema_version", VERSION_ESQUEMA)
-        if (version >= VERSION_ESQUEMA) return original
-        val j = JSONObject(original.toString())
-        // 5 → 6: mismos campos (solo dejó de haber ExoPlayer): nada que cambiar
-        if (version == 5) {
-            j.put("schema_version", VERSION_ESQUEMA)
-            j.put("migrado_desde", version)
-            return j
-        }
-        val motorInicial = j.textoONulo("motor_inicial")
-        j.optJSONArray("eventos")?.let { eventos ->
-            for (i in 0 until eventos.length()) {
-                val e = eventos.optJSONObject(i) ?: continue
-                val viejo = e.optString("origen")
-                val (origen, motor) = when (viejo) {
-                    "NEPANTLA_CORE" -> "MOTOR" to "NEPANTLA_CORE"
-                    "EXOPLAYER" -> "MOTOR" to "EXOPLAYER"
-                    "SISTEMA" -> "SISTEMA" to null
-                    else -> "APLICACION" to null // "APP": no se puede saber si fue el usuario
-                }
-                e.put("origen", origen)
-                e.put("motor", motor ?: JSONObject.NULL)
-                e.put("sesion", e.optJSONObject("datos")?.largoONulo("sesion_motor") ?: JSONObject.NULL)
-                e.put("pista", e.optJSONObject("datos")?.optJSONObject("cancion")?.textoONulo("media_id") ?: JSONObject.NULL)
-                e.put("origen_v4", viejo)
-            }
-        }
-        j.put("schema_version", VERSION_ESQUEMA)
-        j.put("migrado_desde", version)
-        j.put("nota_migracion", "Esquema $version → $VERSION_ESQUEMA: el origen «APP» quedó como APLICACION porque el esquema $version no distinguía al usuario de las operaciones automáticas" +
-            (motorInicial?.let { "; motor inicial $it" } ?: ""))
-        return j
     }
 
     // Copia para compartir: sin títulos, artistas ni nombres de archivo salvo que se pida.
@@ -459,7 +421,7 @@ object InformeReproduccion {
         j.optJSONArray("eventos")?.let { e ->
             appendLine("== Eventos (${e.length()}) ==")
             for (x in 0 until e.length()) e.getJSONObject(x).let {
-                val motor = when (it.optString("motor")) { "NEPANTLA_CORE" -> "Core"; "EXOPLAYER" -> "Exo"; else -> "-" }
+                val motor = when (it.optString("motor")) { "NEPANTLA_CORE" -> "Core"; else -> "-" }
                 // La canción del evento (cambios de pista, errores…), si la trae
                 val cancion = it.optJSONObject("datos")?.optJSONObject("cancion")?.let { c -> " · «${textoCancion(c)}»" } ?: ""
                 appendLine("${it.optLong("t_ms").toString().padStart(8)} ms  ${it.optString("nivel").padEnd(11)} ${it.optString("origen").padEnd(10)} ${motor.padEnd(4)} ${it.optString("categoria").padEnd(13)} ${it.optString("codigo")}: ${it.optString("descripcion")}$cancion")

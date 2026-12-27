@@ -13,7 +13,7 @@ import java.util.concurrent.Executors
 // Seis, en el orden en que los recorre el botón. Media3 solo conoce tres: se le dice el más parecido, y el de
 // verdad lo lleva ReproductorNepantla. Lo puro lo prueba ModosRepeticionTest.
 
-// `codigo`: el que se guarda con la cola. 0, 1 y 2 son los de Media3 que ya guardaban las colas de antes
+// `codigo`: el que se guarda con la cola. 0, 1 y 2 son los de Media3
 enum class ModoRepeticion(val titulo: String, val detalle: String, @param:DrawableRes val icono: Int, val media3: Int, val codigo: Int) {
     HASTA_EL_FINAL("Hasta el final", "Al terminar la última de la fila, se detiene", R.drawable.ic_keyboard_tab, Player.REPEAT_MODE_OFF, 0),
     UNA_Y_PARAR("Una y parar", "Termina esta canción y deja lista la siguiente", R.drawable.ic_una_y_parar, Player.REPEAT_MODE_OFF, 3),

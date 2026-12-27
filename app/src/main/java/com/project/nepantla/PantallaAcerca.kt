@@ -93,6 +93,7 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.12.1 Beta" to listOf("La app queda limpia: ya no convierte ajustes, colas, ecualizadores ni informes de versiones anteriores."),
     "Nepantla 0.12.0 Beta" to listOf("Todo junto en una sola app: los temas nuevos, las listas con su propio sonido, BitperfectXMixed y la vibración con la música."),
     "Interfaz 0.16.0" to listOf("Junta la página Comportamiento, el editor de listas avanzadas, los temas nuevos y el botón de Audio y salida."),
     "Nepantla 0.11.0 Beta" to listOf(

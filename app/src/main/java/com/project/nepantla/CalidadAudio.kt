@@ -166,12 +166,10 @@ object RutaSalidaActual {
     fun limpiar() { texto = null; replayGain = false; dispositivo = null; cadena = null }
 }
 
-// «Mezclador 48 kHz · Audífonos con cable». Desde 0.13.0 Core siempre sale por el mezclador;
-// «Directa» solo aparece en informes viejos.
+// «Mezclador 48 kHz · Audífonos con cable». null = no se sabe por dónde sale
 fun textoRuta(ruta: org.json.JSONObject?, dispositivo: String? = ruta?.textoONulo("dispositivo")): String? {
     if (ruta == null) return null
     val nombre = when (ruta.optString("ruta")) {
-        "DIRECTA" -> "Directa"
         "MEZCLADOR" -> "Mezclador"
         "USB_EXCLUSIVO" -> "USB directo"
         else -> return null
@@ -539,10 +537,6 @@ object AjustesAudio {
         return r
     }
 
-    // El texto guardado (para la migración al perfil «Global»; puede correr antes de iniciar())
-    fun ecualizadorGuardado(context: Context): String =
-        context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE).getString(CLAVE_ECUALIZADOR, "") ?: ""
-
     // Manda el perfil guardado al motor (al cargarse el motor o los ajustes; repetirlo no cambia nada)
     fun aplicarEcualizador() {
         if (prefs != null && ecualizadorVigente().isNotEmpty()) MotorNepantla.fijarEcualizador(ecualizadorVigente())
@@ -554,7 +548,6 @@ object AjustesAudio {
         if (prefs != null) return
         val p = context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
         prefs = p
-        borrarPreferenciaMotorVieja(p)
         pildoraMuestraRuta = p.getBoolean("audioAvanzado", false)
         volumenVisible = p.getBoolean("volumenVisible", true)
         portadaLigera = p.getBoolean("portadaLigera", false)
@@ -576,15 +569,12 @@ object AjustesAudio {
         margenRemuestreo = redondearMargen(p.getFloat(CLAVE_MARGEN, MARGEN_PREDETERMINADO_DB.toFloat()).toDouble())
         limitadorSuave = p.getBoolean("limitador_suave", true)
         ahorro = p.getBoolean(CLAVE_AHORRO, false)
-        // Los dos interruptores temporales de DSD (0.20.0) los reemplaza «Ahorro», y la regla de prueba, el botón de bit perfect
-        p.edit().remove("dsd_ligero").remove("dsd_f32").remove("bitperfect_prueba").apply()
         Audifonos.iniciar(context)
         crossfeed = NivelCrossfeed.desdeClave(p.getString(CLAVE_CROSSFEED, null))
         crossfadeS = p.getInt(CLAVE_CROSSFADE, 0).coerceIn(0, CROSSFADE_MAXIMO_S) // TEMPORAL (0.23.0)
         crossfadeLineal = p.getBoolean(CLAVE_CROSSFADE_LINEAL, false)
         crossfadeRespetaAlbumes = p.getBoolean(CLAVE_CROSSFADE_ALBUMES, true)
-        // Pasa por PerfilEq por si es uno de 10 bandas: Core ya solo lee 12. Uno que no se entienda va tal cual, y Core dice por qué
-        perfilEcualizador = (p.getString(CLAVE_ECUALIZADOR, "") ?: "").let { t -> if (t.isBlank()) t else PerfilEq.desdeJson(t).valor?.aJson() ?: t }
+        perfilEcualizador = p.getString(CLAVE_ECUALIZADOR, "") ?: ""
         tempoPedido = AjusteTempo(p.getFloat(CLAVE_VELOCIDAD, 1f), p.getFloat(CLAVE_SEMITONOS, 0f), p.getBoolean(CLAVE_MANTENER_TONO, true)).acotado()
         aplicarEcualizador()
         aplicarCrossfade()
@@ -599,7 +589,6 @@ object AjustesAudio {
     // TEMPORAL (0.23.0): crossfade
     const val CLAVE_CROSSFADE = "crossfade_s"
     const val CLAVE_CROSSFADE_LINEAL = "crossfade_lineal"
-    // Antes era rg_modo: con otra clave, todos empiezan en Automático (decisión de Andrew, 26 dic 2026)
     const val CLAVE_RG_MODO = "replaygain_modo"
     const val CLAVE_CROSSFADE_ALBUMES = "crossfade_respeta_albumes"
     // Velocidad y tono (0.23.0)

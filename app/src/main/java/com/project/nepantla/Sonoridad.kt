@@ -122,8 +122,8 @@ fun textoGanancia(g: JSONObject?): String {
 // sirve para esta sesión, pero no se guarda en la base (se vuelve a medir más adelante)
 fun analisisGuardable(resultado: JSONObject): Boolean = !resultado.optBoolean("parcial", false)
 
-// ¿La medida es de este archivo tal como está? Con el tamaño y la fecha que tenía al medirlo. Las de antes de
-// 0.28.0 no los guardaban (tamaño 0): valen si el archivo no se tocó después de medirlo
+// ¿La medida es de este archivo tal como está? Con el tamaño y la fecha que tenía al medirlo. Si se midió antes de
+// leer la biblioteca no se saben (tamaño 0): vale si el archivo no se tocó después
 fun medidaVigente(m: Sonoridad.Medida, f: FilaArchivo): Boolean =
     if (m.tamano > 0) m.tamano == f.tamano && m.modificado == f.modificado
     else (if (f.origen == OrigenArchivo.MEDIASTORE) f.modificado * 1000 else f.modificado) <= m.fecha
@@ -143,13 +143,13 @@ object Sonoridad {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE sonoridad (media_id INTEGER PRIMARY KEY, album TEXT, lufs REAL NOT NULL, " +
-                    "pico_real REAL, duracion_ms INTEGER NOT NULL, version INTEGER NOT NULL, fecha INTEGER NOT NULL)"
+                    "pico_real REAL, duracion_ms INTEGER NOT NULL, version INTEGER NOT NULL, fecha INTEGER NOT NULL, " +
+                    "tamano INTEGER NOT NULL, modificado INTEGER NOT NULL)"
             )
-            onUpgrade(db, 1, 2)
         }
-        // 2 (0.28.0): con qué tamaño y fecha del archivo se midió; 0 = no se sabe
         override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) {
-            for (c in listOf("tamano", "modificado")) db.execSQL("ALTER TABLE sonoridad ADD COLUMN $c INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("DROP TABLE sonoridad")
+            onCreate(db)
         }
     }
 

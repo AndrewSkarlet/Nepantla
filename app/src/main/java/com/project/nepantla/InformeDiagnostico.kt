@@ -20,8 +20,7 @@ import java.util.TimeZone
 // Solo los nombres de dispositivos Bluetooth se cambian por «Bluetooth» por defecto.
 object InformeDiagnostico {
     // 4 (0.13.0): el motor informa el ecualizador, bit_perfecta y el adelanto descartado; la
-    // app agrega el perfil guardado. Los informes del esquema 3 se siguen leyendo (lo que
-    // falta sale como «no informado»).
+    // app agrega el perfil guardado.
     // 5 (interfaz 0.9.1): también sin sesión del motor («motor» es null), y con lo de ReporteDepuracion.
     const val VERSION_ESQUEMA = 5
 

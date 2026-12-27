@@ -19,7 +19,7 @@ class InformeDsdTest {
         val informe = InformeReproduccion.ensamblar(JSONObject().put("cancion", JSONObject().put("titulo", "Privado")),
             inicial?.let(::instantanea), emptySequence(), final?.let(::instantanea), JSONObject())
         // Se guarda como texto y se vuelve a leer al exportar
-        val leido = InformeReproduccion.migrar(JSONObject(informe.toString(2)))
+        val leido = JSONObject(informe.toString(2))
         return InformeReproduccion.paraCompartir(leido, incluirNombres = false)
     }
 

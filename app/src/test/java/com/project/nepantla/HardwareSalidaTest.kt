@@ -57,7 +57,7 @@ class HardwareSalidaTest {
     @Test
     fun la_grabacion_exportada_lo_trae_en_el_json_y_en_el_texto() {
         val informe = InformeReproduccion.ensamblar(JSONObject(), instantanea(android13), emptySequence(), instantanea(android14), JSONObject())
-        val j = InformeReproduccion.paraCompartir(InformeReproduccion.migrar(JSONObject(informe.toString(2))), incluirNombres = false)
+        val j = InformeReproduccion.paraCompartir(JSONObject(informe.toString(2)), incluirNombres = false)
         assertEquals("ENTERO_16", j.getJSONObject("instantanea_final").getJSONObject("hardware").getString("formato"))
         val lineas = InformeReproduccion.aTexto(j).lines()
         val delFlujo = lineas.filter { it.startsWith("hardware: ") }

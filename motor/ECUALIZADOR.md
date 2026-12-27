@@ -102,7 +102,7 @@ se toca. Al abrir la pantalla, lo que ya estaba en el búfer (≤1 s) se vacía 
 12 bandas de pico (0.32.0): 25, 45, 80, 140, 250, 450, 800, 1400, 2500, 4500, 8000 y 14 000 Hz, con Q = 1.71. Están a la misma
 distancia (0.83 de octava), así que se suman parejo: todas a +6 dB dan un pico de unos 9 dB, casi como las 10 de antes (`las_12_bandas_se_suman_parejo`).
 
-Hasta la 0.31.0 eran 10, de una octava, de 31.25 Hz a 16 kHz. La app convierte esos perfiles al leerlos (`aDoceBandas`, `PerfilEq.kt`).
+Hasta la 0.31.0 eran 10, de una octava, de 31.25 Hz a 16 kHz. La app ya no lee esos perfiles (desde la 0.12.1).
 
 ### Tipos del paramétrico y Equalizer APO / AutoEq
 
