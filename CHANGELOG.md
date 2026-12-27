@@ -4,7 +4,7 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
-## 0.20.0
+## 0.21.0
 
 - Las extensiones que son otra app vienen apagadas. Al activar una ves quién la firmó y qué permisos pide, y si cambia la firma, Nepantla vuelve a preguntarte.
 - La política de privacidad y Ajustes › Extensiones explican quién responde por las que instalas.

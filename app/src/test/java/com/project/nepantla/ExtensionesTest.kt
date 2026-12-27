@@ -31,7 +31,7 @@ class ExtensionesTest {
         assertEquals("Ana", autorDe("CN=Ana,O=Ana"))
         assertEquals("Taller", autorDe("CN=Unknown,O=Taller"))
         assertEquals(null, autorDe("C=MX"))
-        assertEquals("BA78 16BF 8F01 CFEA 4141", huellaCorta(huellaDe("abc".toByteArray())))
+        assertEquals("BA78 16BF 8F01 CFEA 4141", huellaCorta(huellaDeFirma("abc".toByteArray())))
     }
 
     // Sin esto en el manifiesto, desde Android 11 la lista saldría siempre vacía

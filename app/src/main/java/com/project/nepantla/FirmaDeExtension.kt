@@ -38,14 +38,14 @@ internal fun firmaDe(pm: PackageManager, paquete: String): FirmaDeExtension? = r
     val certificados = firmas.orEmpty().map { it.toByteArray() }
     if (certificados.isEmpty()) return null
     // Una app puede llevar varias firmas, y no siempre en el mismo orden
-    val huella = certificados.map(::huellaDe).sorted().joinToString("+")
+    val huella = certificados.map(::huellaDeFirma).sorted().joinToString("+")
     val sujeto = runCatching {
         (CertificateFactory.getInstance("X.509").generateCertificate(certificados.first().inputStream()) as X509Certificate).subjectX500Principal.name
     }.getOrNull()
     FirmaDeExtension(huella, sujeto?.let(::autorDe))
 }.getOrNull()
 
-internal fun huellaDe(certificado: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(certificado).joinToString("") { "%02X".format(it) }
+internal fun huellaDeFirma(certificado: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(certificado).joinToString("") { "%02X".format(it) }
 
 // Lo que cabe leer y comparar de un vistazo: los primeros 10 bytes
 internal fun huellaCorta(huella: String): String = huella.take(20).chunked(4).joinToString(" ")

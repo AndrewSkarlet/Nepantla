@@ -95,11 +95,11 @@ val CREDITOS_MOTOR = listOf(
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
     "Nepantla 0.19.0 Beta" to listOf("«Siempre activado», para los visualizadores: el que escojas se ve en el reproductor. Viene apagado, en Ajustes › Extensiones y en las opciones del visualizador."),
-    "Nepantla 0.20.0 Beta" to listOf(
+    "Nepantla 0.21.0 Beta" to listOf(
         "Las extensiones que son otra app vienen apagadas. Al activar una ves quién la firmó y qué permisos pide, y si después cambia la firma, Nepantla vuelve a preguntarte.",
         "Las que ya tenías también empiezan apagadas: actívalas en Ajustes › Extensiones."
     ),
-    "Interfaz 0.26.0" to listOf("El aviso al activar una extensión, y un interruptor para cada una."),
+    "Interfaz 0.27.0" to listOf("El aviso al activar una extensión, y un interruptor para cada una."),
     "Interfaz 0.25.1" to listOf(
         "«Novedades» se explica con palabras más sencillas, y ya cuenta lo que faltaba.",
         "La política de privacidad habla de las extensiones y de los videos. Las extensiones que son otra app son responsabilidad de quien las instala, y se dice también en Ajustes › Extensiones."

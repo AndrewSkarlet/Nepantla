@@ -46,7 +46,7 @@ sencillo en Android 12 o anterior.
   reproductor, en vertical. **Licencia MIT**, a nombre de Andrew Skarlet, y en su propio
   repositorio público (decisión suya, 27 dic 2026). El aviso lleva el enlace al código original: la MIT obliga a conservarlo en las copias, no a enseñarlo en la pantalla.
 - `extensiones/descargador/` es la copia de antes de separarlo. Falta que Andrew decida si se quita.
-- **Activarlas** (Andrew, 27 dic 2026; app 0.20.0): apagadas hasta aceptarlas en un aviso con la firma, los permisos y la responsabilidad. Se guarda la huella del certificado, y con otra
+- **Activarlas** (Andrew, 27 dic 2026; app 0.21.0): apagadas hasta aceptarlas en un aviso con la firma, los permisos y la responsabilidad. Se guarda la huella del certificado, y con otra
   se vuelve a preguntar (`FirmaDeExtension.kt`). No detecta programas maliciosos. No va en el respaldo `.nep`: se acepta en cada teléfono.
 - Las extensiones son responsabilidad de quien las instala (Andrew, 27 dic 2026): se dice en Ajustes › Extensiones, en la política de privacidad y en `docs/EXTENSIONES.md`
 - Piezas: yt-dlp (Unlicense) sobre Chaquopy (MIT), y QuickJS (MIT) para YouTube, que desde noviembre de 2025 pide un motor de JavaScript. `youtubedl-android` se
