@@ -392,6 +392,8 @@ de salida en el reproductor».
 ### Bit perfect (motor 0.38.0, interfaz 0.13.0)
 
 - `UsbDac.encenderBitPerfect(context)` (suspendida) y `UsbDac.apagarBitPerfect()`, en el hilo principal. Encenderlo entra al USB exclusivo; si no se puede, se queda apagado y `UsbDac.aviso` dice por qué.
+- `UsbDac.encenderXMixed(context)` (0.14.0, suspendida): BitperfectXMixed, directo al DAC con todos los ajustes. Está encendido si `UsbDac.exclusivo != null` y `AjustesAudio.bitPerfect` es false; se apaga
+  con `UsbDac.salir()`. `estadoXMixed(cadena, dac)` afirma que solo lo procesa Nepantla únicamente si `cadena.backend` es `USB_EXCLUSIVO`.
 - `AjustesAudio.bitPerfect`: encendido, no rigen el ecualizador (ni el de cada canción), el volumen parejo (`modoRgVigente`), el crossfade, el crossfeed, la velocidad ni el tono. **Los
   ajustes guardados no se tocan**, así que al apagarlo, o si la app se cierra, siguen como estaban. No se guarda: empieza apagado, y se apaga si se va el DAC.
 - `cadena.cambios` (`CadenaCore.cambios`): todo lo que cambia la canción que suena antes de llegar al DAC. `[]` = llega intacta; null = no se sabe. Claves: `REMUESTREO`, `FORMATO` (no cabe exacta

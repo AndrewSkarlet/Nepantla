@@ -82,8 +82,7 @@ fun AjustesAudioPestana() {
         TarjetaFuncion("Motor no disponible") { Text("Nepantla Core no se pudo cargar en este teléfono, así que no puede reproducir música.") }
         return
     }
-    TarjetaBitPerfect()
-    SalidasPorVenir()
+    SalidasDirectas()
     if (simple) {
         Text(
             "Estás usando el motor nativo de Nepantla para escuchar tu música :)",
@@ -288,7 +287,7 @@ private fun BitsYFrecuencia(perfil: PerfilAudio?, formato: FormatoHardware) {
 
 @Composable
 private fun SalidaDelMotor() = TarjetaFuncion("Salida", AjustesAudio.backendSalida.detalle) {
-    GrupoOpciones(BackendSalida.entries.map { Opcion(it.titulo, it.disponible) } + Opcion("USB exclusivo", false), AjustesAudio.backendSalida.ordinal) {
+    GrupoOpciones(BackendSalida.entries.map { Opcion(it.titulo, it.disponible) }, AjustesAudio.backendSalida.ordinal) {
         BackendSalida.entries.getOrNull(it)?.let(AjustesAudio::cambiarBackendSalida)
     }
 }

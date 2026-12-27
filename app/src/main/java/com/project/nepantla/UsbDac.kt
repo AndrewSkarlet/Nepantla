@@ -102,7 +102,7 @@ object UsbDac {
 
     private fun reproductor() = ReproductorNepantla.activo?.get()
 
-    // Bit perfect encendió el modo exclusivo, así que al apagarlo también se suelta el DAC
+    // Bit perfect tomó el DAC, así que al apagarlo también lo suelta. Si ya lo tenía BitperfectXMixed, se vuelve a él
     private var porBitPerfect = false
 
     // El botón de bit perfect: todo en neutro, y directo al DAC. En el hilo principal
@@ -115,6 +115,12 @@ object UsbDac {
         if (porBitPerfect && exclusivo != null) return salir()
         AjustesAudio.fijarBitPerfect(false)
         reproductor()?.alCambiarUsb()
+    }
+
+    // BitperfectXMixed: directo al DAC, con los ajustes de siempre. En el hilo principal
+    suspend fun encenderXMixed(c: Context) {
+        if (exclusivo == null) entrar(c)
+        else if (!ocupado) { porBitPerfect = false; AjustesAudio.fijarBitPerfect(false); reproductor()?.alCambiarUsb() }
     }
 
     // En el hilo principal. Salir de la pantalla no lo deja a medias: el DAC quedaría tomado sin que nadie lo soltara

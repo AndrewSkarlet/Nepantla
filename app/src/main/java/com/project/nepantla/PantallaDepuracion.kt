@@ -251,12 +251,12 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
             )
         }
         if (UsbDac.informe.isNotEmpty()) fila("dac") { FilaAjuste(UsbDac.informe.first(), UsbDac.informe.drop(1).joinToString("\n")) }
+        // Se enciende en un solo sitio: Audio y salida
         fila("exclusivo") {
-            FilaInterruptor(
-                "Modo exclusivo (prototipo)",
-                UsbDac.exclusivo?.let { "$it, directo a ${UsbDac.resumenFormato() ?: "su formato"}" } ?: "Empieza bajo: quítate los audífonos la primera vez. Android se queda sin ese DAC",
-                UsbDac.exclusivo != null, icono = R.drawable.ic_waveform
-            ) { si -> if (si) alcance.launch { UsbDac.entrar(context) } else UsbDac.salir() }
+            FilaAjuste(
+                "Directo al DAC", UsbDac.exclusivo?.let { "$it, a ${UsbDac.resumenFormato() ?: "su formato"}" } ?: "Apagado. Se enciende en Audio y salida, con Bit perfect o BitperfectXMixed",
+                icono = R.drawable.ic_waveform
+            )
         }
         // Solo donde el DAC se queda mudo al devolverlo
         if (UsbDac.quedaMudo) fila("shizuku") {

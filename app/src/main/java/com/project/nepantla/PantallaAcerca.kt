@@ -99,6 +99,10 @@ val NOVEDADES = listOf(
         "Volumen parejo tiene un modo Automático, que viene puesto: por álbum cuando oyes un disco en su orden, y por canción cuando vas mezclando.",
         "El volumen de la canción que suena se mide sin esperar a que termine el análisis de tu música."
     ),
+    "Interfaz 0.14.0" to listOf(
+        "«BitperfectXMixed», en Audio y salida: directo al DAC, con el ecualizador y todos tus ajustes. Solo Nepantla procesa la música.",
+        "Reemplaza a «Modo exclusivo (prototipo)» de Nepantla Depuración."
+    ),
     "Interfaz 0.13.1" to listOf("«Bit perfect» se pone en dorado al encenderlo.", "«BitperfectXMixed» y «Nativo» salen como «Próximamente», para teléfonos con un DAC interno dedicado."),
     "Interfaz 0.13.0" to listOf(
         "El botón «Bit perfect», en Audio y salida. Al apagarlo, tus ajustes vuelven como los tenías.",
