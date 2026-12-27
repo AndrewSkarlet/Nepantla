@@ -222,13 +222,13 @@ fun AnadirALista(
     }
 
     val listas = colecciones.listas.keys.filter { it != excluir }.sortedBy { it.lowercase() }
-    HojaConTitulo("Agregar a la lista", canciones.singleOrNull()?.titulo ?: "${canciones.size} canciones", onCerrar = onTerminar, completa = true) {
+    HojaConTitulo("Agregar a la lista", canciones.singleOrNull()?.titulo ?: textoCanciones(canciones.size), onCerrar = onTerminar, completa = true) {
         GrupoTarjetas(
             listas.map { nombre ->
                 val cuantas = colecciones.listas[nombre]?.size ?: 0
                 TarjetaOpcion(
                     nombre, R.drawable.ic_playlist,
-                    subtitulo = "$cuantas ${if (cuantas == 1) "canción" else "canciones"}",
+                    subtitulo = textoCanciones(cuantas),
                     iconoFinal = null
                 ) {
                     colecciones.agregarALista(nombre, canciones.map { it.id })

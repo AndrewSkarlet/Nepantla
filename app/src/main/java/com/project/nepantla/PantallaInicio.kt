@@ -459,7 +459,7 @@ private fun FilaDePlaylists(armadas: Map<PlaylistAutomatica, List<Cancion>>, onA
                     Spacer(Modifier.height(8.dp))
                     Text(playlist.titulo, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
                     Text(
-                        "${canciones.size} canciones", style = MaterialTheme.typography.bodySmall,
+                        textoCanciones(canciones.size), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                         modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp)
                     )
@@ -578,7 +578,8 @@ private fun ListaCompletaInicio(
                 favorito = colecciones.esFavorito(c.id),
                 seleccionado = seleccion.activa && seleccion.contiene(clave),
                 onClick = { if (seleccion.activa) seleccion.alternar(clave) else acciones.reproducir(lista, i) },
-                onMantener = { seleccion.mantener(clave) }
+                onMantener = { seleccion.mantener(clave) },
+                onAlternar = acciones.alternar
             )
         }
     }

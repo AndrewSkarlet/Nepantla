@@ -20,6 +20,16 @@ class TemaClaroOscuroTest {
         assertEquals(listOf("Día", "Noche", "Automático"), ModoTema.entries.map { it.titulo })
     }
 
+    @Test fun `un tema que es siempre de noche manda, hasta encender su modo claro`() {
+        val fy = VARIANTES.single { it.nombre == "NepantlaFy" }
+        for (elegido in ModoTema.entries) {
+            assertEquals(ModoTema.NOCHE, modoConTema(elegido, fy, claro = false))
+            assertEquals(ModoTema.DIA, modoConTema(elegido, fy, claro = true))
+            // Los demás temas, y la app sin tema, siguen a Apariencia
+            for (t in TEMAS_INCLUIDOS.filter { it != fy } + null) for (claro in listOf(true, false)) assertEquals(elegido, modoConTema(elegido, t, claro))
+        }
+    }
+
     @Test fun `negro AMOLED solo toca las superficies, y solo de noche`() {
         val oscuro = darkColorScheme(primary = Color.Red)
         val negro = conNegro(oscuro, oscuro = true, amoled = true)

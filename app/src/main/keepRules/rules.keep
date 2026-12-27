@@ -10,3 +10,7 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+# Sin cambiar nombres ni mover clases de paquete. R8 solo trabaja con las librerías (packageScope), y al renombrarlas sacó de
+# kotlin.text una clase cuya madre solo se ve desde ahí: la APK rápida se cerraba al abrir con IllegalAccessError. Además, así
+# los registros de un cierre se pueden leer. Cuesta algo de tamaño
+-dontobfuscate

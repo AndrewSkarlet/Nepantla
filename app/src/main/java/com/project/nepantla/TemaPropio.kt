@@ -37,6 +37,12 @@ enum class EstiloMiniTema(override val clave: String, override val titulo: Strin
 enum class BarraMiniTema(override val clave: String, override val titulo: String) : OpcionTema { ARRIBA("arriba", "Arriba"), ABAJO("abajo", "Abajo"), OCULTA("oculta", "Oculta") }
 enum class EstiloNavegacionTema(override val clave: String, override val titulo: String) : OpcionTema { PEGADA("pegada", "Pegada"), FLOTANTE("flotante", "Flotante") }
 
+// `noche`: el tema se ve de noche aunque el teléfono esté de día, hasta que se encienda «Modo claro» (TemasUsuario.claro)
+enum class ModoDeTema(override val clave: String, override val titulo: String) : OpcionTema { AUTOMATICO("automatico", "Noche y día"), NOCHE("noche", "Siempre noche") }
+enum class TituloAlbumTema(override val clave: String, override val titulo: String) : OpcionTema { CENTRO("centro", "Centro"), IZQUIERDA("izquierda", "Izquierda") }
+enum class BotonesAlbumTema(override val clave: String, override val titulo: String) : OpcionTema { PILDORA("pildora", "Píldora"), CIRCULO("circulo", "Círculo"), PAR("par", "Dos grises"), LLENO("lleno", "Dos") }
+enum class FilasAlbumTema(override val clave: String, override val titulo: String) : OpcionTema { TARJETAS("tarjetas", "Tarjetas"), LISAS("lisas", "Lisas"), LINEAS("lineas", "Con líneas") }
+
 // null en cualquiera: como en Nepantla Expresive
 data class ReproductorTema(
     val barra: BarraTema? = null, val indicador: IndicadorTema? = null, val grosor: Int? = null, val colorBarra: TintaTema? = null,
@@ -44,6 +50,14 @@ data class ReproductorTema(
     val portada: PortadaTema? = null, val pausa: PausaTema? = null, val fondo: FondoReproductorTema? = null, val titulo: TituloTema? = null, val insignia: Boolean? = null
 )
 data class MiniTema(val estilo: EstiloMiniTema? = null, val esquinas: Int? = null, val barra: BarraMiniTema? = null, val botones: ControlesTema? = null)
+// La pantalla de un álbum, y la de una lista
+data class AlbumTema(
+    val portada: Int? = null, val esquinas: Int? = null, val fondo: FondoReproductorTema? = null, val titulo: TituloAlbumTema? = null,
+    val botones: BotonesAlbumTema? = null, val filas: FilasAlbumTema? = null, val numeros: Boolean? = null, val duracion: Boolean? = null
+) {
+    // Sin la portada difuminada detrás: la lista va directo sobre el fondo, sin su panel
+    val plano: Boolean get() = (fondo ?: FondoReproductorTema.PORTADA) != FondoReproductorTema.PORTADA
+}
 data class NavegacionTema(val estilo: EstiloNavegacionTema? = null, val etiquetas: Boolean? = null, val indicador: Boolean? = null, val color: TintaTema? = null)
 
 // Colores 0xFFRRGGBB; null (o vacío): el que ya tendría la app. `fondo`: uno, o varios de arriba abajo
@@ -60,6 +74,7 @@ data class TemaPropio(
     val color: PaletaTema = PaletaTema(), val noche: PaletaTema = PaletaTema(), val dia: PaletaTema = PaletaTema(),
     val letra: LetraTema? = null, val tamano: Int? = null, val esquinas: Int? = null, val velo: Int? = null, val desenfoque: Int? = null,
     val reproductor: ReproductorTema = ReproductorTema(), val mini: MiniTema = MiniTema(), val navegacion: NavegacionTema = NavegacionTema(),
+    val album: AlbumTema = AlbumTema(), val modo: ModoDeTema? = null,
     // La huella de su archivo (FuenteTema.kt)
     val fuente: String? = null
 ) {
@@ -80,7 +95,7 @@ data class TemaPropio(
             "fondo" to p.fondo.map(::hexDe).let { l -> if (l.size > 1) "degradado(${l.joinToString(", ")})" else l.firstOrNull() },
             "tarjetas" to p.tarjetas?.let(::hexDe), "texto" to p.texto?.let(::hexDe)
         )
-        bloque("tema", "version" to "$VERSION_TEMA", "nombre" to "\"${limpiarNombreTema(nombre)}\"", "autor" to limpiarNombreTema(autor).ifEmpty { null }?.let { "\"$it\"" })
+        bloque("tema", "version" to "$VERSION_TEMA", "nombre" to "\"${limpiarNombreTema(nombre)}\"", "autor" to limpiarNombreTema(autor).ifEmpty { null }?.let { "\"$it\"" }, "modo" to modo?.clave)
         paleta("color", color)
         paleta("noche", noche)
         paleta("dia", dia)
@@ -97,6 +112,12 @@ data class TemaPropio(
         }
         bloque("mini", "estilo" to mini.estilo?.clave, "esquinas" to mini.esquinas?.toString(), "barra" to mini.barra?.clave, "botones" to mini.botones?.clave)
         bloque("navegacion", "estilo" to navegacion.estilo?.clave, "etiquetas" to siNo(navegacion.etiquetas), "indicador" to siNo(navegacion.indicador), "color" to navegacion.color?.clave)
+        album.let { a ->
+            bloque(
+                "album", "portada" to a.portada?.let { "$it%" }, "esquinas" to a.esquinas?.toString(), "fondo" to a.fondo?.clave, "titulo" to a.titulo?.clave,
+                "botones" to a.botones?.clave, "filas" to a.filas?.clave, "numeros" to siNo(a.numeros), "duracion" to siNo(a.duracion)
+            )
+        }
     }
 }
 
@@ -141,7 +162,11 @@ fun leerTema(texto: String): LecturaTema {
     val saltado = LinkedHashSet<String>()
     for ((parte, valores) in bloques) for ((propiedad, valor) in valores) {
         val nuevo: TemaPropio? = when (parte) {
-            "tema" -> if (propiedad in setOf("version", "nombre", "autor")) t else null
+            "tema" -> when (propiedad) {
+                "version", "nombre", "autor" -> t
+                "modo" -> opcion<ModoDeTema>(valor)?.let { t.copy(modo = it) }
+                else -> null
+            }
             "color" -> if (propiedad in setOf("acento", "secundario", "terciario")) conColor(t.color, propiedad, valor)?.let { t.copy(color = it) } else null
             "noche" -> conColor(t.noche, propiedad, valor)?.let { t.copy(noche = it) }
             "dia" -> conColor(t.dia, propiedad, valor)?.let { t.copy(dia = it) }
@@ -160,6 +185,7 @@ fun leerTema(texto: String): LecturaTema {
             "reproductor" -> conReproductor(t.reproductor, propiedad, valor)?.let { t.copy(reproductor = it) }
             "mini" -> conMini(t.mini, propiedad, valor)?.let { t.copy(mini = it) }
             "navegacion" -> conNavegacion(t.navegacion, propiedad, valor)?.let { t.copy(navegacion = it) }
+            "album" -> conAlbum(t.album, propiedad, valor)?.let { t.copy(album = it) }
             else -> null
         }
         if (nuevo != null) t = nuevo else limpiarNombreTema("$parte › $propiedad").let(saltado::add)
@@ -169,9 +195,11 @@ fun leerTema(texto: String): LecturaTema {
 
 val TAMANOS_TEMA = 90..115
 val ESQUINAS_TEMA = 0..32
-val VELOS_TEMA = 40..95
+val VELOS_TEMA = 40..100
 val DESENFOQUES_TEMA = 0..100
 val GROSORES_TEMA = 2..14
+val PORTADAS_ALBUM_TEMA = 40..100
+val ESQUINAS_PORTADA_ALBUM_TEMA = 0..48
 
 private fun sinAcentos(t: String) = java.text.Normalizer.normalize(t.trim().lowercase(), java.text.Normalizer.Form.NFD).filter { it.category != CharCategory.NON_SPACING_MARK }
 
@@ -208,6 +236,18 @@ private fun conNavegacion(n: NavegacionTema, propiedad: String, v: String): Nave
     "etiquetas" -> siNo(v)?.let { n.copy(etiquetas = it) }
     "indicador" -> siNo(v)?.let { n.copy(indicador = it) }
     "color" -> opcion<TintaTema>(v)?.let { n.copy(color = it) }
+    else -> null
+}
+
+private fun conAlbum(a: AlbumTema, propiedad: String, v: String): AlbumTema? = when (propiedad) {
+    "portada" -> numero(v, PORTADAS_ALBUM_TEMA)?.let { a.copy(portada = it) }
+    "esquinas" -> numero(v, ESQUINAS_PORTADA_ALBUM_TEMA)?.let { a.copy(esquinas = it) }
+    "fondo" -> opcion<FondoReproductorTema>(v)?.let { a.copy(fondo = it) }
+    "titulo" -> opcion<TituloAlbumTema>(v)?.let { a.copy(titulo = it) }
+    "botones" -> opcion<BotonesAlbumTema>(v)?.let { a.copy(botones = it) }
+    "filas" -> opcion<FilasAlbumTema>(v)?.let { a.copy(filas = it) }
+    "numeros" -> siNo(v)?.let { a.copy(numeros = it) }
+    "duracion" -> siNo(v)?.let { a.copy(duracion = it) }
     else -> null
 }
 
@@ -430,44 +470,47 @@ val TEMAS_INCLUIDOS: List<TemaPropio> by lazy { listOf(TEMA_ZOE) + VARIANTES + T
 // Pedidos por Andrew: el aire de otras apps, en colores y acomodo. Sin sus logos, íconos ni tipografías, que son suyos
 val VARIANTES: List<TemaPropio> by lazy {
     listOf(
-        """tema { version: 1; nombre: "NepantlaFy"; autor: "Nepantla" }
+        """tema { version: 1; nombre: "NepantlaFy"; autor: "Nepantla"; modo: noche }
            color { acento: #1ED760 }
            noche { fondo: #121212; tarjetas: #242424; texto: #FFFFFF }
            dia { acento: #11823B; fondo: #FFFFFF; tarjetas: #EDEDED; texto: #121212 }
            formas { esquinas: 10 }
-           portada { velo: 90% }
+           portada { velo: 100% }
            reproductor {
              barra: linea; indicador: punto; grosor: 4; color-barra: texto;
              controles: sueltos; boton: circulo; color-boton: texto; aleatorio: junto;
              portada: tarjeta; fondo: degradado; titulo: izquierda; insignia: no
            }
            mini { estilo: flotante; esquinas: 8; barra: abajo; botones: sueltos }
-           navegacion { indicador: no; color: texto }""",
+           navegacion { indicador: no; color: texto }
+           album { portada: 62%; esquinas: 4; fondo: degradado; titulo: izquierda; botones: circulo; filas: lisas; numeros: no; duracion: no }""",
         """tema { version: 1; nombre: "NepantlaBuz"; autor: "Nepantla" }
            color { acento: #4AA3FF }
            noche { fondo: #0B0B0D; tarjetas: #1B1B1F; texto: #FFFFFF }
            dia { acento: #0B5FBF; fondo: #FFFFFF; tarjetas: #F0F0F2; texto: #0B0B0D }
            formas { esquinas: 6 }
-           portada { velo: 90% }
+           portada { velo: 100% }
            reproductor {
              barra: linea; indicador: punto; grosor: 2; color-barra: texto;
              controles: sueltos; boton: circulo; color-boton: texto; aleatorio: junto;
              portada: tarjeta; fondo: liso; titulo: centro; insignia: no
            }
            mini { estilo: pegado; esquinas: 0; barra: arriba; botones: sueltos }
-           navegacion { indicador: no; color: texto }""",
+           navegacion { indicador: no; color: texto }
+           album { portada: 66%; esquinas: 4; fondo: liso; botones: lleno; filas: lineas }""",
         """tema { version: 1; nombre: "NepantlaMusic"; autor: "Nepantla" }
            color { acento: #FF4E6B }
            noche { fondo: #000000; tarjetas: #1C1C1E; texto: #FFFFFF }
            dia { acento: #E0213F; fondo: #FFFFFF; tarjetas: #F2F2F7; texto: #000000 }
            formas { esquinas: 14 }
-           portada { velo: 90% }
+           portada { velo: 100% }
            reproductor {
              barra: linea; indicador: ninguno; grosor: 8; color-barra: texto;
              controles: sueltos; boton: solo; color-boton: texto; aleatorio: abajo;
              portada: tarjeta; pausa: encoge; fondo: portada; titulo: izquierda; insignia: no
            }
            mini { estilo: flotante; esquinas: 28; barra: oculta; botones: sueltos }
-           navegacion { estilo: flotante; indicador: no }"""
+           navegacion { estilo: flotante; indicador: no }
+           album { portada: 74%; esquinas: 12; fondo: liso; botones: par; filas: lineas; duracion: no }"""
     ).mapNotNull(::temaIncluido)
 }

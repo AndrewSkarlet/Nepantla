@@ -95,6 +95,7 @@ import androidx.graphics.shapes.toPath
 import java.util.Calendar
 import kotlin.math.cos
 import kotlin.math.sin
+import androidx.lifecycle.compose.LifecycleStartEffect
 
 
 // Estructura de la app: pestañas (Inicio, Biblioteca, Radio, Playlist, Ajustes) que se eligen
@@ -126,15 +127,6 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     AtrasDeLaApp(pestana) { pestana = it }
     // Lo que se ve detrás del mini reproductor (se desenfoca en él)
     val estadoDesenfoque = rememberHazeState()
-    // Temporizador "Fin de la canción": al pasar a otra canción, pausa
-    LaunchedEffect(estado.idActual) {
-        val marcada = Temporizador.alTerminarCancion
-        if (marcada != null && estado.idActual != marcada) {
-            acciones.pausar()
-            Temporizador.cancelar()
-        }
-    }
-
     // Si se cambia de pestaña, termina la selección de Biblioteca
     LaunchedEffect(pestana) {
         if (pestana != Pestana.BIBLIOTECA) EstadoUI.seleccionActiva = false
@@ -201,11 +193,13 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         if (concedido) repositorio.cargarSiHaceFalta()
     }
     LaunchedEffect(Unit) {
-        // Con el permiso ya concedido se empieza a leer sin esperar la respuesta del diálogo
-        if (ContextCompat.checkSelfPermission(context, permisoMusica()) == PackageManager.PERMISSION_GRANTED) {
-            repositorio.cargarSiHaceFalta()
-        }
         pedirPermiso.launch(permisoMusica())
+    }
+    // Con el permiso ya concedido se empieza a leer sin esperar la respuesta del diálogo. Se mira cada vez que se vuelve a la app:
+    // si se había negado y se dio en los ajustes del teléfono, el diálogo ya no contesta y la biblioteca seguía vacía
+    LifecycleStartEffect(repositorio) {
+        if (ContextCompat.checkSelfPermission(context, permisoMusica()) == PackageManager.PERMISSION_GRANTED) repositorio.cargarSiHaceFalta()
+        onStopOrDispose { }
     }
     // De qué álbum es cada canción, para las portadas bajadas de internet
     LaunchedEffect(estadoBiblioteca.datos.albumes) { FichasInternet.biblioteca(estadoBiblioteca.datos.albumes) }
@@ -469,7 +463,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 exit = slideOutVertically(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it }
             ) {
                 (EstadoUI.estacionAbierta ?: estacion)?.let { e ->
-                    PantallaReproductorRadio(e, pausarMusica = acciones.pausar, onEstacion = { EstadoUI.estacionAbierta = it }, onCerrar = { EstadoUI.estacionAbierta = null })
+                    PantallaReproductorRadio(e, onEstacion = { EstadoUI.estacionAbierta = it }, onCerrar = { EstadoUI.estacionAbierta = null })
                 }
             }
 

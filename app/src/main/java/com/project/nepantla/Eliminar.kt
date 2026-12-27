@@ -12,6 +12,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,9 +40,37 @@ fun rememberEliminador(onListo: () -> Unit = {}): (List<Cancion>) -> Unit {
     }
 
     var cuantasPedidas by remember { mutableStateOf(0) }
+    // Android 10: las que faltan, desde la que pidió permiso
+    var faltan by remember { mutableStateOf<List<Cancion>>(emptyList()) }
+    var seguir by remember { mutableStateOf(false) }
     val lanzador = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
-        if (r.resultCode == Activity.RESULT_OK) terminado(cuantasPedidas)
+        when {
+            // En Android 10 el aviso solo da el permiso: el archivo sigue ahí hasta que se borra otra vez
+            r.resultCode == Activity.RESULT_OK && faltan.isNotEmpty() -> seguir = true
+            r.resultCode == Activity.RESULT_OK -> terminado(cuantasPedidas)
+            // Dijo que no a una, con otras ya borradas
+            else -> { (cuantasPedidas - faltan.size).takeIf { faltan.isNotEmpty() && it > 0 }?.let(::terminado); faltan = emptyList() }
+        }
     }
+
+    fun borrar(lista: List<Cancion>) {
+        faltan = lista
+        try {
+            while (faltan.isNotEmpty()) {
+                context.contentResolver.delete(faltan.first().uri, null, null)
+                faltan = faltan.drop(1)
+            }
+            terminado(cuantasPedidas)
+        } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT >= 29 && e is RecoverableSecurityException) {
+                lanzador.launch(IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build())
+            } else {
+                faltan = emptyList()
+                Toast.makeText(context, "No se pudieron eliminar los archivos", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    LaunchedEffect(seguir) { if (seguir) { seguir = false; borrar(faltan) } }
 
     // Android 10 o menos: confirmación propia antes de borrar
     pendientes?.let { lista ->
@@ -51,17 +80,8 @@ fun rememberEliminador(onListo: () -> Unit = {}): (List<Cancion>) -> Unit {
             "Eliminar", "Cancelar", peligro = true, onRechazar = { pendientes = null }
         ) {
             pendientes = null
-            try {
-                lista.forEach { context.contentResolver.delete(it.uri, null, null) }
-                terminado(lista.size)
-            } catch (e: Exception) {
-                if (Build.VERSION.SDK_INT >= 29 && e is RecoverableSecurityException) {
-                    cuantasPedidas = lista.size
-                    lanzador.launch(IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build())
-                } else {
-                    Toast.makeText(context, "No se pudieron eliminar los archivos", Toast.LENGTH_SHORT).show()
-                }
-            }
+            cuantasPedidas = lista.size
+            borrar(lista)
         }
     }
 
@@ -84,6 +104,7 @@ fun rememberEliminador(onListo: () -> Unit = {}): (List<Cancion>) -> Unit {
                 try {
                     val pedido = MediaStore.createDeleteRequest(context.contentResolver, canciones.map { it.uri })
                     cuantasPedidas = canciones.size
+                    faltan = emptyList()
                     lanzador.launch(IntentSenderRequest.Builder(pedido.intentSender).build())
                 } catch (e: Exception) {
                     Toast.makeText(context, "No se pudieron eliminar los archivos", Toast.LENGTH_SHORT).show()

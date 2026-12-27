@@ -44,11 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -169,62 +165,16 @@ enum class DialogoReproductor { DETALLES, INFO_AUDIO, TEMPORIZADOR, VELOCIDAD, F
 
 // ---------- Temporizador de apagado ----------
 
-// Pausa la música al acabarse el tiempo, o al terminar la canción actual
-object Temporizador {
-    var finEnMs by mutableStateOf<Long?>(null)
-        private set
-    // Id de la canción que sonaba al elegir "Fin de la canción" (null = no aplica)
-    var alTerminarCancion by mutableStateOf<Long?>(null)
-        private set
-    // El reproductor: la siguiente entra sin crossfade mientras esté puesto (y con él al quitarlo)
-    var alCambiarFinal: (() -> Unit)? = null
-    private var trabajo: Job? = null
-    private val alcance = CoroutineScope(Dispatchers.Main)
-
-    private fun marcar(id: Long?) {
-        if (id == alTerminarCancion) return
-        alTerminarCancion = id
-        alCambiarFinal?.invoke()
-    }
-
-    fun programar(minutos: Int, pausar: () -> Unit) {
-        cancelar()
-        finEnMs = System.currentTimeMillis() + minutos * 60_000L
-        trabajo = alcance.launch {
-            delay(minutos * 60_000L)
-            pausar()
-            finEnMs = null
-        }
-    }
-
-    fun alFinal(idActual: Long?) {
-        trabajo?.cancel()
-        finEnMs = null
-        marcar(idActual)
-    }
-
-    fun cancelar() = alFinal(null)
-
-    fun descripcion(): String? {
-        val fin = finEnMs
-        return when {
-            alTerminarCancion != null -> "Al terminar la canción"
-            fin != null -> "Quedan unos ${((fin - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0) + 1} min"
-            else -> null
-        }
-    }
-}
-
 // Calla lo que suene al cumplirse, sea la música o la radio. `idActual` null = suena la radio, que no tiene «fin de la canción»
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HojaTemporizador(idActual: Long?, pausarMusica: () -> Unit, onCerrar: () -> Unit) {
+fun HojaTemporizador(idActual: Long?, onCerrar: () -> Unit) {
     val context = LocalContext.current
     val activo = Temporizador.finEnMs != null || Temporizador.alTerminarCancion != null
     HojaConTitulo("Temporizador de apagado", Temporizador.descripcion()?.let { "Activo · $it" }, onCerrar = onCerrar) {
         val opciones = listOf(15, 30, 45, 60).map { min ->
             TarjetaOpcion("$min minutos", R.drawable.ic_timer, iconoFinal = null) {
-                Temporizador.programar(min) { pausarMusica(); if (Radio.fuente.ahora.value.estado.activa) Radio.fuente.pausar() }
+                Temporizador.programar(min) { Temporizador.pausarMusica?.invoke(); if (Radio.fuente.ahora.value.estado.activa) Radio.fuente.pausar() }
                 Toast.makeText(context, "${if (idActual == null) "La radio" else "La música"} se pausará en $min minutos", Toast.LENGTH_SHORT).show()
                 onCerrar()
             }
@@ -687,11 +637,8 @@ fun HojaFila(
                         i in destino until desde -> altoFilaPx
                         else -> 0f
                     }
-                    val forma = formaEnGrupo(i, cola.size)
-                    val fondo by animateColorAsState(
-                        if (actual) MaterialTheme.colorScheme.primaryContainer else colorTarjeta(),
-                        label = "fondoCola"
-                    )
+                    val forma = formaDeFila(actual, i, cola.size, grande = esquina(24))
+                    val fondo by animateColorAsState(fondoDeFila(actual, seleccionada = false, colorTarjeta()), label = "fondoCola")
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -709,9 +656,9 @@ fun HojaFila(
                             .padding(start = 16.dp, end = 4.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Caratula(c?.titulo ?: "", tamano = 52.dp, esquinas = 12.dp, forma = if (actual) CircleShape else null, id = id, resolucionMax = 144)
+                            Caratula(c?.titulo ?: "", tamano = 52.dp, esquinas = 12.dp, id = id, resolucionMax = 144)
                             if (actual) {
-                                Box(Modifier.size(52.dp).background(Color.Black.copy(alpha = 0.35f), CircleShape))
+                                Box(Modifier.size(52.dp).background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(12.dp)))
                                 BarrasEcualizador(animando = estado.reproduciendo, color = Color.White, modifier = Modifier.size(20.dp))
                             }
                         }
@@ -721,7 +668,7 @@ fun HojaFila(
                                 c?.titulo ?: "Pista desconocida",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = if (actual) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (actual) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                color = if (actual) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

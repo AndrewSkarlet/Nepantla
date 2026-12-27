@@ -90,6 +90,7 @@ internal fun AjustesTemas() {
     }
 
     TemasUsuario.elegido?.let { Column(Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE)) { VistaPreviaTema(it) } }
+    if (TemasUsuario.elegido?.modo == ModoDeTema.NOCHE) GrupoDeFilas { fila("claro") { InterruptorModoClaro() } }
 
     @Composable
     fun FilaTema(t: TemaPropio) = FilaAjuste(t.nombre, t.autor.ifEmpty { null }?.let { "De $it" }, onClick = { poner(t) }) {
@@ -114,7 +115,7 @@ internal fun AjustesTemas() {
         fila("abrir") { FilaAjuste("Abrir un tema", "Un archivo $EXTENSION_TEMA de alguien más", icono = R.drawable.ic_folder, onClick = { abrir.launch(arrayOf("*/*")) }) }
     }
     TarjetaFuncion("Qué puede hacer un tema") {
-        Parrafo("Cambia colores, fondo, letra, esquinas, la portada, el reproductor, el mini reproductor y la barra de abajo, y puede traer su propia fuente. No lleva programas ni enlaces: uno ajeno no puede leer tu música ni conectarse a internet.")
+        Parrafo("Cambia colores, fondo, letra, esquinas, la portada, el reproductor, los álbumes, el mini reproductor y la barra de abajo, y puede traer su propia fuente. No lleva programas ni enlaces: uno ajeno no puede leer tu música ni conectarse a internet.")
         Parrafo("Los tuyos se guardan también en tus respaldos .nep.")
     }
 
@@ -167,6 +168,17 @@ internal fun AjustesTemas() {
     }
 }
 
+// Solo con un tema que es siempre de noche (`modo: noche`)
+@Composable
+internal fun InterruptorModoClaro() {
+    val context = LocalContext.current
+    val tema = TemasUsuario.elegido ?: return
+    FilaInterruptor(
+        "Modo claro", if (TemasUsuario.claro) "«${tema.nombre}» se ve claro" else "«${tema.nombre}» es siempre oscuro. Enciéndelo para verlo claro",
+        TemasUsuario.claro, icono = R.drawable.ic_image
+    ) { si -> CambioDeTema.con(context) { TemasUsuario.cambiarClaro(si) } }
+}
+
 @Composable
 private fun Elegido() = Icon(painterResource(R.drawable.ic_check), "Elegido", tint = MaterialTheme.colorScheme.primary)
 
@@ -182,7 +194,8 @@ private fun LoSaltado(saltado: List<String>) {
 
 @Composable
 private fun ColoresDeTema(t: TemaPropio) {
-    val oscuro = temaOscuro()
+    // Como se vería al ponerlo
+    val oscuro = modoConTema(PreferenciasVisuales.tema, t, TemasUsuario.claro).oscuro(androidx.compose.foundation.isSystemInDarkTheme())
     val p = t.paleta(oscuro)
     val colores = listOfNotNull(p.fondo.firstOrNull(), p.tarjetas, p.acento, p.secundario).take(3)
     Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
@@ -281,6 +294,7 @@ private fun ControlesDeTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
         FilaColor("Tarjetas", null, p.tarjetas) { cambiar(p.copy(tarjetas = it)) }
         FilaColor("Texto", null, p.texto) { cambiar(p.copy(texto = it)) }
     }
+    GrupoDeFilas(lados = 0.dp) { fila("modo") { Eleccion("Modo", t.modo) { onCambio(t.copy(modo = it)) } } }
     GrupoDeFilas(lados = 0.dp) { fila("color") { acentos(t.color) { onCambio(t.copy(color = it)) } } }
     Text("De noche", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
     GrupoDeFilas(lados = 0.dp) { fila("noche") { superficies(t.noche) { onCambio(t.copy(noche = it)) } } }
@@ -325,6 +339,19 @@ private fun ControlesDeTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
             fila("color-boton") { Eleccion("Color del botón", r.colorBoton) { rep(r.copy(colorBoton = it)) } }
             fila("aleatorio") { Eleccion("Aleatorio y repetir", r.aleatorio) { rep(r.copy(aleatorio = it)) } }
         }
+    }
+    val a = t.album
+    fun alb(n: AlbumTema) = onCambio(t.copy(album = n))
+    Subtitulo("Álbumes y listas")
+    GrupoDeFilas(lados = 0.dp) {
+        fila("portada") { BarraDeTema("Tamaño de la portada", "%", a.portada ?: 72, PORTADAS_ALBUM_TEMA, 2) { alb(a.copy(portada = it)) } }
+        fila("esquinas") { BarraDeTema("Esquinas de la portada", "", a.esquinas ?: 36, ESQUINAS_PORTADA_ALBUM_TEMA, 2) { alb(a.copy(esquinas = it)) } }
+        fila("fondo") { Eleccion("Fondo", a.fondo) { alb(a.copy(fondo = it)) } }
+        fila("titulo") { Eleccion("Título", a.titulo) { alb(a.copy(titulo = it)) } }
+        fila("botones") { Eleccion("Botones", a.botones) { alb(a.copy(botones = it)) } }
+        fila("filas") { Eleccion("Canciones", a.filas) { alb(a.copy(filas = it)) } }
+        fila("numeros") { FilaInterruptor("Números", null, a.numeros != false) { alb(a.copy(numeros = it)) } }
+        fila("duracion") { FilaInterruptor("Duración", null, a.duracion != false) { alb(a.copy(duracion = it)) } }
     }
     val m = t.mini
     Subtitulo("Mini reproductor")

@@ -52,7 +52,7 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
             "perfilNombre", "color_app", "intensidad_color", "tema", "backend_salida", "letra_app"
         ),
     // Cada tema se vuelve a revisar al abrir la app (TemasUsuario)
-    "nepantla_temas" to deTipo(TipoAjuste.TEXTO, "guardados", "elegido"),
+    "nepantla_temas" to deTipo(TipoAjuste.TEXTO, "guardados", "elegido") + deTipo(TipoAjuste.SI_NO, "claro"),
     "nepantla_biblioteca" to deTipo(TipoAjuste.TEXTO, "orden_albumes", "orden_canciones", "orden_artistas") +
         deTipo(TipoAjuste.ENTERO, "col_albumes", "col_canciones", "col_artistas"),
     "nepantla_artistas" to deTipo(TipoAjuste.SI_NO, "portadasDeAlbum"),

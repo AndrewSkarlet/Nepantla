@@ -10,6 +10,15 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      corrida:
+        description: 'Solo abrir en el emulador la APK rápida de esta corrida (su número), sin compilar'
+        required: false
+        default: ''
+      capturas:
+        description: 'Además, recorrer la app con música generada y dejar capturas en el registro'
+        type: boolean
+        default: false
 
 # En ramas de trabajo, un push nuevo cancela la compilación anterior de esa misma rama (ahorra minutos).
 # En main nunca se cancela: cada merge deja su APK.
@@ -30,6 +39,7 @@ jobs:
   # Se llama así desde siempre: conserva su caché
   compilar:
     name: APK
+    if: ${{ !inputs.corrida }}
     runs-on: ubuntu-latest
     steps:
       - name: Descargar código
@@ -121,10 +131,10 @@ jobs:
           retention-days: 30
 
       # La «rapida» es la optimizada con R8: se compila para comprobar que R8 no quita clases de
-      # Media3 que la app usa (0.13.0, retiro de ExoPlayer). Se sube también. Solo en pull requests y en
-      # main, y después de subir la debug, para no retrasarla.
+      # Media3 que la app usa (0.13.0, retiro de ExoPlayer). Se sube también. En pull requests, en
+      # main y a mano, y después de subir la debug, para no retrasarla.
       - name: Compilar APK rapida (R8)
-        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
         env:
           FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
           FIRMA_ALIAS: ${{ secrets.FIRMA_ALIAS }}
@@ -132,11 +142,11 @@ jobs:
         run: ./gradlew assembleRapida --stacktrace
 
       - name: Revisar que R8 conserva las clases de Media3 que se usan
-        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
         run: bash .github/scripts/revisar-r8-media3.sh
 
       - name: Subir APK rapida
-        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v5
         with:
           name: ${{ env.NOMBRE_APK }} (rapida)
@@ -145,6 +155,7 @@ jobs:
 
   pruebas:
     name: Pruebas del motor y de la app
+    if: ${{ !inputs.corrida }}
     runs-on: ubuntu-latest
     # Las pruebas del motor, con optimización ligera (solo aquí: en la PC, `cargo test` sigue sin optimizar).
     # Las comprobaciones de desbordamiento y las aserciones de depuración siguen activas. Aquí y no en su
@@ -195,10 +206,35 @@ jobs:
           cd motor
           cargo test --lib -- --test-threads=1
 
+  # Que la rápida abra de verdad: R8 puede quitar algo que solo se nota al ejecutarla
+  abrir:
+    name: Abrir la APK rápida en un emulador
+    needs: compilar
+    if: ${{ !cancelled() && (inputs.corrida || needs.compilar.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v5
+
+      - name: Descargar la APK rápida
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CORRIDA: ${{ inputs.corrida || github.run_id }}
+        run: gh run download "$CORRIDA" -p '*(rapida)' -D "$RUNNER_TEMP/apk"
+
+      - name: Abrirla
+        env:
+          GUION: ${{ inputs.capturas && '.github/scripts/capturas.sh' || '' }}
+        run: bash .github/scripts/abrir-en-emulador.sh "$(find "$RUNNER_TEMP/apk" -name '*.apk' | head -1)" "$GUION"
+
   # Solo a mano (pestaña Actions › Compilar APK › Run workflow)
   tablas:
     name: Tablas comparativas
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.corrida
     runs-on: ubuntu-latest
     steps:
       - name: Descargar código
