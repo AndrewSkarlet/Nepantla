@@ -128,7 +128,11 @@ En Ajustes › Audio y salida. **Sin probar en un teléfono.**
 - Tras cambiar la frecuencia se pone otra vez el volumen, antes de mandar nada: un DAC puede volver a su máximo. Si no obedece, no suena.
 - **En pausa larga** no se manda nada.
 - **Registro**, en Nepantla Depuración y en su reporte: formato, búfer, paquetes perdidos, veces que el DAC se quedó sin música y lo más que tardó un envío.
-- Si Android cierra la app con el modo encendido, al abrirla no se sabe que falta reconectar el DAC.
+- **Si la app se cierra de golpe con el modo encendido** (Andrew, 26 dic 2026, en el Motorola): al abrirla y volver a activarlo, sí suena. Cuadra con lo de arriba: el directo no pasa por
+  `usb_offload`, que es lo que queda mudo. Lo demás sale del código, sin probarlo en un teléfono:
+  - Al abrirla no se sabe que falta reconectar el DAC (`sinReconectar` vive en memoria): sin el modo, Android puede seguir mudo y Nepantla no lo dice.
+  - Nadie devuelve el volumen ni el reloj del DAC. Y al volver a entrar, `Originales::leer` toma por suyo el volumen que dejó Nepantla: al salir bien, se queda en ese, más bajo, hasta reconectarlo.
+  - Propuesto, sin aprobar: guardar en el teléfono lo que tenía el DAC al entrar y borrarlo al salir. Si al abrir sigue ahí, avisar, y usarlo para devolverlo como estaba.
 
 ## Cómo probar los bloques 2 a 4
 
