@@ -182,7 +182,8 @@ fun PantallaReproductor(
         EstadoUI.reproductorIconosOscuros = (verLetras || enTarjeta) && !temaOscuro
         onDispose { EstadoUI.reproductorIconosOscuros = false }
     }
-    MaterialTheme(colorScheme = esquema) {
+    // El texto sin color propio usa el de la app, que de día es negro: sobre un video no se leería
+    TemaDelReproductor(esquema, if (conVideo) esquema.onSurface else LocalContentColor.current) {
 
     // Color de la parte de abajo del reproductor: con él se pinta un fondo que se
     // extiende por DEBAJO del borde inferior. Cuando el resorte rebota hacia arriba
@@ -713,6 +714,10 @@ fun PantallaReproductor(
 }
 
 // ---------- Piezas del reproductor ----------
+
+@Composable
+private fun TemaDelReproductor(esquema: ColorScheme, texto: Color, contenido: @Composable () -> Unit) =
+    MaterialTheme(colorScheme = esquema) { CompositionLocalProvider(LocalContentColor provides texto, content = contenido) }
 
 // Zona transparente sobre la portada: doble toque = favorita (o quitarla), con un
 // corazón que late sobre la portada. El estado vive en Colecciones (se guarda en el

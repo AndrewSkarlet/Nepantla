@@ -19,12 +19,12 @@ adb shell settings put system screen_off_timeout 1800000
 adb shell am force-stop $PAQUETE; adb shell am start -W -n "$PAQUETE/.MainActivity" > /dev/null; sleep 10
 
 tocar "Biblioteca" && tocar "Canciones" && tocar "Vertical" && adb shell input tap 400 1995 && sleep 8 || exit 1
-captura "vertical-1"
+captura "vertical-1"; sleep 5; captura "vertical-1b"
 adb shell input tap 540 700; sleep 4; captura "vertical-2-solo"
 adb shell input tap 540 700; sleep 2
 adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 3; captura "vertical-3-pausa"
 # Mover la barra: el video tiene que llegar al mismo punto
-adb shell input swipe 200 1570 700 1570 300; sleep 5; captura "vertical-4-movida"
+adb shell input swipe 145 1474 650 1474 600; sleep 5; captura "vertical-4-movida"
 adb shell input keyevent KEYCODE_MEDIA_PLAY; sleep 3
 tocar "Ver la portada"; captura "vertical-5-portada"; tocar "Ver el video"
 adb shell input keyevent KEYCODE_MEDIA_NEXT; sleep 2; adb shell input keyevent KEYCODE_MEDIA_PREVIOUS; sleep 1
