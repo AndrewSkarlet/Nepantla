@@ -56,6 +56,27 @@ class UsbDacTest {
         assertEquals(null, formatoDe(JSONObject("""{"error":{"mensaje":"no"}}""")))
     }
 
+    @Test fun `lo guardado del DAC solo vale para la misma conexion`() {
+        val a = DacEnUso("/dev/bus/usb/001/005", 0x1234, 0x5678, 40, "[[33,512,512,[0,251]]]")
+        assertEquals(a, leerDacEnUso(a.aJson()))
+        assertTrue(a.esLaMismaConexion(a.copy(originales = "[]")))
+        // Reconectado, otro DAC, u otro encendido del teléfono
+        for (o in listOf(a.copy(nombre = "/dev/bus/usb/001/006"), a.copy(fabricante = 1), a.copy(producto = 1), a.copy(encendido = 41))) assertTrue("$o", !a.esLaMismaConexion(o))
+        for (malo in listOf("", "{", "{}", """{"nombre":"x","fabricante":1,"producto":2,"encendido":3}""")) assertEquals(null, leerDacEnUso(malo))
+    }
+
+    @Test fun `al abrir no corta la musica ni repite un cierre`() {
+        assertEquals(null, porQueNoVolver(sinTerminar = false, suena = false))
+        assertTrue("había música" in porQueNoVolver(sinTerminar = false, suena = true)!!)
+        assertTrue("se cerró" in porQueNoVolver(sinTerminar = true, suena = false)!!)
+    }
+
+    @Test fun `tras un cierre de golpe se dice que hacer`() {
+        assertTrue(RECONECTAR in textoCierre(mudo = true, sinCable = false))
+        assertTrue("reconéctalo" in textoCierre(mudo = true, sinCable = true))
+        assertTrue("más fuerte" in textoCierre(mudo = false, sinCable = true))
+    }
+
     @Test fun `solo se pide reconectar donde hace falta`() {
         assertTrue(quedaMudoAlSalir("mt6878", "Mediatek") && quedaMudoAlSalir("mt6878", null) && quedaMudoAlSalir("algo", "MediaTek"))
         assertTrue(listOf("qcom" to "QTI", "qcom" to null, "alphaplus" to null, null to null, "mtp" to null).none { quedaMudoAlSalir(it.first, it.second) })

@@ -254,9 +254,27 @@ object AjustesAudio {
         private set
     // ----- Bit perfect (BitPerfect.kt) -----
     // Encendido, nada cambia las muestras: ni ecualizador, ni volumen parejo, ni crossfade, crossfeed, velocidad o tono. Los ajustes
-    // no se tocan, solo no rigen: al apagarlo vuelven como estaban. No se guarda: va con el USB exclusivo, que siempre empieza apagado
+    // no se tocan, solo no rigen: al apagarlo vuelven como estaban. Empieza apagado, salvo con `recordarDirecto`
     var bitPerfect by mutableStateOf(false)
         private set
+    // Volver al abrir a Bit perfect o BitperfectXMixed (pedido por Andrew, 26 dic 2026). Apagado de fábrica
+    var recordarDirecto by mutableStateOf(false)
+        private set
+    fun cambiarRecordarDirecto(valor: Boolean) {
+        recordarDirecto = valor
+        prefs?.edit()?.putBoolean(CLAVE_DIRECTO_RECORDAR, valor)?.apply()
+    }
+
+    // El que dejó encendido quien usa la app; null = ninguno. Que se vaya el DAC o se cierre la app no lo cambia
+    var directoElegido: ModoDirecto?
+        get() = ModoDirecto.entries.firstOrNull { it.name == prefs?.getString(CLAVE_DIRECTO_MODO, null) }
+        set(valor) { prefs?.edit()?.putString(CLAVE_DIRECTO_MODO, valor?.name)?.apply() }
+
+    // Se marca antes de volver a él y se quita después: si sigue marcado, volver cerró la app, y no se repite. Con commit, para que quede aunque se cierre
+    var directoSinTerminar: Boolean
+        get() = prefs?.getBoolean(CLAVE_DIRECTO_SIN_TERMINAR, false) == true
+        set(valor) { prefs?.edit()?.putBoolean(CLAVE_DIRECTO_SIN_TERMINAR, valor)?.commit() }
+
     // El volumen parejo que rige en lo que no viene de una lista con el suyo
     val modoRgVigente: ModoRg get() = modoRgDe(SonidoDeLista.GENERAL)
     // Cada canción lleva el suyo en su petición, así que se pregunta por su lista y no por la que suena
@@ -440,6 +458,7 @@ object AjustesAudio {
         cambiarCrossfade(segundos = 0, lineal = false, respetaAlbumes = true)
         cambiarModoRg(ModoRg.AUTOMATICO)
         cambiarPildoraMuestraRuta(false)
+        cambiarRecordarDirecto(false)
     }
 
     // Avanzado → Simple: si no se tocó el remuestreo, el automático; si se tocó, sigue lo elegido
@@ -569,6 +588,7 @@ object AjustesAudio {
         margenRemuestreo = redondearMargen(p.getFloat(CLAVE_MARGEN, MARGEN_PREDETERMINADO_DB.toFloat()).toDouble())
         limitadorSuave = p.getBoolean("limitador_suave", true)
         ahorro = p.getBoolean(CLAVE_AHORRO, false)
+        recordarDirecto = p.getBoolean(CLAVE_DIRECTO_RECORDAR, false)
         Audifonos.iniciar(context)
         crossfeed = NivelCrossfeed.desdeClave(p.getString(CLAVE_CROSSFEED, null))
         crossfadeS = p.getInt(CLAVE_CROSSFADE, 0).coerceIn(0, CROSSFADE_MAXIMO_S) // TEMPORAL (0.23.0)
@@ -585,6 +605,9 @@ object AjustesAudio {
 
     private const val CLAVE_MARGEN = "margen_remuestreo"
     const val CLAVE_AHORRO = "ahorro_modesto"
+    const val CLAVE_DIRECTO_RECORDAR = "directo_recordar"
+    const val CLAVE_DIRECTO_MODO = "directo_modo"
+    const val CLAVE_DIRECTO_SIN_TERMINAR = "directo_sin_terminar"
     const val CLAVE_CROSSFEED = "crossfeed"
     // TEMPORAL (0.23.0): crossfade
     const val CLAVE_CROSSFADE = "crossfade_s"

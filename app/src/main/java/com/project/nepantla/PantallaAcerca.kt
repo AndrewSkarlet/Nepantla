@@ -94,6 +94,8 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.14.0 Beta" to listOf("«Recordar al abrir», en Audio y salida: vuelve a Bit perfect o a BitperfectXMixed si está el DAC. Viene apagado."),
+    "Interfaz 0.19.1" to listOf("Si la app se cerró de golpe con el DAC en modo directo, avisa al abrir y puede devolverlo como estaba."),
     "Nepantla 0.13.0 Beta" to listOf("La vibración con la música se puede ajustar: con qué vibra (graves, voz o general), qué tan fuerte y cuánto sigue."),
     "Interfaz 0.19.0" to listOf("Los controles de la vibración, en Ajustes › Comportamiento."),
     "Interfaz 0.18.0" to listOf(
@@ -231,6 +233,7 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.40.1" to listOf("Al volver a entrar al modo directo después de un cierre de golpe, recuerda el volumen y el reloj que tenía el DAC."),
     "Motor 0.40.0" to listOf("Para la vibración, encuentra también los golpes de la voz o de todo, con más o menos detalle. El sonido no cambia."),
     "Motor 0.39.1" to listOf("Junta la vibración con el registro que dice qué frenó al teléfono en cada corte."),
     "Motor 0.39.0" to listOf("Encuentra los golpes graves de lo que suena y dice cuándo se oyen, para vibrar con ellos. El sonido no cambia."),

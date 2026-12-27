@@ -825,9 +825,10 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbLeer(mut
 }
 
 /// Entra al modo USB exclusivo (usb/exclusivo.rs) con un DAC que la app ya tomó. `fd` es suyo: no lo cierra hasta después de
-/// nativeUsbSalir. Devuelve el estado, o el error
+/// nativeUsbSalir. `guardado`: los «originales» de la vez anterior, si la app se cerró sin salir; "" si no. Devuelve el estado y los
+/// «originales», o el error
 #[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbEntrar(mut env: EnvUnowned, _yo: JObject, descriptores: JByteArray, fd: jint) -> jstring {
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbEntrar(mut env: EnvUnowned, _yo: JObject, descriptores: JByteArray, fd: jint, guardado: JString) -> jstring {
     let interno = error_json("PANICO_ATRAPADO", "Error interno del motor");
     nativa_texto(&mut env, "nativeUsbEntrar", interno.clone(), |env| {
         let bytes = match env.convert_byte_array(&descriptores) {
@@ -837,14 +838,21 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbEntrar(m
                 return error_json("ARGUMENTO_INVALIDO", &format!("descriptores: {e}"));
             }
         };
+        // Sin poder leerlo se entra igual, como si no hubiera nada guardado
+        let guardado = leer_texto(env, &guardado, "").unwrap_or_default();
         protegido("nativeUsbEntrar", interno, move || {
             #[cfg(target_os = "android")]
-            return match usb::exclusivo::Exclusivo::preparar(&bytes, Arc::new(usb::usbfs::Usbfs(fd))) {
-                Ok(e) => { let j = e.estado().to_string(); usb::exclusivo::entrar(e); j }
+            return match usb::exclusivo::Exclusivo::preparar(&bytes, Arc::new(usb::usbfs::Usbfs(fd)), &guardado) {
+                Ok(e) => {
+                    let mut j = e.estado();
+                    j["originales"] = e.originales();
+                    usb::exclusivo::entrar(e);
+                    j.to_string()
+                }
                 Err(e) => error_json("USB_NO_ENTRO", &e),
             };
             #[cfg(not(target_os = "android"))]
-            { let _ = (bytes, fd); error_json("SOLO_ANDROID", "Solo en Android") }
+            { let _ = (bytes, fd, guardado); error_json("SOLO_ANDROID", "Solo en Android") }
         })
     })
 }

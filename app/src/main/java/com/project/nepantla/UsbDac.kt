@@ -10,6 +10,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -91,8 +92,36 @@ object UsbDac {
     // Prueba, apagada al abrir la app: reiniciar el DAC al salir, por si algo suyo no queda como estaba
     var reiniciarAlSalir by mutableStateOf(false)
 
+    // La app se cerró de golpe con el DAC tomado, y sigue conectado como quedó: con el volumen y el reloj de Nepantla
+    var porDevolver by mutableStateOf(false)
+        private set
+    private var revisado = false
+
+    // Una vez por proceso, al abrir la app o al ir a sonar. No enciende el modo ni toca el DAC: solo lo dice. En el hilo principal
+    fun revisarCierre(c: Context): String? {
+        if (revisado || exclusivo != null || ocupado) return null
+        revisado = true
+        val app = c.applicationContext
+        val antes = RegistroDac.leer(app) ?: return null
+        val d = runCatching { conectado(app) }.getOrNull()
+        // Otro DAC, o este ya reconectado: no hay nada que devolver
+        if (d == null || RegistroDac.de(app, d)?.esLaMismaConexion(antes) != true) { RegistroDac.borrar(app); return null }
+        sinReconectar = d.deviceName
+        porDevolver = true
+        DiagnosticoReproduccion.registrar("USB", NivelDiag.ADVERTENCIA, "USB_EXCLUSIVO", "La app se cerró sin soltar el DAC")
+        return textoCierre(quedaMudo, !quedaMudo || AvisoDac.listo()).also { aviso = it }
+    }
+
+    // Se toma y se suelta, sin mandar nada: al soltarlo, Core le devuelve lo que tenía. En el hilo principal
+    suspend fun devolver(c: Context) {
+        if (!porDevolver) return
+        entrar(c)
+        salir()
+    }
+
     // Android cree que suena, pero el DAC está mudo: mejor en pausa y decirlo. En el hilo principal
     fun faltaReconectar(c: Context): Boolean {
+        revisarCierre(c)
         val nombre = sinReconectar ?: return false
         if (exclusivo != null || !quedaMudo) return false
         val sigue = runCatching { manager(c)?.deviceList?.containsKey(nombre) == true }.getOrDefault(false)
@@ -107,20 +136,40 @@ object UsbDac {
 
     // El botón de bit perfect: todo en neutro, y directo al DAC. En el hilo principal
     suspend fun encenderBitPerfect(c: Context) {
-        if (exclusivo == null) entrar(c, conBitPerfect = true)
-        else if (!ocupado) { porBitPerfect = false; AjustesAudio.fijarBitPerfect(true); reproductor()?.alCambiarUsb() }
+        if (exclusivo == null) { entrar(c, conBitPerfect = true); if (exclusivo != null) AjustesAudio.directoElegido = ModoDirecto.BIT_PERFECT }
+        else if (!ocupado) { porBitPerfect = false; AjustesAudio.fijarBitPerfect(true); AjustesAudio.directoElegido = ModoDirecto.BIT_PERFECT; reproductor()?.alCambiarUsb() }
     }
 
     fun apagarBitPerfect() {
-        if (porBitPerfect && exclusivo != null) return salir()
+        if (porBitPerfect && exclusivo != null) return apagarDirecto()
+        AjustesAudio.directoElegido = ModoDirecto.MIXED.takeIf { exclusivo != null }
         AjustesAudio.fijarBitPerfect(false)
         reproductor()?.alCambiarUsb()
     }
 
     // BitperfectXMixed: directo al DAC, con los ajustes de siempre. En el hilo principal
     suspend fun encenderXMixed(c: Context) {
-        if (exclusivo == null) entrar(c)
-        else if (!ocupado) { porBitPerfect = false; AjustesAudio.fijarBitPerfect(false); reproductor()?.alCambiarUsb() }
+        if (exclusivo == null) { entrar(c); if (exclusivo != null) AjustesAudio.directoElegido = ModoDirecto.MIXED }
+        else if (!ocupado) { porBitPerfect = false; AjustesAudio.directoElegido = ModoDirecto.MIXED; AjustesAudio.fijarBitPerfect(false); reproductor()?.alCambiarUsb() }
+    }
+
+    // Lo apagó quien usa la app: al abrirla otra vez no vuelve
+    fun apagarDirecto() { AjustesAudio.directoElegido = null; salir() }
+
+    // Al abrir la app, si se pidió recordarlo. Entra como siempre, con el volumen bajo, y si la vez anterior no se le devolvió al DAC lo suyo, Core usa lo
+    // guardado. En el hilo principal
+    // `girada`: la pantalla se volvió a armar. Tras un cierre también llega así, y entonces sí toca: por eso se mira si este proceso ya lo hizo
+    private var yaSeAbrio = false
+    suspend fun volverAlDirecto(c: Context, girada: Boolean) {
+        if (girada && yaSeAbrio) return
+        yaSeAbrio = true
+        val modo = AjustesAudio.directoElegido
+        val hayDac = runCatching { conectado(c.applicationContext) }.getOrNull() != null
+        if (!AjustesAudio.recordarDirecto || modo == null || !hayDac || exclusivo != null || ocupado) return
+        val suena = (c.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.isMusicActive == true
+        porQueNoVolver(AjustesAudio.directoSinTerminar, suena)?.let { AjustesAudio.directoSinTerminar = false; aviso = it; return }
+        AjustesAudio.directoSinTerminar = true
+        try { if (modo == ModoDirecto.BIT_PERFECT) encenderBitPerfect(c) else encenderXMixed(c) } finally { AjustesAudio.directoSinTerminar = false }
     }
 
     // En el hilo principal. Salir de la pantalla no lo deja a medias: el DAC quedaría tomado sin que nadie lo soltara
@@ -147,6 +196,7 @@ object UsbDac {
             volumen = VOLUMEN_INICIAL
             ContextCompat.registerReceiver(app, t.oyente, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED), ContextCompat.RECEIVER_EXPORTED)
             exclusivo = nombre
+            porDevolver = false
             porBitPerfect = conBitPerfect
             if (conBitPerfect) AjustesAudio.fijarBitPerfect(true)
             DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_EXCLUSIVO", "$nombre: directo, ${formato?.let(::textoFormatoDac) ?: "formato desconocido"}")
@@ -171,9 +221,12 @@ object UsbDac {
                 if (!con.claimInterface(porId.getValue(id), true)) return null to "Android no soltó el DAC. $RECONECTAR"
                 tomadas += porId.getValue(id)
             }
-            val estado = MotorNepantla.usbEntrar(bytes, con.fileDescriptor)
+            val conexion = RegistroDac.de(app, d)
+            val guardado = RegistroDac.leer(app)?.takeIf { conexion?.esLaMismaConexion(it) == true }?.originales.orEmpty()
+            val estado = MotorNepantla.usbEntrar(bytes, con.fileDescriptor, guardado)
             estado?.optJSONObject("error")?.let { return null to "${it.optString("mensaje")}. $RECONECTAR" }
             formato = estado?.let(::formatoDe) ?: return null to "El motor no contestó. $RECONECTAR"
+            estado.optJSONArray("originales")?.let { o -> conexion?.copy(originales = o.toString())?.let { RegistroDac.guardar(app, it) } }
             bien = true
             val oyente = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, i: Intent) {
@@ -216,6 +269,8 @@ object UsbDac {
         // Callar el DAC espera a que termine lo que va en camino
         thread(name = "nepantla-usb-salir") {
             MotorNepantla.usbSalir()?.let { DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_RELOJ", it) }
+            // Ya está como estaba, o se desconectó
+            RegistroDac.borrar(t.app)
             soltar(t.con, t.interfaces, reiniciar)
             val queja = if (avisar) AvisoDac.avisar(t.app, nombre.orEmpty(), t.dispositivo.deviceName) else null
             Handler(Looper.getMainLooper()).post {
@@ -316,6 +371,22 @@ const val RECONECTAR = "Desconecta el DAC y vuelve a conectarlo para oírlo otra
 const val AVISANDO = "Devolviéndole el DAC a Android…"
 const val AVISADO = "Android ya volvió a ver el DAC. Si no se oye, desconéctalo y vuelve a conectarlo"
 const val DEVUELTO = "Android ya puede usar el DAC otra vez. Si se oye raro, desconéctalo y vuelve a conectarlo"
+
+enum class ModoDirecto { BIT_PERFECT, MIXED }
+
+// null = se puede volver. `sinTerminar`: la vez pasada la app se cerró justo al volver. `suena`: hay música, de aquí o de otra app, y tomar el DAC la cortaría
+fun porQueNoVolver(sinTerminar: Boolean, suena: Boolean): String? = when {
+    sinTerminar -> "No se volvió solo al modo directo: la vez pasada, la app se cerró al hacerlo. Puedes encenderlo a mano"
+    suena -> "No se volvió solo al modo directo porque había música sonando"
+    else -> null
+}
+
+// `sinCable`: se puede arreglar con el botón. Si no, reconectar el DAC lo deja como estaba
+fun textoCierre(mudo: Boolean, sinCable: Boolean): String = "Nepantla se cerró sin soltar el DAC, y se quedó con el volumen bajo. " + when {
+    !sinCable -> RECONECTAR
+    mudo -> "Baja el volumen del teléfono y toca «Devolver el DAC», o reconéctalo"
+    else -> "Baja el volumen del teléfono, porque va a sonar más fuerte, y toca «Devolver el DAC»"
+}
 
 // El audio USB de MediaTek (usb_offload) no vuelve a arrancar al devolverle el DAC: visto en un Motorola. En un LG con Qualcomm sí vuelve
 fun quedaMudoAlSalir(hardware: String?, fabricante: String?): Boolean =

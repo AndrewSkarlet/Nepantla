@@ -159,6 +159,18 @@ impl Originales {
         Self(l)
     }
 
+    /// `[[tipo, valor, índice, [bytes]], …]`, para que la app lo guarde por si se cierra de golpe
+    fn a_json(&self) -> serde_json::Value { self.0.iter().map(|(t, v, i, b)| serde_json::json!([t, v, i, b])).collect() }
+
+    /// Si la app se cerró sin devolver el DAC, lo que se acaba de leer es lo que le puso Nepantla: vale lo guardado entonces. Solo de los mismos
+    /// pedidos y del mismo tamaño, que un archivo dañado no le mande otra cosa. Quien llama se asegura de que sea la misma conexión
+    fn retomar(&mut self, guardado: &str) {
+        let Ok(l) = serde_json::from_str::<Vec<(u8, u16, u16, Vec<u8>)>>(guardado) else { return };
+        for (tipo, valor, indice, b) in &mut self.0 {
+            if let Some(x) = l.iter().find(|x| (x.0, x.1, x.2, x.3.len()) == (*tipo, *valor, *indice, b.len())) { b.clone_from(&x.3); }
+        }
+    }
+
     /// Dice en qué quedó el reloj, leído del DAC: es lo único que no se puede ver desde Android. Vacío si no tiene
     fn devolver(&self, p: &dyn Puerto) -> String {
         for (tipo, valor, indice, b) in &self.0 {
@@ -212,15 +224,16 @@ static ACTIVO: Mutex<Option<Arc<Exclusivo>>> = Mutex::new(None);
 pub fn activo() -> Option<Arc<Exclusivo>> { ACTIVO.lock().unwrap_or_else(|p| p.into_inner()).clone() }
 
 impl Exclusivo {
-    /// Deja el DAC listo y con el volumen bajo. No manda nada todavía
-    pub fn preparar(bytes: &[u8], puerto: Arc<dyn Puerto>) -> Result<Arc<Self>, String> {
+    /// Deja el DAC listo y con el volumen bajo. No manda nada todavía. `guardado`: cómo estaba, si la vez anterior no se le devolvió; "" si no
+    pub fn preparar(bytes: &[u8], puerto: Arc<dyn Puerto>, guardado: &str) -> Result<Arc<Self>, String> {
         let p = puerto.as_ref();
         let d = descriptores::leer(bytes)?;
         let c = consulta::consultar(&d, &mut Lee(p));
         let (bits, modos) = descriptores::modos(&d, Some(&c));
         let Some(primero) = modos.iter().find(|m| m.hz == FRECUENCIA_INICIAL).or(modos.first()).copied() else { return Err(descriptores::compatible(&d, Some(&c)).motivo) };
         let s = d.salidas[primero.salida].clone();
-        let originales = Originales::leer(p, &d, &s, primero.hz);
+        let mut originales = Originales::leer(p, &d, &s, primero.hz);
+        originales.retomar(guardado);
         // Callado mientras se prepara
         p.alterno(s.interfaz, 0)?;
         let mut perilla = Perilla::nueva(&d, &s, &c);
@@ -321,6 +334,9 @@ impl Exclusivo {
         self.propio.store(propio.to_bits(), Release);
         self.actual.store(nuevo, Relaxed);
     }
+
+    /// Cómo estaba el DAC: lo que se le devuelve al salir
+    pub fn originales(&self) -> serde_json::Value { self.originales.a_json() }
 
     pub fn estado(&self) -> serde_json::Value {
         let cdb = |v: i32| if v == MUDO { serde_json::Value::Null } else { serde_json::json!(v as f64 / 100.0) };

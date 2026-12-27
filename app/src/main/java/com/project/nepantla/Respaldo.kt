@@ -43,7 +43,7 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
         deTipo(
             TipoAjuste.SI_NO, "audioAvanzado", "volumenVisible", "portadaLigera", "remuestreo_empinado", "limitador_suave", AjustesAudio.CLAVE_AHORRO,
             AjustesAudio.CLAVE_CROSSFADE_LINEAL, AjustesAudio.CLAVE_CROSSFADE_ALBUMES, AjustesAudio.CLAVE_MANTENER_TONO,
-            "negro_amoled", "fondo_con_portada", "animaciones", "mostrar_ajolote", "acepto_avanzado", Vibracion.CLAVE
+            "negro_amoled", "fondo_con_portada", "animaciones", "mostrar_ajolote", "acepto_avanzado", Vibracion.CLAVE, AjustesAudio.CLAVE_DIRECTO_RECORDAR
         ) +
         deTipo(TipoAjuste.ENTERO, "remuestreo_longitud_sinc", "frecuencia_salida", AjustesAudio.CLAVE_CROSSFADE, Vibracion.CLAVE_INTENSIDAD, Vibracion.CLAVE_DETALLE) +
         deTipo(TipoAjuste.DECIMAL, "rg_preamp", "rg_referencia", "margen_remuestreo", AjustesAudio.CLAVE_VELOCIDAD, AjustesAudio.CLAVE_SEMITONOS) +
@@ -69,6 +69,8 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
 // Lo que se queda fuera, y por qué
 val AJUSTES_FUERA: Map<String, String> = mapOf(
     "nepantla_ajustes/$CLAVE_ECUALIZADOR" to "sale de la base de ecualizadores",
+    "nepantla_ajustes/directo_modo" to "el que estaba encendido, con el DAC de este teléfono",
+    "nepantla_ajustes/directo_sin_terminar" to "si volver a él cerró la app, en este teléfono",
     "nepantla_artistas/musicbrainz" to "sale a internet: se acepta en cada teléfono",
     "nepantla_artistas/datosMoviles" to "va con MusicBrainz",
     "nepantla_artistas/fotosDeInternet" to "sale a internet: se acepta en cada teléfono",

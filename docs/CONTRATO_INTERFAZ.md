@@ -393,9 +393,11 @@ de salida en el reproductor».
 
 - `UsbDac.encenderBitPerfect(context)` (suspendida) y `UsbDac.apagarBitPerfect()`, en el hilo principal. Encenderlo entra al USB exclusivo; si no se puede, se queda apagado y `UsbDac.aviso` dice por qué.
 - `UsbDac.encenderXMixed(context)` (0.14.0, suspendida): BitperfectXMixed, directo al DAC con todos los ajustes. Está encendido si `UsbDac.exclusivo != null` y `AjustesAudio.bitPerfect` es false; se apaga
-  con `UsbDac.salir()`. `estadoXMixed(cadena, dac)` afirma que solo lo procesa Nepantla únicamente si `cadena.backend` es `USB_EXCLUSIVO`.
+  con `UsbDac.apagarDirecto()`. `estadoXMixed(cadena, dac)` afirma que solo lo procesa Nepantla únicamente si `cadena.backend` es `USB_EXCLUSIVO`.
 - `AjustesAudio.bitPerfect`: encendido, no rigen el ecualizador (ni el de cada canción), el volumen parejo (`modoRgVigente`), el crossfade, el crossfeed, la velocidad ni el tono. **Los
-  ajustes guardados no se tocan**, así que al apagarlo, o si la app se cierra, siguen como estaban. No se guarda: empieza apagado, y se apaga si se va el DAC.
+  ajustes guardados no se tocan**, así que al apagarlo, o si la app se cierra, siguen como estaban. Empieza apagado, y se apaga si se va el DAC.
+- `AjustesAudio.recordarDirecto` (app 0.14.0; `cambiarRecordarDirecto`): al abrir, `UsbDac.volverAlDirecto` vuelve al modo que quedó encendido. Se apaga a mano con `UsbDac.apagarBitPerfect()` o `apagarDirecto()`, no con `salir()`.
+- `UsbDac.porDevolver` (0.19.1): la app se cerró con el DAC tomado. `UsbDac.devolver(context)` se lo devuelve a Android como estaba.
 - La burbuja del reproductor (0.17.1): `textoPildora(info)`. «EarPods · 24-bit · 48 kHz», sin el formato del archivo. Directo al DAC, `modoDirecto` y la calidad del archivo: «BitPerfect · 24-bit · 48 kHz» solo si
   `cadena.cambios` está vacía, o «BitperfectXMixed · …». Si la canción no llega intacta, el nombre del DAC.
 - `cadena.cambios` (`CadenaCore.cambios`): todo lo que cambia la canción que suena antes de llegar al DAC. `[]` = llega intacta; null = no se sabe. Claves: `REMUESTREO`, `FORMATO` (no cabe exacta

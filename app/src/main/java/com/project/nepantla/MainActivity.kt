@@ -147,6 +147,13 @@ class MainActivity : ComponentActivity() {
         Depuracion.iniciar(this)
         Consumo.iniciar(this) // medidor de consumo de Nepantla Depuración
         Telefonos.iniciar(this)
+        // Si la vez anterior se cerró de golpe con el DAC tomado. El detalle queda en Audio y salida
+        val cierre = UsbDac.revisarCierre(this)
+        lifecycleScope.launch {
+            // Primero se vuelve al modo directo, si se pidió: entonces no hay nada que avisar
+            UsbDac.volverAlDirecto(this@MainActivity, girada = savedInstanceState != null)
+            if (UsbDac.exclusivo == null) cierre?.let { android.widget.Toast.makeText(this@MainActivity, it, android.widget.Toast.LENGTH_LONG).show() }
+        }
         // La barra de notificaciones (y la de navegación) quedan transparentes:
         // el fondo de la app se ve detrás de ellas.
         enableEdgeToEdge(
