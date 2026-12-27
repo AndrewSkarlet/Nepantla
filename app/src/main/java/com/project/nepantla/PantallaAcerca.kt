@@ -94,6 +94,10 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.14.2 Beta" to listOf(
+        "Conectar teléfonos: con la pantalla apagada, el teléfono que comparte sigue despierto para mandar las canciones, y si la conexión se corta vuelve en segundos.",
+        "Al desconectarse ya no se queda buscando: descansa a los 5 minutos sin nadie, o a los 30 segundos si fue a propósito. Al abrir la app busca otra vez."
+    ),
     "Nepantla 0.14.1 Beta" to listOf(
         "La versión rápida de la app ya abre: se cerraba al iniciar.",
         "El temporizador de apagado funciona con la pantalla apagada: ahí nunca pausaba la música. En «Fin de la canción» para justo al terminar, y si escoges otra canción vale para esa.",
