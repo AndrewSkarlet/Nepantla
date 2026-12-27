@@ -226,7 +226,7 @@ private fun CapaDeParticulas(musica: MusicaVisible, tipo: TipoParticula) {
             val e = p.edad[i].coerceIn(0f, 1f)
             val donde = Offset(p.x[i] * ancho, p.y[i] * ancho)
             when (tipo) {
-                TipoParticula.FUEGO -> manchon(i, p.tamano[i] * (1.1f - 0.75f * e), 0.75f * (1 - e), tintes[(e * tintes.size).toInt().coerceAtMost(tintes.lastIndex)], BlendMode.Plus)
+                TipoParticula.FUEGO -> manchon(i, p.tamano[i] * (1.1f - 0.75f * e), 0.6f * (1 - e), tintes[(e * tintes.size).toInt().coerceAtMost(tintes.lastIndex)], BlendMode.Plus)
                 TipoParticula.CHISPAS -> {
                     val color = lerp(Color(0xFFFFF1C4), Color(0xFFFF5A14), e)
                     drawLine(color, donde, donde - Offset(p.vx[i], p.vy[i]) * (0.035f * ancho), p.tamano[i] * ancho, StrokeCap.Round, alpha = 1 - e * e, blendMode = BlendMode.Plus)
@@ -379,9 +379,9 @@ internal fun VisualizadorAgujero(musica: MusicaVisible) {
     }
 }
 
-// El disco siempre tira a cálido y el fondo a frío: con el color de la portada tal cual, una portada gris lo dejaría sin vida
+// El disco va dorado, como el de Interstellar, y el fondo tira a frío: de la portada solo llevan un poco
 internal fun coloresDelAgujero(primario: Color, terciario: Color): Pair<Color, Color> =
-    lerp(Color(0xFFFF8A33), primario.copy(alpha = 1f), 0.45f) to lerp(Color(0xFF7396FF), terciario.copy(alpha = 1f), 0.35f)
+    lerp(Color(0xFFFF8A33), primario.copy(alpha = 1f), 0.12f) to lerp(Color(0xFF7396FF), terciario.copy(alpha = 1f), 0.35f)
 
 @RequiresApi(33)
 private class ProgramaAgujero(codigo: String) {

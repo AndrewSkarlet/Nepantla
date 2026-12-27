@@ -54,7 +54,7 @@ float3 estrellas(float2 p) {
             float d = length(fract(q) - centro) / lado * min(tam.x, tam.y);
             float brillo = smoothstep(mix(1.0, 2.1, z * fract(h * 91.0)), 0.3, d) * sin(z * 3.1416);
             float late = 0.55 + 0.45 * sin(h * 400.0 + giro * 9.0);
-            suma += mix(float3(1.0), frio, 0.7 * fract(h * 37.0)) * brillo * (0.55 + 0.9 * graves * late + 0.3 * volumen);
+            suma += mix(float3(1.0), frio, 0.7 * fract(h * 37.0)) * brillo * (0.8 + 1.1 * graves * late + 0.4 * volumen);
         }
     }
     return suma;

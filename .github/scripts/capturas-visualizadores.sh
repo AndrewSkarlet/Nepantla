@@ -29,34 +29,46 @@ tocar "Visualizadores y otras apps" || exit 1
 for v in "Tu imagen" "Agujero negro" "Bandas"; do tocar "$v"; done
 captura "extensiones"
 adb shell input swipe 540 1700 540 700 400; sleep 2; tocar "Fuego"; tocar "General"; captura "extensiones-opciones"
-tocar "Biblioteca" && tocar "Canciones" && tocar "Ritmo de prueba" && adb shell input tap 400 1995 && sleep 4
-tocar "Más opciones" && captura "menu" && tocar "Visualizador" || exit 1
-captura "aviso"; sleep 5; captura "sin-controles"
+
+# Con un visualizador abierto el emulador dibuja un cuadro por segundo, y uiautomator no contesta: lo que se escoge se escribe en los ajustes con
+# la app cerrada, y dentro del visualizador se toca por coordenadas (1080 × 2400)
+AJUSTES=/data/data/$PAQUETE/shared_prefs/nepantla_ajustes.xml
+ajustar() { # texto|boolean clave valor
+  adb shell "sed -i '/name=\"$2\"/d' $AJUSTES"
+  if [ "$1" = texto ]; then adb shell "sed -i 's#</map>#<string name=\"$2\">$3</string></map>#' $AJUSTES"; else adb shell "sed -i 's#</map>#<boolean name=\"$2\" value=\"$3\" /></map>#' $AJUSTES"; fi
+}
+cerrar_app() { sleep 2; adb shell am force-stop $PAQUETE; sleep 1; }
+abrir_reproductor() {
+  adb shell am start -W -n "$PAQUETE/.MainActivity" > /dev/null; sleep 8
+  tocar "Biblioteca" && tocar "Canciones" && tocar "Ritmo de prueba" && adb shell input tap 400 1995 && sleep 4
+}
+abrir_visualizador() { abrir_reproductor && tocar "Más opciones" && tocar "Visualizador"; }
+OPCIONES="980 208"; IMAGEN="853 208"; EN_MEDIO="540 700"
+
+abrir_visualizador || exit 1
+captura "aviso"; sleep 10; captura "sin-controles"
 # Las fotos tapan la pantalla más de lo que tardan en irse los controles: así se perdía la imagen escogida
-adb shell input tap 540 700; sleep 1; tocar "Escoger la imagen"; sleep 8; captura "fotos"
-adb shell input tap 170 1150; sleep 4; captura "imagen-escogida"
-adb shell input tap 540 700; sleep 1; tocar "Opciones del visualizador" && captura "opciones"
-for t in Chispas Lluvia Arena Nieve; do
-  tocar "$t"; adb shell input keyevent KEYCODE_BACK; sleep 3; captura "particulas-$t"
-  adb shell input tap 540 700; sleep 1; tocar "Opciones del visualizador"
+adb shell input tap $EN_MEDIO; sleep 3; adb shell input tap $IMAGEN; sleep 10; captura "fotos"
+tocar "Photo taken"; sleep 12; captura "imagen-escogida"
+adb shell input tap $EN_MEDIO; sleep 3; adb shell input tap $OPCIONES; sleep 8; captura "opciones"
+cerrar_app; adb shell rm -f /data/data/$PAQUETE/files/visualizador.jpg
+for t in CHISPAS LLUVIA ARENA NIEVE; do
+  ajustar texto visual_particulas $t; abrir_visualizador; sleep 12; captura "particulas-$t"; cerrar_app
 done
-tocar "Fuego"; tocar "Volver a la portada"; adb shell input keyevent KEYCODE_BACK; sleep 2; captura "portada-otra-vez"
-adb shell input tap 540 700; sleep 1
-for v in imagen agujero bandas; do
-  captura "$v-1-controles"; sleep 6; captura "$v-2"; sleep 1; captura "$v-3"
-  adb shell dumpsys gfxinfo $PAQUETE | grep -E "Total frames|Janky frames:|50th|90th" ; adb shell dumpsys gfxinfo $PAQUETE reset > /dev/null
-  adb shell input swipe 950 900 100 900 2500; sleep 6
+for v in agujero bandas; do
+  ajustar texto visual_ultimo $v; abrir_visualizador; sleep 10; captura "$v-1"; sleep 4; captura "$v-2"
+  [ $v = bandas ] || cerrar_app
 done
-# «Siempre activado»: en el reproductor, con los controles y a los 5 segundos sin ellos
-adb shell input tap 540 700; sleep 1; tocar "Opciones del visualizador"; tocar "Siempre activado"; captura "siempre-opcion"
-adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 0.3; adb shell input keyevent KEYCODE_BACK; sleep 1; captura "siempre-1-controles"
-sleep 9; captura "siempre-2-solo"; adb shell input tap 540 700; sleep 1; captura "siempre-3-tocado"
-tocar "Más opciones" && tocar "Visualizador"
-# En pausa todo baja y los controles se quedan
-adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 3; captura "bandas-4-pausa"
 # Un atrás avisa; el segundo sale
-adb shell input keyevent KEYCODE_BACK; sleep 1; captura "atras-1"
-adb shell input keyevent KEYCODE_BACK; sleep 0.3; adb shell input keyevent KEYCODE_BACK; sleep 2; captura "atras-2"
+adb shell input keyevent KEYCODE_BACK; sleep 2; captura "atras-1"; sleep 4
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 5; captura "atras-2"
+cerrar_app
+# «Siempre activado»: en el reproductor, con los controles y a los 5 segundos sin ellos
+ajustar boolean visual_siempre true
+for v in imagen agujero; do
+  ajustar texto visual_ultimo $v; abrir_reproductor; captura "siempre-$v-1"; sleep 12; captura "siempre-$v-2"
+  adb shell input tap $EN_MEDIO; sleep 3; captura "siempre-$v-3-tocado"; [ $v = agujero ] || cerrar_app
+done
 if [ -z "$(adb shell pidof $PAQUETE)" ] || [ -n "$(adb logcat -d -b crash | grep -E "Process: $PAQUETE|>>> $PAQUETE")" ]; then
   echo "::error::La app se cerró durante el recorrido"; adb logcat -d -b crash | tail -80; exit 1
 fi
