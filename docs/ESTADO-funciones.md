@@ -19,6 +19,21 @@ Pedido de Andrew, 26 de diciembre de 2026: activar los ajustes de las listas ava
 - **Falta oír:** entrar y salir de una lista con otra velocidad, mezcla o volumen parejo; editarla mientras suena; y con bit perfect encendido.
 - Favoritas, Más escuchadas y las automáticas no tienen «Avanzada»: usan los generales.
 
+## Vibrar con la música
+
+Pedido de Andrew, 26 de diciembre de 2026 (Nepantla 0.10.0, motor 0.39.0, interfaz 0.14.0). En Ajustes › Comportamiento, apagado de fábrica. Andrew dudó entre
+Comportamiento y Apariencia; escogió Claude. **Sin probar en un teléfono.**
+
+- El motor busca los golpes graves (hasta 100 Hz) en una copia de lo que ya va al búfer (`motor/src/vibracion.rs`). El sonido sale idéntico, también con
+  bit perfect: lo comprueba `pruebas_cadena/vibracion.rs`. Apagado no analiza nada.
+- **A tiempo con lo que se oye:** cada salida dice cuánto le falta por sonar. AAudio y AudioTrack lo miden; en USB exclusivo son los 200 ms de su búfer. Por
+  Bluetooth depende de que los audífonos le digan su retraso al teléfono.
+- Vibra la app (`Vibracion.kt`), solo mientras suena algo en este teléfono, música o radio. En pausa, al buscar o al saltar se olvida lo que iba en camino.
+- Sin control de intensidad, los golpes flojos no se sienten y los fuertes duran más.
+- **Supuestos por comprobar en un teléfono:** los 20 ms de adelanto por lo que tarda el motor de vibración, que siga con la pantalla apagada, y que Android la
+  calle con el ahorro de batería o si la vibración de multimedia está apagada en sus ajustes.
+- **Límites:** en un audiolibro, una voz grave puede hacerlo vibrar. PlaylistDJ no vibra. No hay ajuste de fuerza.
+
 ## Respaldos `.nep`
 
 Pedido de Andrew, 26 de diciembre de 2026: exportar las configuraciones a un archivo `.nep` y poder restablecerlas. Hecho en la interfaz 1.6.1, en

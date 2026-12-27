@@ -73,7 +73,7 @@ object MotorNepantla {
             false
         }
         // El perfil guardado del ecualizador (si Ajustes ya se cargó; si no, lo aplica Ajustes al cargarse)
-        if (disponible) { AjustesAudio.aplicarEcualizador(); AjustesAudio.aplicarCrossfade(); AjustesAudio.aplicarCrossfeed(); AjustesAudio.aplicarTempo() }
+        if (disponible) { AjustesAudio.aplicarEcualizador(); AjustesAudio.aplicarCrossfade(); AjustesAudio.aplicarCrossfeed(); AjustesAudio.aplicarTempo(); Vibracion.aplicar() }
     }
 
     // Empieza una sesión. Devuelve null si arrancó, o el error en texto.
@@ -163,6 +163,12 @@ object MotorNepantla {
 
     // Crossfeed para audífonos: 0 = apagado, 1 a 3. Lo que suena cambia cuando se acaba lo que ya estaba en el búfer (1 s o menos)
     fun crossfeed(nivel: Int) { if (disponible) runCatching { nativeCrossfeed(nivel) } }
+
+    // Vibrar con la música (Vibracion.kt). Encendido, Core busca los golpes graves; el sonido no cambia
+    fun vibracion(si: Boolean) { if (disponible) runCatching { nativeVibracion(si) } }
+
+    // Más de 0 = vibra ya, con esa fuerza (1 a 100). Si no, en cuántos ms volver a preguntar, en negativo
+    fun siguienteGolpe(adelantoMs: Int): Int = if (!disponible) -100 else runCatching { nativeSiguienteGolpe(adelantoMs) }.getOrDefault(-100)
 
     // Velocidad (0.5 a 2) y tono (−12 a 12 semitonos). Lo que suena cambia ya, con rampa; a 1 y 0 vuelve
     // a salir tal cual (0.23.0)
@@ -386,6 +392,8 @@ object MotorNepantla {
     @Keep private external fun nativeCancelarSiguiente(): Boolean
     @Keep private external fun nativeCrossfade(ms: Int, lineal: Boolean)
     @Keep private external fun nativeCrossfeed(nivel: Int)
+    @Keep private external fun nativeVibracion(si: Boolean)
+    @Keep private external fun nativeSiguienteGolpe(adelantoMs: Int): Int
     @Keep private external fun nativeSaltar(token: Long, ms: Int): Boolean
     @Keep private external fun nativeVelocidadTono(velocidad: Float, semitonos: Float, mantenerTono: Boolean)
     @Keep private external fun nativeOpcionesDsd(ligero: Boolean, f32: Boolean)

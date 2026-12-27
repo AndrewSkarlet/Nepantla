@@ -42,6 +42,8 @@ pub struct Escritor {
 impl Escritor {
     pub fn occupied_len(&self) -> usize { self.audio.occupied_len() }
     pub fn vacant_len(&self) -> usize { self.audio.vacant_len() }
+    /// Todas las que se han escrito
+    pub fn escritas(&self) -> u64 { self.escritas }
 
     /// Escribe lo que quepa; devuelve cuántas muestras. `dither`: lo llevan si la salida baja de bits
     pub fn escribir(&mut self, datos: &[f64], dither: bool) -> usize {
@@ -72,6 +74,8 @@ pub struct Lector {
 
 impl Lector {
     pub fn occupied_len(&self) -> usize { self.audio.occupied_len() }
+    /// Todas las que se han leído o saltado
+    pub fn leidas(&self) -> u64 { self.leidas }
 
     pub fn fijar_volumen(&mut self, v: f64) { self.volumen_a = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }; }
     /// Lo que sigue entra desde el silencio

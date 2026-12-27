@@ -267,6 +267,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Dispositivos cercanos o red local: para detectar y conectar dispositivos compatibles.",
         "- Notificaciones: para informar sobre el estado de reproducción, conexión y análisis.",
         "- Internet: para MusicBrainz, fotos y descripciones, radio por internet y conexión entre dispositivos en tu red local.",
+        "- Vibración: para vibrar con la música, si lo enciendes. Está apagado de fábrica, y Android no lo pregunta.",
         "- Shizuku: opcional, y solo si tú lo instalaste y lo autorizas. Nepantla lo usa para avisarle a Android que un DAC USB se desconectó y volvió, al dejar el modo exclusivo. No lo usa para leer datos tuyos.",
         "Los permisos pueden variar según la versión de Android y las funciones disponibles.",
         "Nepantla no utiliza la cámara para tomar fotografías ni almacena imágenes capturadas durante el escaneo de códigos QR."

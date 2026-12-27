@@ -23,6 +23,7 @@ use crate::sesion::{correr_cadena, Fuente, Sesion};
 mod crossfeed;
 mod cruce;
 mod tempo;
+mod vibracion;
 mod virtuales;
 
 // ---------- Archivos de prueba ----------

@@ -118,6 +118,7 @@ internal enum class SeccionAjustes(
     CONECTAR("Conectar teléfonos", "Comparte música o úsalo de control", R.drawable.ic_conectar, "Entre teléfonos"),
     BIBLIOTECA("Biblioteca", "Carpetas y artistas", R.drawable.ic_album, "Tu app"),
     APARIENCIA("Apariencia", "Color, tema y portada", R.drawable.ic_grid, "Tu app"),
+    COMPORTAMIENTO("Comportamiento", "Vibrar con la música", R.drawable.ic_vibration, "Tu app"),
     RESPALDO("Respaldo", "Guarda y restaura lo tuyo", R.drawable.ic_file_download, "Tu app"),
     EXTENSIONES("Extensiones y temas", "Temas hechos por ti o por otros", R.drawable.ic_palette, "Tu app", soloAvanzado = true),
     ACERCA("Acerca de", "Versiones, ayuda y créditos", R.drawable.ic_info, "Información"),
@@ -200,6 +201,7 @@ fun PantallaAjustes(
                     SeccionAjustes.CONECTAR -> AjustesConectar()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia { abierta = SeccionAjustes.EXTENSIONES }
                     SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones) { abierta = SeccionAjustes.ANALIZADOR }
+                    SeccionAjustes.COMPORTAMIENTO -> AjustesComportamiento()
                     SeccionAjustes.RESPALDO -> AjustesRespaldo()
                     SeccionAjustes.ANALIZADOR -> AjustesAnalizador()
                     SeccionAjustes.ACERCA -> AjustesAcercaDe { abierta = it }

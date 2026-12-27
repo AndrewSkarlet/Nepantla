@@ -364,6 +364,7 @@ struct FlujoUsb { exclusivo: Arc<Exclusivo>, cortes_antes: u32, parar: Arc<Atomi
 impl FlujoActivo for FlujoUsb {
     fn subdesbordamientos_backend(&self) -> Option<i32> { Some(self.exclusivo.vaciados.load(Relaxed).saturating_sub(self.cortes_antes).min(i32::MAX as u32) as i32) }
     fn ultimo_corte(&self) -> Option<Corte> { *self.exclusivo.corte.lock().unwrap_or_else(|p| p.into_inner()) }
+    fn retraso_ms(&self) -> Option<f64> { Some(BUFER_MS as f64) }
     fn pausar_salida(&self) -> Result<(), String> { self.quieto.store(true, Relaxed); Ok(()) }
     fn reanudar_salida(&self) -> Result<(), String> { self.quieto.store(false, Relaxed); Ok(()) }
 }

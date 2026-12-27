@@ -38,6 +38,7 @@ pub mod sesion;
 pub mod tempo;
 pub mod usb;
 pub mod virtuales;
+pub mod vibracion;
 #[cfg(test)]
 mod pruebas_cadena;
 #[cfg(test)]
@@ -334,6 +335,7 @@ fn reproducir(
     sesion.fijar_plan(plan);
     aplicar_crossfade(&sesion);
     aplicar_crossfeed(&sesion);
+    aplicar_vibracion(&sesion);
     aplicar_tempo(&sesion);
     // 0.15.0 #3: reabre la canción que sonaba (otra configuración): entra con fundido
     if fundido_entrada {
@@ -382,6 +384,7 @@ fn publicar(sesion: Arc<Sesion>, hilo: JoinHandle<()>) {
     }
     aplicar_crossfade(&sesion);
     aplicar_crossfeed(&sesion);
+    aplicar_vibracion(&sesion);
     aplicar_tempo(&sesion);
 }
 
@@ -545,6 +548,27 @@ fn cambiar_crossfeed(nivel: u32) {
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCrossfeed(mut env: EnvUnowned, _yo: JObject, nivel: jint) {
     nativa(&mut env, "nativeCrossfeed", || (), |_| cambiar_crossfeed(nivel.max(0) as u32))
+}
+
+/// 0.39.0: vibrar con la música. Encendida, la sesión busca los golpes graves; no cambia nada de lo que suena
+static VIBRACION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn aplicar_vibracion(s: &Sesion) { s.compartido.vibracion.activar(VIBRACION.load(Relaxed)); }
+
+fn cambiar_vibracion(si: bool) {
+    VIBRACION.store(si, Relaxed);
+    if let Some(s) = sesion_actual() { aplicar_vibracion(&s); }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVibracion(mut env: EnvUnowned, _yo: JObject, si: jboolean) {
+    nativa(&mut env, "nativeVibracion", || (), |_| cambiar_vibracion(si == JNI_TRUE))
+}
+
+/// Más de 0 = vibra ya, con esa fuerza (1 a 100). Si no, en cuántos ms volver a preguntar, en negativo
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeSiguienteGolpe(mut env: EnvUnowned, _yo: JObject, adelanto_ms: jint) -> jint {
+    nativa(&mut env, "nativeSiguienteGolpe", || -100, |_| sesion_actual().map_or(-100, |s| s.compartido.vibracion.siguiente(adelanto_ms as f64)))
 }
 
 /// Los segundos de crossfade de Ajustes en ms (0 = apagado; más de 12 000 se queda en 12 000) y si la

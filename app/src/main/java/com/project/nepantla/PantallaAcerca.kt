@@ -93,29 +93,33 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.12.0 Beta" to listOf("Todo junto en una sola app: los temas nuevos, las listas con su propio sonido, BitperfectXMixed y la vibración con la música."),
+    "Interfaz 0.16.0" to listOf("Junta la página Comportamiento, el editor de listas avanzadas, los temas nuevos y el botón de Audio y salida."),
     "Nepantla 0.11.0 Beta" to listOf(
         "Los temas pueden cambiar también el reproductor: su barra, sus controles, la portada y el fondo. Y el mini reproductor y la barra de abajo.",
         "Un tema puede llevar su propia fuente. Se revisa antes de usarla.",
         "Temas nuevos: ZoeTheme, NepantlaFy, NepantlaBuz y NepantlaMusic."
     ),
-    "Nepantla 0.10.0 Beta" to listOf("Cada lista «Avanzada» puede tener su propia velocidad y tono, cambio de canción y volumen parejo. Al salir de ella vuelve lo general."),
+    "Interfaz 0.15.0" to listOf(
+        "Cambiar de tema tiene su animación.",
+        "Las barras del editor de temas son como las de «Velocidad y tono»."
+    ),
+    "Nepantla 0.10.0 Beta" to listOf(
+        "Cada lista «Avanzada» puede tener su propia velocidad y tono, cambio de canción y volumen parejo. Al salir de ella vuelve lo general.",
+        "El teléfono puede vibrar con los golpes graves de la música, en Ajustes › Comportamiento. Apagado de fábrica."
+    ),
     "Interfaz 0.14.0" to listOf(
         "En Editar lista › Avanzada, los cuatro ajustes ya funcionan: en cada uno eliges «Usar el general» o uno propio de la lista.",
-        "Con el ecualizador apagado, sus controles se bloquean hasta que lo enciendes."
+        "Con el ecualizador apagado, sus controles se bloquean hasta que lo enciendes.",
+        "«BitperfectXMixed», en Audio y salida: directo al DAC, con el ecualizador y todos tus ajustes. Solo Nepantla procesa la música.",
+        "Reemplaza a «Modo exclusivo (prototipo)» de Nepantla Depuración.",
+        "Página nueva en Ajustes: Comportamiento."
     ),
     "Nepantla 0.9.0 Beta" to listOf("Botón «Bit perfect»: con un DAC USB, la música le llega directo y sin cambios, y si una canción no llega intacta te dice por qué."),
     "Nepantla 0.8.0 Beta" to listOf(
         "Todo junto en una sola app: el modo USB exclusivo (prototipo, en Nepantla Depuración), los temas, el reporte completo y los arreglos del motor.",
         "Volumen parejo tiene un modo Automático, que viene puesto: por álbum cuando oyes un disco en su orden, y por canción cuando vas mezclando.",
         "El volumen de la canción que suena se mide sin esperar a que termine el análisis de tu música."
-    ),
-    "Interfaz 0.15.0" to listOf(
-        "Cambiar de tema tiene su animación.",
-        "Las barras del editor de temas son como las de «Velocidad y tono»."
-    ),
-    "Interfaz 0.14.0" to listOf(
-        "«BitperfectXMixed», en Audio y salida: directo al DAC, con el ecualizador y todos tus ajustes. Solo Nepantla procesa la música.",
-        "Reemplaza a «Modo exclusivo (prototipo)» de Nepantla Depuración."
     ),
     "Interfaz 0.13.1" to listOf("«Bit perfect» se pone en dorado al encenderlo.", "«BitperfectXMixed» y «Nativo» salen como «Próximamente», para teléfonos con un DAC interno dedicado."),
     "Interfaz 0.13.0" to listOf(
@@ -215,6 +219,8 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.39.1" to listOf("Junta la vibración con el registro que dice qué frenó al teléfono en cada corte."),
+    "Motor 0.39.0" to listOf("Encuentra los golpes graves de lo que suena y dice cuándo se oyen, para vibrar con ellos. El sonido no cambia."),
     "Motor 0.38.1" to listOf("En USB exclusivo, si el DAC se queda sin música, el registro dice también qué frenó al teléfono."),
     "Motor 0.38.0" to listOf("Dice, canción por canción, si llega intacta al DAC y, si no, todo lo que la cambia."),
     "Motor 0.37.1" to listOf("En USB exclusivo, la música va cuatro veces más adelantada (200 ms) para que no se corte al cambiar de aplicación.",
