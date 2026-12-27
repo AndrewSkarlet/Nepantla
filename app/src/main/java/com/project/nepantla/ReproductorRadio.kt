@@ -67,7 +67,7 @@ import androidx.compose.ui.unit.sp
 // del de la estación. Se cierra con la flecha o con «atrás».
 
 @Composable
-fun PantallaReproductorRadio(abierta: Estacion, pausarMusica: () -> Unit, onEstacion: (Estacion) -> Unit, onCerrar: () -> Unit) {
+fun PantallaReproductorRadio(abierta: Estacion, onEstacion: (Estacion) -> Unit, onCerrar: () -> Unit) {
     val fuente = Radio.fuente
     // Como está guardada ahora: pudo editarse desde aquí
     val estacion = Radio.estaciones.find { it.id == abierta.id } ?: abierta

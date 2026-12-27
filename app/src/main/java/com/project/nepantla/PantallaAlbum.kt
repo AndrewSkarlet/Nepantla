@@ -517,9 +517,9 @@ internal fun BotonCirculoAlbum(@DrawableRes icono: Int, descripcion: String, onC
             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
             contentColor = MaterialTheme.colorScheme.onSurface
         ),
-        modifier = Modifier.size(52.dp)
+        modifier = Modifier.size(44.dp)
     ) {
-        Icon(painterResource(icono), contentDescription = descripcion, modifier = Modifier.size(24.dp))
+        Icon(painterResource(icono), contentDescription = descripcion, modifier = Modifier.size(22.dp))
     }
 }
 
