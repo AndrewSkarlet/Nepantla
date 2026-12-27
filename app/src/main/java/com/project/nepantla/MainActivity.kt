@@ -215,7 +215,8 @@ class MainActivity : ComponentActivity() {
             {
                 // Si la app pasó a segundo plano antes de conectar, onStop ya la canceló
                 if (future.isCancelled) return@addListener
-                val c = future.get()
+                // El servicio pudo no arrancar: sin control, los botones no hacen nada, pero la app no se cierra. onStart lo vuelve a intentar
+                val c = runCatching { future.get() }.onFailure { RegistroErrores.anotar(this, "No se pudo conectar con el reproductor: $it") }.getOrNull() ?: return@addListener
                 controller = c
                 c.addListener(escucha)
                 actualizarEstado(c) // Por si ya había música sonando

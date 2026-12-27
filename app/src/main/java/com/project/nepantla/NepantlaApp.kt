@@ -126,15 +126,6 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     AtrasDeLaApp(pestana) { pestana = it }
     // Lo que se ve detrás del mini reproductor (se desenfoca en él)
     val estadoDesenfoque = rememberHazeState()
-    // Temporizador "Fin de la canción": al pasar a otra canción, pausa
-    LaunchedEffect(estado.idActual) {
-        val marcada = Temporizador.alTerminarCancion
-        if (marcada != null && estado.idActual != marcada) {
-            acciones.pausar()
-            Temporizador.cancelar()
-        }
-    }
-
     // Si se cambia de pestaña, termina la selección de Biblioteca
     LaunchedEffect(pestana) {
         if (pestana != Pestana.BIBLIOTECA) EstadoUI.seleccionActiva = false

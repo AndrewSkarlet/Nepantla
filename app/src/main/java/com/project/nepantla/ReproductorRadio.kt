@@ -176,7 +176,7 @@ fun PantallaReproductorRadio(abierta: Estacion, pausarMusica: () -> Unit, onEsta
             }
         }
         if (salidaAbierta) HojaSalidaAudio(onCerrar = { salidaAbierta = false })
-        if (temporizadorAbierto) HojaTemporizador(null, pausarMusica) { temporizadorAbierto = false }
+        if (temporizadorAbierto) HojaTemporizador(null) { temporizadorAbierto = false }
         if (opcionesAbiertas) OpcionesDeEstacion(estacion, onBorrada = onCerrar) { opcionesAbiertas = false }
     }
 }

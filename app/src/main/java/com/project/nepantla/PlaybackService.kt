@@ -78,7 +78,15 @@ class PlaybackService : MediaSessionService() {
         conectarDiagnostico(player)
         player.addListener(Historial.oyente(this, player))
         player.addListener(object : Player.Listener { override fun onIsPlayingChanged(isPlaying: Boolean) = Vibracion.suenaMusica(isPlaying) })
+        player.addListener(VigiaTemporizador(remoto = false))
+        Temporizador.pausarMusica = { mediaSession?.player?.let { if (it.playWhenReady) it.pause() } }
         restaurarCola(player)
+    }
+
+    // «Fin de la canción», aquí y no en la pantalla: con el teléfono bloqueado la pantalla no se entera de nada
+    private class VigiaTemporizador(private val remoto: Boolean) : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) =
+            Temporizador.alCambiarDeCancion(mediaItem?.mediaId?.toLongOrNull(), reason, remoto)
     }
 
     @OptIn(UnstableApi::class)
@@ -177,7 +185,11 @@ class PlaybackService : MediaSessionService() {
         private var remoto: Player? = null
 
         // null = volver al de este teléfono. En el hilo principal
-        internal fun usarRemoto(p: Player?) { remoto = p; vivo?.ponerReproductor() }
+        internal fun usarRemoto(p: Player?) {
+            p?.addListener(VigiaTemporizador(remoto = true))
+            remoto = p
+            vivo?.ponerReproductor()
+        }
     }
 
     private fun crearReproductor(): ReproductorNepantla = ReproductorNepantla(this)
@@ -203,7 +215,7 @@ class PlaybackService : MediaSessionService() {
         quitarRadio()
         Vibracion.suenaMusica(false)
         Vibracion.suenaRadio(false)
-        if (vivo === this) vivo = null
+        if (vivo === this) { vivo = null; Temporizador.pausarMusica = null; Temporizador.cancelar() }
         DiagnosticoReproduccion.reproductor = null
         // El de este teléfono; el que refleja a otro (Nepantla Red) sigue hasta que se deja de controlar
         reproductor?.release()

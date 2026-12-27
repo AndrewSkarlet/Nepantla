@@ -1264,7 +1264,8 @@ de Media3 (`COMMAND_SET_SPEED_AND_PITCH`): llega al mismo sitio.
 - **`corte_tarde_max_frames`** (métricas, sección `cierre`): lo más tarde que empezó a oírse una mezcla rehecha al saltar o
   buscar durante un crossfade. 0 = siempre a tiempo.
 - **BitPerfect** quita `COMMAND_SET_SPEED_AND_PITCH`. `setPlaybackSpeed` conserva los semitonos y el modo («Mantener tono»).
-- **Temporizador en «Fin de la canción»**: la siguiente entra sin crossfade.
+- **Temporizador en «Fin de la canción»**: la siguiente entra sin crossfade. Desde la interfaz 0.20.0 lo cumple el servicio, también con la
+  pantalla apagada: la siguiente no se prepara y queda en pausa, como con «Una y parar». Si se escoge otra canción, vale para esa.
 
 # Motor 0.25.0
 

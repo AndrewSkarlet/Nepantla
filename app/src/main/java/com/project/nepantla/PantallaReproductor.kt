@@ -661,7 +661,7 @@ fun PantallaReproductor(
     when (dialogo) {
         DialogoReproductor.INFO_AUDIO -> HojaInfoAudio(cancionActual, info, estado.duracionMs) { dialogo = null }
         DialogoReproductor.DETALLES -> HojaDetalles(cancionActual, info, estado.duracionMs) { dialogo = null }
-        DialogoReproductor.TEMPORIZADOR -> HojaTemporizador(estado.idActual, { if (estado.reproduciendo) acciones.pausar() }) { dialogo = null }
+        DialogoReproductor.TEMPORIZADOR -> HojaTemporizador(estado.idActual) { dialogo = null }
         DialogoReproductor.VELOCIDAD -> HojaVelocidadTono { dialogo = null }
         DialogoReproductor.FILA -> HojaFila(
             estado = estado,

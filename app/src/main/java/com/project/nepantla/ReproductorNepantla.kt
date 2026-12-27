@@ -545,7 +545,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AlmacenEq.alCambiar(oyenteEq)
         // 0.23.0: el crossfade va en la petición de la siguiente: se vuelve a pedir
         AjustesAudio.alCambiarCrossfade = { principal.post { if (!liberado) { invalidateState(); repedirSiguiente() } } }
-        Temporizador.alCambiarFinal = { principal.post { if (!liberado) repedirSiguiente() } }
+        Temporizador.alCambiarFinal = { principal.post { if (!liberado) revisarSiguiente() } }
         // 0.23.0: el motor ya cambió; aquí, la velocidad que ve Media3. Si «Seguir pista» deja de valer (o
         // vuelve), la salida es otra: se reabre
         AjustesAudio.alCambiarTempo = { antes, ahora -> principal.post { if (!liberado) alCambiarTempo(antes, ahora) } }
@@ -815,7 +815,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         }
     }
 
-    // «Una y parar»: la que sigue queda lista en pausa, sin abrir el motor (lo abre el siguiente play)
+    // «Fin de la canción» del temporizador: la que suena es la última
+    private fun terminaConElTemporizador(): Boolean =
+        Temporizador.alTerminarCancion.let { it != null && it == lista.getOrNull(indice)?.item?.mediaId?.toLongOrNull() }
+
+    // «Una y parar», y el temporizador: la que sigue queda lista en pausa, sin abrir el motor (lo abre el siguiente play)
     private fun pararEnLaSiguiente() {
         val n = siguienteSinFallar() ?: return detenerCola(indice)
         DiagnosticoReproduccion.marcarTransicionInterna("UNA_Y_PARAR", "CAMBIO_PISTA_AUTOMATICO")
@@ -837,8 +841,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private fun revisarSiguiente() {
         if (sesionPropia < 0 || terminado || !preparado || lista.isEmpty() || saltoPendiente != 0L) return
         revisarContinuacion()
-        // Con «Una y parar» no se prepara ninguna: el motor termina con esta
-        val esperado = if (modo == ModoRepeticion.UNA_Y_PARAR) null else siguienteSinFallar()?.let { lista[it] }?.takeUnless(::cambiaElTempo)
+        // Con «Una y parar», o si el temporizador acaba con esta, no se prepara ninguna: el motor termina con ella
+        val esperado = if (modo == ModoRepeticion.UNA_Y_PARAR || terminaConElTemporizador()) null else siguienteSinFallar()?.let { lista[it] }?.takeUnless(::cambiaElTempo)
         val pedido = siguientePedido
         if (pedido != null && pedido.second === esperado) return
         if (pedido != null) {
@@ -880,10 +884,10 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val actual = lista.getOrNull(indice)
         return crossfadeAutomaticoMs(AjustesAudio.crossfadeMs, laMisma = actual === el,
             AjustesAudio.crossfadeRespetaAlbumes, actual?.item?.lugarEnAlbum, el.item.lugarEnAlbum,
-            terminaAqui = Temporizador.alTerminarCancion.let { it != null && it == actual?.item?.mediaId?.toLongOrNull() })
+            terminaAqui = terminaConElTemporizador())
     }
 
-    // Cambió el crossfade en Ajustes, o el temporizador se para al final de esta: la siguiente se pide otra vez. Si el motor ya entró en ella se
+    // Cambió el crossfade en Ajustes: la siguiente se pide otra vez. Si el motor ya entró en ella se
     // queda como iba. Solo si a ella le tocan otros ms: prepararla es abrir y decodificar su principio
     private fun repedirSiguiente() {
         val el = siguientePedido?.second ?: return
@@ -1306,7 +1310,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         sesionPropia = -1
         siguientePedido = null
         tokens[tokenActual]?.let { if (it !in fallidas) { fallidas.clear(); intentos.clear() } }
-        if (modo == ModoRepeticion.UNA_Y_PARAR) return pararEnLaSiguiente()
+        val seAcaboElTiempo = terminaConElTemporizador()
+        if (seAcaboElTiempo) Temporizador.cancelar()
+        if (modo == ModoRepeticion.UNA_Y_PARAR || seAcaboElTiempo) return pararEnLaSiguiente()
         val siguiente = siguienteSinFallar()
         if (siguiente == null) {
             detenerCola(indice)
