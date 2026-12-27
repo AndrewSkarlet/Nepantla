@@ -26,6 +26,10 @@ object PropiedadesAudio {
     private val _generacion = MutableStateFlow(0)
     val generacion: StateFlow<Int> = _generacion
 
+    // Cuándo avisó Android de que un dispositivo llegó o se fue
+    @Volatile var ultimoCambioMs = 0L
+        private set
+
     @Volatile private var mezclador: Mezclador? = null
     private val cache = ConcurrentHashMap<String, Any>()
     private var vigilando = false
@@ -39,7 +43,7 @@ object PropiedadesAudio {
         }
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = cambio(removed)
         private fun cambio(lista: Array<out AudioDeviceInfo>) {
-            if (lista.any { it.isSink }) refrescar()
+            if (lista.any { it.isSink }) { ultimoCambioMs = android.os.SystemClock.elapsedRealtime(); refrescar() }
         }
     }
 

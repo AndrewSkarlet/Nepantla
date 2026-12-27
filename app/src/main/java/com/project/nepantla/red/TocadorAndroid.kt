@@ -107,7 +107,7 @@ class TocadorAndroid(private val app: Context, private val temporales: Temporale
     override fun estado(): EstadoControl = enPrincipal { r ->
         EstadoControl(
             version = versionDe(r), indice = r.currentMediaItemIndex.coerceAtLeast(0), posicionMs = r.currentPosition.coerceAtLeast(0), duracionMs = r.duration.coerceAtLeast(0),
-            sonando = r.playWhenReady,
+            sonando = r.playWhenReady && r.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE,
             carga = when (r.playbackState) { Player.STATE_BUFFERING -> Carga.CARGANDO; Player.STATE_READY -> Carga.LISTO; Player.STATE_ENDED -> Carga.FIN; else -> Carga.NADA },
             modo = r.modo.name.lowercase(), mixta = r.shuffleModeEnabled, bloqueadas = r.bloqueadas, infinita = r.infinita,
             velocidad = r.playbackParameters.speed, volumen = volumen(), volumenMaximo = audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 0

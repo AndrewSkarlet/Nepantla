@@ -23,11 +23,15 @@ on:
         description: 'Cuál de los recorridos de .github/scripts: capturas o fiesta'
         required: false
         default: 'capturas'
+      llamada:
+        description: 'Además, probar que la música sigue después de una llamada de 11 minutos (tarda unos 25)'
+        type: boolean
+        default: false
 
 # En ramas de trabajo, un push nuevo cancela la compilación anterior de esa misma rama (ahorra minutos).
 # En main nunca se cancela: cada merge deja su APK.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.corrida }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Los trabajos van en paralelo y no se esperan: el APK está en unos minutos aunque una prueba falle.
@@ -216,7 +220,7 @@ jobs:
     needs: compilar
     if: ${{ !cancelled() && (inputs.corrida || needs.compilar.result == 'success') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       actions: read
       contents: read
@@ -240,7 +244,7 @@ jobs:
 
       - name: Abrirla
         env:
-          GUION: ${{ inputs.capturas && format('.github/scripts/{0}.sh', inputs.guion == 'fiesta' && 'fiesta' || 'capturas') || '' }}
+          GUION: ${{ inputs.llamada && '.github/scripts/llamada-larga.sh' || inputs.capturas && format('.github/scripts/{0}.sh', inputs.guion == 'fiesta' && 'fiesta' || 'capturas') || '' }}
         run: bash .github/scripts/abrir-en-emulador.sh "$(find "$RUNNER_TEMP/apk" -name '*.apk' | head -1)" "$GUION"
 
   # Solo a mano (pestaña Actions › Compilar APK › Run workflow)

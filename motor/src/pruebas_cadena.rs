@@ -1370,6 +1370,31 @@ fn con_plan_no_se_sondea_el_mezclador() {
     }
 }
 
+/// Le pidieron parar mientras abría el archivo, y la salida puede ser ya de otra canción: no la abre, y termina como detenida
+#[test]
+fn si_ya_le_pidieron_parar_no_abre_la_salida() {
+    let s = sin_remuestreo();
+    s.parar.store(true, Relaxed);
+    let (reg, h) = arrancar(&s, fuente(1, wav(44_100, 4_000, 31, None), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(reg.lock().unwrap().len(), 0, "abrió la salida");
+    assert_eq!(s.estado(), EstadoPipeline::Detenido);
+    assert!(codigos(&s).contains(&"REPRODUCCION_DETENIDA"));
+}
+
+/// Lo mismo entre dos canciones de distinta frecuencia: si se detiene mientras acaba la primera, no abre la salida de la segunda
+#[test]
+fn detener_entre_dos_frecuencias_no_abre_la_segunda() {
+    let s = sin_remuestreo();
+    s.preparar_siguiente(fuente(2, wav(48_000, 20_000, 7, None), "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, wav(44_100, 40_000, 31, None), "wav"), Some(48_000));
+    esperar(|| codigos(&s).contains(&"TRANSICION_INICIADA"), "la transición");
+    s.parar.store(true, Relaxed);
+    esperar_fin(&s, h);
+    assert_eq!(reg.lock().unwrap().len(), 1, "abrió la salida de la segunda");
+    assert_eq!(s.estado(), EstadoPipeline::Detenido);
+}
+
 /// Bloque 5a: Opus ya suena en la cadena completa (libopus), a 48 kHz sin remuestreo
 #[test]
 fn opus_suena_en_la_sesion() {
