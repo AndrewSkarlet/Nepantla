@@ -40,7 +40,7 @@ Vale `.mp4`, `.webm`, `.mkv` o `.m4v`. El sonido del video no se usa, así que p
 
 ## El ejemplo completo
 
-[`extensiones/descargador`](../extensiones/descargador) es una extensión de verdad: baja música con yt-dlp y la deja lista para Nepantla. Es un proyecto aparte, que no usa nada del
+[Nepantla Downloader](https://github.com/AndrewSkarlet/Nepantla-Downloader-) es una extensión de verdad: baja música con yt-dlp y la deja lista para Nepantla. Es un proyecto aparte, que no usa nada del
 código de Nepantla. Lo que conviene mirar:
 
 | Para saber | Mira |
@@ -52,7 +52,7 @@ código de Nepantla. Lo que conviene mirar:
 
 ## Hacer la tuya, paso a paso
 
-1. En Android Studio, crea un proyecto vacío, o copia la carpeta del ejemplo.
+1. En Android Studio, crea un proyecto vacío, o copia el ejemplo.
 2. Pon **tu propio** `applicationId`: Android no deja instalar dos apps con el mismo, y nadie más debe usar `com.project.nepantla`.
 3. Agrega a tu pantalla el `intent-filter` de arriba, con su nombre y su descripción.
 4. Instálala y ábrela desde Nepantla, en Ajustes › Extensiones.
@@ -65,6 +65,15 @@ código de Nepantla. Lo que conviene mirar:
 3. Sube `versionCode` en cada versión.
 4. Compila para `arm64-v8a`, que es el procesador que pide Nepantla, y no agregues los demás si tu app lleva código nativo: pesaría el doble.
 5. Di qué permisos pide y para qué, y qué licencia tiene lo que lleva dentro.
+
+## De quién es la responsabilidad
+
+Cada extensión es de su autor, y **quien la instala decide y responde por usarla**. Nepantla la enseña y la abre, pero no la revisa ni responde por lo que haga, lo que descargue o los
+datos que recoja.
+
+- **Si la haces tú:** pide solo los permisos que necesites, di para qué es cada uno, y di qué sale del teléfono y a dónde.
+- **Si la instalas:** mira quién la hizo y qué permisos pide. Puede hacer lo que tú le permitas en Android, como cualquier app. Se le quitan los permisos, o se desinstala, en los ajustes
+  de Android.
 
 ## Qué no hay todavía
 

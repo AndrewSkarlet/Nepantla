@@ -239,6 +239,13 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "Al terminar la fiesta, los teléfonos que solo se conectaron para ella se olvidan.",
         "Puedes desconectar un dispositivo, revocar su autorización u olvidarlo desde los ajustes correspondientes."
     ),
+    "Extensiones" to listOf(
+        "Los visualizadores vienen con Nepantla y apagados de fábrica. Miden la música mientras suena, para dibujarla: no usan el micrófono, no guardan esas medidas y no envían nada.",
+        "Las demás extensiones son aplicaciones aparte, aunque Nepantla las muestre y las abra. Cada una tiene su autor, sus permisos y su propia política de privacidad.",
+        "Instalar y usar una extensión es responsabilidad de quien la instala. Nepantla no las revisa ni responde por lo que hagan, por lo que descarguen ni por los datos que recojan.",
+        "Nepantla no les presta sus permisos ni les entrega tu biblioteca, tu historial o tus listas. Una extensión puede hacer lo que tú le permitas en Android, igual que cualquier otra aplicación.",
+        "Antes de instalar una, comprueba quién la hizo y qué permisos pide. Puedes quitarle permisos o desinstalarla desde los ajustes de Android."
+    ),
     "Lo que compartes" to listOf(
         "Cuando compartes una canción, una lista o un informe, la información se entrega mediante la aplicación o el servicio que hayas elegido.",
         "El contenido compartido puede incluir:",
@@ -267,7 +274,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
     "Permisos" to listOf(
         "Nepantla solicita permisos únicamente cuando una función los necesita.",
         "- Música y audio: para encontrar y reproducir tu biblioteca musical.",
-        "- Vídeos: para utilizar portadas o elementos visuales animados, cuando corresponda.",
+        "- Vídeos: para las portadas animadas y para mostrar el video de una canción mientras suena. Nepantla no graba ni envía tus videos.",
         "- Cámara: para escanear códigos QR al conectar dispositivos.",
         "- Dispositivos cercanos o red local: para detectar y conectar dispositivos compatibles.",
         "- Notificaciones: para informar sobre el estado de reproducción, conexión y análisis.",

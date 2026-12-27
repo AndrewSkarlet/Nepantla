@@ -1,5 +1,7 @@
 # Descargador: extensión de ejemplo para Nepantla
 
+**Su repositorio es [Nepantla-Downloader-](https://github.com/AndrewSkarlet/Nepantla-Downloader-).** Los cambios van allá; esta copia es la de antes de separarlo.
+
 Baja música con [yt-dlp](https://github.com/yt-dlp/yt-dlp) en la mejor calidad que ofrezca la fuente, **sin volver a comprimir**, y con su video si lo pides. Sirve para
 usarla y para aprender a hacer una extensión: la guía está en [`docs/EXTENSIONES.md`](../../docs/EXTENSIONES.md).
 
@@ -47,5 +49,5 @@ python3 -m unittest discover extensiones/descargador/pruebas
 
 ## Licencias
 
-La de esta extensión está por escoger. Lo que usa es libre y sin GPL: yt-dlp (Unlicense), Chaquopy y QuickJS (MIT), Python (PSF), AndroidX y Kotlin (Apache 2.0). Sus textos, en
+La de esta extensión es [MIT](LICENSE), de Andrew Skarlet: quien la copie conserva ese aviso, con el autor y el enlace a [su repositorio](https://github.com/AndrewSkarlet/Nepantla-Downloader-). Lo que usa es libre y sin GPL: yt-dlp (Unlicense), Chaquopy y QuickJS (MIT), Python (PSF), AndroidX y Kotlin (Apache 2.0). Sus textos, en
 `app/src/main/assets/licencias.txt`.

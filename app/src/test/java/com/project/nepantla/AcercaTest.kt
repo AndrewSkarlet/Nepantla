@@ -63,6 +63,13 @@ class AcercaTest {
         assertEquals("Motor $motor", ultima("Motor"))
     }
 
+    // El de fuera de la app cuenta también la versión de hoy, y arriba de todas
+    @Test
+    fun elRegistroDeCambiosEmpiezaPorLaVersionDeHoy() {
+        val primera = File("../CHANGELOG.md").readLines().first { it.startsWith("## ") }
+        assertEquals("## " + BuildConfig.VERSION_NAME.substringBefore(' '), primera)
+    }
+
     // Una APK con un número menor que el de la instalada no se deja instalar encima
     @Test
     fun elNumeroInternoNoBaja() = assertTrue(BuildConfig.VERSION_CODE >= 3)

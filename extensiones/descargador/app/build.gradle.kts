@@ -19,8 +19,8 @@ android {
         // Desde Android 10 se guarda en Descargas sin pedir permiso
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0 Beta"
+        versionCode = 2
+        versionName = "0.1.1 Beta"
         // Cada procesador lleva su copia de Python. Los teléfonos de hoy son arm64; el emulador de una PC, x86_64
         ndk { abiFilters += providers.gradleProperty("procesador").getOrElse("arm64-v8a") }
     }

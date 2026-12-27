@@ -68,7 +68,7 @@ jobs:
 
       - uses: actions/upload-artifact@v5
         with:
-          name: Descargador 0.1.0 Beta
+          name: Descargador 0.1.1 Beta
           path: salida/descargador-arm64-v8a.apk
           retention-days: 30
       - uses: actions/upload-artifact@v5

@@ -40,10 +40,13 @@ sencillo en Android 12 o anterior.
 
 **Límites:** no hay visualizador en la radio, en PlaylistDJ ni al controlar otro teléfono (la música no pasa por este). Van en vertical.
 
-## Descargador (0.1.0, `extensiones/descargador/`). Sin probar en un teléfono ni con YouTube
+## Descargador (0.1.1, en [su repositorio](https://github.com/AndrewSkarlet/Nepantla-Downloader-)). Sin probar en un teléfono ni con YouTube
 
 - Andrew, 27 de diciembre de 2026: una APK aparte y pública, **sin GPL** (la opción que escogió). Prefiere Opus; si no hay, AAC. También videos, que se vean en el
-  reproductor, en vertical. **Su licencia, sin escoger.**
+  reproductor, en vertical. **Licencia MIT**, a nombre de Andrew Skarlet, y en su propio
+  repositorio público (decisión suya, 27 dic 2026). El aviso lleva el enlace al código original: la MIT obliga a conservarlo en las copias, no a enseñarlo en la pantalla.
+- `extensiones/descargador/` es la copia de antes de separarlo. Falta que Andrew decida si se quita.
+- Las extensiones son responsabilidad de quien las instala (Andrew, 27 dic 2026): se dice en Ajustes › Extensiones, en la política de privacidad y en `docs/EXTENSIONES.md`
 - Piezas: yt-dlp (Unlicense) sobre Chaquopy (MIT), y QuickJS (MIT) para YouTube, que desde noviembre de 2025 pide un motor de JavaScript. `youtubedl-android` se
   descartó: es GPL 3.0. FFmpeg estaba permitido y no hizo falta: el Opus se pasa de WebM a Ogg, y el AAC recibe sus etiquetas, con código nuestro.
 - El video se baja aparte y sin sonido, con el nombre de su canción, a `Descargas/Nepantla`. Cómo está hecho y cómo se compila: `extensiones/descargador/README.md`.

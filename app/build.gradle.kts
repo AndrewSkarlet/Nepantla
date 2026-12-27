@@ -44,7 +44,7 @@ android {
         // Commit de git con el que se compiló (va en los informes de diagnóstico)
         buildConfigField("String", "COMMIT_GIT", "\"$commitGit\"")
         // Versión de la interfaz (se sube a mano con cada entrega de cambios visuales)
-        buildConfigField("String", "VERSION_INTERFAZ", "\"0.25.0\"")
+        buildConfigField("String", "VERSION_INTERFAZ", "\"0.25.1\"")
     }
 
     signingConfigs {

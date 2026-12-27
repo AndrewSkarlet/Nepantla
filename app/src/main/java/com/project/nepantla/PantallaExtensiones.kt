@@ -74,7 +74,9 @@ internal fun AjustesExtensiones() {
             }
         }
         TarjetaFuncion("Las de otras apps") {
-            Parrafo("Las hace otra gente y no pasan por Nepantla. Instala solo las que vengan de alguien en quien confíes. Nepantla no les da tus datos ni sus permisos.")
+            Parrafo("Son apps aparte. Nepantla no las revisa ni responde por lo que hagan: instalarlas y usarlas es responsabilidad tuya.")
+            Parrafo("Instala solo las de alguien en quien confíes, y mira qué permisos piden. Nepantla no les presta los suyos ni les entrega tu biblioteca, tu historial o tus listas, pero cada una puede hacer lo que tú le permitas en Android.")
+            Parrafo("Para quitarle un permiso o desinstalarla: Ajustes de Android › Aplicaciones.")
         }
     }
 }
