@@ -49,7 +49,7 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
         deTipo(TipoAjuste.DECIMAL, "rg_preamp", "rg_referencia", "margen_remuestreo", AjustesAudio.CLAVE_VELOCIDAD, AjustesAudio.CLAVE_SEMITONOS) +
         deTipo(
             TipoAjuste.TEXTO, "modo_audio", "remuestreo_tipo", "remuestreo_calidad", "remuestreo_fase", "bits_salida", AjustesAudio.CLAVE_RG_MODO, AjustesAudio.CLAVE_CROSSFEED,
-            "perfilNombre", "estiloColor", "tema", "origen_color", "backend_salida"
+            "perfilNombre", "estiloColor", "tema", "origen_color", "backend_salida", "letra_app"
         ),
     // Cada tema se vuelve a revisar al abrir la app (TemasUsuario)
     "nepantla_temas" to deTipo(TipoAjuste.TEXTO, "guardados", "elegido") + deTipo(TipoAjuste.SI_NO, "usar_acento"),

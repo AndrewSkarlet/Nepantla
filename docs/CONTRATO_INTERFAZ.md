@@ -961,9 +961,7 @@ el EQ de la pantalla temporal como un perfil nuevo. Se va con la interfaz defini
 
 **Pruebas** (`EqPorPistaTest`): petición con `eq` y memoria del perfil de la canción, contexto desde
 el `MediaItem`, solo se manda a Core si cambia el hash, caché invalidada por la generación, avisos de
-cada cambio, playlist renombrada (mismo hash) y borrada, cola guardada que sigue a la playlist,
-migración idempotente (todos los casos de la tabla), esquema v3 → v4 y la pantalla temporal que
-edita el global.
+cada cambio, playlist renombrada (mismo hash) y borrada, cola guardada que sigue a la playlist.
 
 ### #4D · Correcciones tras la prueba en el teléfono
 
@@ -1550,6 +1548,7 @@ y guardar.
 
 - **Color** (`OrigenColor`): de la portada, del sistema (Android 12 o más) o el ámbar de Nepantla. Los dos últimos valen en todas las pantallas
   (`semillaFija`). La **intensidad** son tres de los `EstiloColor` que ya había; los seis siguen en «Estilo de color».
+- **Letra** (`PreferenciasVisuales.letra`): Google Sans, de fábrica, o la del sistema. Llega sola por `MaterialTheme.typography`: no se pone `fontFamily` a mano.
 - **Temas** (`TemasUsuario.elegido`; `null`, de fábrica): los colores, la letra y las formas llegan solos por `MaterialTheme`. Una tarjeta con esquinas propias usa
   `esquina(24)` en vez de `24.dp`. Una pantalla que calcule su fondo mira antes `fondoDeTema(oscuro)`, y su acento, `acentoDeTema(oscuro)`. El formato, en `FORMATO_NEPTEMA.md`.
   El acomodo del reproductor, el mini y la barra de abajo está en `elegido.reproductor`, `.mini` y `.navegacion` (`null` en una propiedad: como viene). Para cambiar

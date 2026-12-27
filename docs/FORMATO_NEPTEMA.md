@@ -25,7 +25,7 @@ navegacion  { indicador: no; }
 | `noche`, `dia` | `acento`, `secundario`, `terciario` | Un color. Manda sobre el de `color` | El de `color` |
 | | `fondo` | Un color, o `degradado(…)` con 2 a 4, de arriba abajo | El de Nepantla |
 | | `tarjetas`, `texto` | Un color | Salen del fondo |
-| `letra` | `tipo` | `sistema`, `serifa`, `maquina` o `cursiva` | La del sistema |
+| `letra` | `tipo` | `google-sans`, `sistema`, `serifa`, `maquina` o `cursiva` | La que tenga la app en Apariencia |
 | | `tamano` | 90 % a 115 % | 100 % |
 | | `fuente` | La huella SHA-256 de su archivo, que viaja con el tema. Se pone con «Fuente propia», en el editor. Manda sobre `tipo` | Ninguna |
 | `formas` | `esquinas` | 0 a 32: las de una tarjeta. Las demás guardan la proporción | 24 |

@@ -19,9 +19,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
+import com.project.nepantla.ui.theme.GoogleSans
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import com.project.nepantla.ui.theme.Typography as TipografiaBase
 
 // ---------- El tema elegido y los guardados ----------
 //
@@ -213,18 +215,32 @@ fun formasDeTema(tema: TemaPropio?, base: Shapes): Shapes {
 fun letraDeTema(tema: TemaPropio?, base: Typography): Typography {
     if (tema == null) return base
     val propia = FuentesTema.familia(tema.fuente)
-    if (propia == null && (tema.letra ?: LetraTema.SISTEMA) == LetraTema.SISTEMA && (tema.tamano ?: 100) == 100) return base
+    if (propia == null && tema.letra == null && (tema.tamano ?: 100) == 100) return base
     val familia = propia ?: when (tema.letra) {
+        LetraTema.GOOGLE_SANS -> GoogleSans
+        LetraTema.SISTEMA -> FontFamily.Default
         LetraTema.SERIFA -> FontFamily.Serif
         LetraTema.MAQUINA -> FontFamily.Monospace
         LetraTema.CURSIVA -> FontFamily.Cursive
-        else -> null
+        null -> null
     }
     val escala = (tema.tamano ?: 100) / 100f
-    fun TextStyle.de() = copy(
-        fontFamily = familia ?: fontFamily, fontSize = if (fontSize.isSpecified) fontSize * escala else fontSize, lineHeight = if (lineHeight.isSpecified) lineHeight * escala else lineHeight
-    )
-    return base.copy(
+    return base.cada {
+        it.copy(
+            fontFamily = familia ?: it.fontFamily, fontSize = if (it.fontSize.isSpecified) it.fontSize * escala else it.fontSize,
+            lineHeight = if (it.lineHeight.isSpecified) it.lineHeight * escala else it.lineHeight
+        )
+    }
+}
+
+private val EnGoogleSans by lazy { TipografiaBase.cada { it.copy(fontFamily = GoogleSans) } }
+
+fun letraDeLaApp(): Typography = if (PreferenciasVisuales.letra == LetraApp.GOOGLE_SANS) EnGoogleSans else TipografiaBase
+
+private fun Typography.cada(cambiar: (TextStyle) -> TextStyle): Typography {
+    val base = this
+    fun TextStyle.de() = cambiar(this)
+    return copy(
         displayLarge = base.displayLarge.de(), displayMedium = base.displayMedium.de(), displaySmall = base.displaySmall.de(),
         headlineLarge = base.headlineLarge.de(), headlineMedium = base.headlineMedium.de(), headlineSmall = base.headlineSmall.de(),
         titleLarge = base.titleLarge.de(), titleMedium = base.titleMedium.de(), titleSmall = base.titleSmall.de(),

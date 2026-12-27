@@ -49,6 +49,7 @@ INTERFAZ = [
     ("AndroidX, Jetpack Compose y Media3", "Apache-2.0", "https://github.com/androidx/androidx", "Apache-2.0.txt", "Copyright The Android Open Source Project. Compose Multiplatform, que trae Haze: copyright JetBrains s.r.o.", ["androidx", "org.jetbrains.androidx", "org.jetbrains.compose"]),
     ("Material Components", "Apache-2.0", "https://github.com/material-components/material-components-android", "Apache-2.0.txt", "Copyright The Android Open Source Project.", ["com.google.android.material"]),
     ("Iconos de Material Design", "Apache-2.0", "https://github.com/google/material-design-icons", "Apache-2.0.txt", "Copyright Google LLC. Varios iconos de la app son de esta colección.", []),
+    ("Google Sans", "OFL-1.1", "https://github.com/googlefonts/googlesans", "google-sans.txt", "Nepantla lleva una versión recortada, solo con letras latinas, griegas y cirílicas (tools/fuentes/google_sans.py).", []),
     ("Haze", "Apache-2.0", "https://github.com/chrisbanes/haze", "Apache-2.0.txt", "Copyright Chris Banes y colaboradores.", ["dev.chrisbanes.haze"]),
     ("Bouncy Castle", "MIT", "https://www.bouncycastle.org", "bouncycastle.txt", None, ["org.bouncycastle"]),
     ("Guava y Error Prone", "Apache-2.0", "https://github.com/google/guava", "Apache-2.0.txt", "Copyright The Guava Authors y The Error Prone Authors.", ["com.google.guava", "com.google.errorprone"]),

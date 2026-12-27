@@ -21,7 +21,7 @@ private const val MAXIMO_COLORES_DEGRADADO = 4
 interface OpcionTema { val clave: String; val titulo: String }
 
 enum class LetraTema(override val clave: String, override val titulo: String) : OpcionTema {
-    SISTEMA("sistema", "Sistema"), SERIFA("serifa", "Serifa"), MAQUINA("maquina", "Máquina"), CURSIVA("cursiva", "Cursiva")
+    GOOGLE_SANS("google-sans", "Google Sans"), SISTEMA("sistema", "Sistema"), SERIFA("serifa", "Serifa"), MAQUINA("maquina", "Máquina"), CURSIVA("cursiva", "Cursiva")
 }
 enum class BarraTema(override val clave: String, override val titulo: String) : OpcionTema { ONDA("onda", "Onda"), LINEA("linea", "Línea") }
 enum class IndicadorTema(override val clave: String, override val titulo: String) : OpcionTema { RAYA("raya", "Raya"), PUNTO("punto", "Punto"), NINGUNO("ninguno", "Ninguno") }
