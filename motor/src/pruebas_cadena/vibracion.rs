@@ -20,7 +20,7 @@ fn encuentra_los_golpes_y_no_toca_el_sonido() {
     let (a, b) = (bombos(88_200), bombos(88_200));
     let esperado = [decodificado(&a, "wav"), decodificado(&b, "wav")].concat();
     let s = sin_remuestreo();
-    s.compartido.vibracion.activar(true);
+    s.compartido.vibracion.activar(true, crate::vibracion::Ajuste::default());
     s.preparar_siguiente(fuente(2, b, "wav"));
     let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
     esperar_fin(&s, h);

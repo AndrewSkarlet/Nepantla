@@ -1,5 +1,5 @@
 //! 0.39.0: los golpes graves de lo que suena, para que el teléfono vibre con ellos. Vibra la app (`Vibracion.kt`); aquí se dice
-//! cuándo y con qué fuerza.
+//! cuándo y con qué fuerza. Desde la 0.40.0 también puede seguir la voz o todo, y con más o menos detalle.
 //!
 //! Solo mira una copia de lo que ya se escribió en el búfer, así que no puede cambiar el sonido. Lo hace el hilo de la sesión, que
 //! va hasta 1 s por delante de lo que se oye: el callback solo apunta por dónde va. Apagado no mira nada.
@@ -14,6 +14,10 @@ use std::time::Instant;
 
 /// Hasta aquí es «grave»: el bombo y el bajo
 const CORTE_HZ: f64 = 100.0;
+/// Donde está casi toda la voz. También caen aquí guitarras, teclados y la caja: es una aproximación, no la voz separada
+const VOZ_HZ: (f64, f64) = (300.0, 3_000.0);
+/// Butterworth de segundo orden
+const Q: f64 = std::f64::consts::FRAC_1_SQRT_2;
 /// Cada cuánto se mide el nivel
 const PASO_MS: u32 = 5;
 /// Lo que tarda en bajar la envolvente: más que medio ciclo de 30 Hz, para que una nota sostenida no parezca varios golpes
@@ -24,12 +28,10 @@ const MEMORIA_MS: f64 = 3_000.0;
 const ANTES: usize = 12;
 /// Cuánto se espera al punto más alto del golpe, en pasos
 const HASTA_EL_PICO: u32 = 8;
-/// Más seguido el motor del teléfono no se detiene entre uno y otro, y se siente un zumbido. En pasos
-const DESCANSO: u32 = 24;
 /// −50 dB: menos es silencio
 const NIVEL_MINIMO: f64 = 0.003;
-/// Lo grave tiene que ser una parte de lo que suena: si no, serían los restos de una voz o de una guitarra
-const PARTE_GRAVE: f64 = 0.15;
+/// Lo que se sigue tiene que ser una parte de lo que suena: si no, serían los restos de otra cosa
+const PARTE_MINIMA: f64 = 0.15;
 
 /// Un golpe más atrasado que esto se tira: vibrar a destiempo es peor que no vibrar
 const TARDE_MS: f64 = 50.0;
@@ -40,6 +42,41 @@ const ESPERA_MS: f64 = 100.0;
 const GOLPES_MAX: usize = 64;
 const NO_SE_SABE: u64 = u64::MAX;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Fuente { #[default] Graves, Voz, General }
+
+/// Lo que se elige en Ajustes. De fábrica, como en la 0.39.0
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ajuste {
+    pub fuente: Fuente,
+    /// De 0 (solo lo más marcado) a 100 (casi todo)
+    pub detalle: u8,
+}
+
+impl Default for Ajuste {
+    fn default() -> Self { Self { fuente: Fuente::Graves, detalle: 50 } }
+}
+
+impl Ajuste {
+    /// Los códigos de la app. Uno que no se conoce es el de fábrica
+    pub fn de(fuente: i32, detalle: i32) -> Self {
+        Self { fuente: match fuente { 1 => Fuente::Voz, 2 => Fuente::General, _ => Fuente::Graves }, detalle: detalle.clamp(0, 100) as u8 }
+    }
+
+    /// Entre el mínimo, lo de fábrica (50) y el máximo
+    fn entre(self, minimo: f64, medio: f64, maximo: f64) -> f64 {
+        let d = self.detalle as f64 / 50.0;
+        if d <= 1.0 { minimo + (medio - minimo) * d } else { medio + (maximo - medio) * (d - 1.0) }
+    }
+    /// Cuánto tiene que subir, como parte de lo más fuerte de los últimos segundos
+    fn subida(self) -> f64 { self.entre(0.6, 0.2, 0.06) }
+    /// Cuántas veces más que antes. Menos de 1.25 y una nota sostenida de 30 Hz ya parecería varios golpes
+    fn veces(self) -> f64 { self.entre(2.0, 1.4, 1.28) }
+    /// Lo menos que hay entre un golpe y otro, en pasos. Más seguido el motor del teléfono no se detiene, y se siente un zumbido:
+    /// el pulso más largo de la app es de 75 ms
+    fn descanso(self) -> u32 { self.entre(60.0, 24.0, 16.0).round() as u32 }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Golpe {
     /// Muestra del búfer donde empieza (izquierda y derecha cuentan aparte)
@@ -48,21 +85,23 @@ pub struct Golpe {
     pub fuerza: u8,
 }
 
-/// Pasabajos de segundo orden (RBJ)
+/// Filtro de segundo orden (RBJ)
 #[derive(Clone, Copy, Default)]
-struct Pasabajos { b0: f64, a1: f64, a2: f64, z1: f64, z2: f64 }
+struct Filtro { b0: f64, b1: f64, a1: f64, a2: f64, z1: f64, z2: f64 }
 
-impl Pasabajos {
-    fn nuevo(hz: f64, q: f64) -> Self {
-        let w = std::f64::consts::TAU * CORTE_HZ / hz;
+impl Filtro {
+    fn nuevo(hz: f64, corte: f64, q: f64, deja_lo_agudo: bool) -> Self {
+        // A 8 kHz el corte de la voz todavía cabe
+        let w = std::f64::consts::TAU * corte.min(hz * 0.45) / hz;
         let alfa = w.sin() / (2.0 * q);
         let a0 = 1.0 + alfa;
-        Self { b0: (1.0 - w.cos()) / 2.0 / a0, a1: -2.0 * w.cos() / a0, a2: (1.0 - alfa) / a0, z1: 0.0, z2: 0.0 }
+        let (b0, b1) = if deja_lo_agudo { ((1.0 + w.cos()) / 2.0, -(1.0 + w.cos())) } else { ((1.0 - w.cos()) / 2.0, 1.0 - w.cos()) };
+        Self { b0: b0 / a0, b1: b1 / a0, a1: -2.0 * w.cos() / a0, a2: (1.0 - alfa) / a0, z1: 0.0, z2: 0.0 }
     }
     #[inline]
     fn pasar(&mut self, x: f64) -> f64 {
         let y = self.b0 * x + self.z1;
-        self.z1 = 2.0 * self.b0 * x - self.a1 * y + self.z2;
+        self.z1 = self.b1 * x - self.a1 * y + self.z2;
         self.z2 = self.b0 * x - self.a2 * y;
         y
     }
@@ -72,15 +111,17 @@ impl Pasabajos {
 struct Subida { en: u64, desde: f64, pico: f64, pasos: u32 }
 
 struct Detector {
-    filtros: [Pasabajos; 2],
+    ajuste: Ajuste,
+    /// Ninguno para «general»
+    filtros: Option<[Filtro; 2]>,
     muestras_por_paso: usize,
     /// La muestra que sigue: si llega otra, hubo un salto y se empieza de nuevo
     sigue: u64,
     empieza_paso: u64,
     en_paso: usize,
-    pico_grave: f64,
+    pico: f64,
     pico_todo: f64,
-    grave: f64,
+    nivel: f64,
     todo: f64,
     referencia: f64,
     bajada: f64,
@@ -91,17 +132,22 @@ struct Detector {
 }
 
 impl Detector {
-    fn nuevo(hz: u32, en: u64) -> Self {
+    fn nuevo(hz: u32, en: u64, ajuste: Ajuste) -> Self {
         let f = hz.max(8_000) as f64;
         let por_paso = |ms: f64| (-(PASO_MS as f64) / ms).exp();
         Self {
-            // Los dos juntos, un Butterworth de cuarto orden
-            filtros: [Pasabajos::nuevo(f, 0.541_196_1), Pasabajos::nuevo(f, 1.306_563)],
+            ajuste,
+            filtros: match ajuste.fuente {
+                // Los dos juntos, un Butterworth de cuarto orden
+                Fuente::Graves => Some([Filtro::nuevo(f, CORTE_HZ, 0.541_196_1, false), Filtro::nuevo(f, CORTE_HZ, 1.306_563, false)]),
+                Fuente::Voz => Some([Filtro::nuevo(f, VOZ_HZ.0, Q, true), Filtro::nuevo(f, VOZ_HZ.1, Q, false)]),
+                Fuente::General => None,
+            },
             muestras_por_paso: (f as usize * PASO_MS as usize / 1000) * 2,
-            sigue: en, empieza_paso: en, en_paso: 0, pico_grave: 0.0, pico_todo: 0.0, grave: 0.0, todo: 0.0, referencia: 0.0,
+            sigue: en, empieza_paso: en, en_paso: 0, pico: 0.0, pico_todo: 0.0, nivel: 0.0, todo: 0.0, referencia: 0.0,
             bajada: por_paso(BAJADA_MS), olvido: por_paso(MEMORIA_MS), previos: VecDeque::with_capacity(ANTES + 1), subida: None,
             // Si se empieza a media canción, lo que ya sonaba parecería un golpe
-            descanso: if en == 0 { 0 } else { DESCANSO },
+            descanso: if en == 0 { 0 } else { ajuste.descanso() },
         }
     }
 
@@ -110,9 +156,8 @@ impl Detector {
             let x = (par[0] + par[1]) * 0.5;
             // Un NaN se quedaría para siempre en el filtro
             let x = if x.is_finite() { x } else { 0.0 };
-            let y = self.filtros[0].pasar(x);
-            let y = self.filtros[1].pasar(y);
-            self.pico_grave = self.pico_grave.max(y.abs());
+            let y = match &mut self.filtros { Some([a, b]) => b.pasar(a.pasar(x)), None => x };
+            self.pico = self.pico.max(y.abs());
             self.pico_todo = self.pico_todo.max(x.abs());
             self.en_paso += 2;
             if self.en_paso >= self.muestras_por_paso {
@@ -125,34 +170,34 @@ impl Detector {
     fn cerrar_paso(&mut self) -> Option<Golpe> {
         let en = self.empieza_paso;
         self.empieza_paso += self.en_paso as u64;
-        self.grave = self.pico_grave.max(self.grave * self.bajada);
+        self.nivel = self.pico.max(self.nivel * self.bajada);
         self.todo = self.pico_todo.max(self.todo * self.bajada);
-        (self.en_paso, self.pico_grave, self.pico_todo) = (0, 0.0, 0.0);
-        self.referencia = self.grave.max(self.referencia * self.olvido);
+        (self.en_paso, self.pico, self.pico_todo) = (0, 0.0, 0.0);
+        self.referencia = self.nivel.max(self.referencia * self.olvido);
         self.descanso = self.descanso.saturating_sub(1);
         let antes = if self.previos.len() < ANTES { 0.0 } else { self.previos.iter().copied().fold(f64::MAX, f64::min) };
-        self.previos.push_back(self.grave);
+        self.previos.push_back(self.nivel);
         if self.previos.len() > ANTES { self.previos.pop_front(); }
 
         if let Some(s) = self.subida.as_mut() {
-            s.pico = s.pico.max(self.grave);
+            s.pico = s.pico.max(self.nivel);
             s.pasos += 1;
             if s.pasos < HASTA_EL_PICO { return None; }
             let s = self.subida.take()?;
             let fuerza = ((s.pico - s.desde) / self.referencia.max(NIVEL_MINIMO)).clamp(0.01, 1.0);
             return Some(Golpe { en: s.en, fuerza: (fuerza * 100.0).round() as u8 });
         }
-        let sube = self.grave > antes * 1.4 && self.grave - antes > self.referencia * 0.2;
-        if self.descanso == 0 && sube && self.grave > NIVEL_MINIMO && self.grave > self.todo * PARTE_GRAVE {
-            self.subida = Some(Subida { en, desde: antes, pico: self.grave, pasos: 0 });
-            self.descanso = DESCANSO;
+        let sube = self.nivel > antes * self.ajuste.veces() && self.nivel - antes > self.referencia * self.ajuste.subida();
+        if self.descanso == 0 && sube && self.nivel > NIVEL_MINIMO && self.nivel > self.todo * PARTE_MINIMA {
+            self.subida = Some(Subida { en, desde: antes, pico: self.nivel, pasos: 0 });
+            self.descanso = self.ajuste.descanso();
         }
         None
     }
 }
 
 #[derive(Default)]
-struct Interior { hz: u32, detector: Option<Detector>, golpes: VecDeque<Golpe> }
+struct Interior { hz: u32, ajuste: Ajuste, detector: Option<Detector>, golpes: VecDeque<Golpe> }
 
 /// Lo que comparten la sesión (escribe), el callback (dice por dónde va) y la app (pregunta cuándo vibrar)
 pub struct Vibracion {
@@ -179,13 +224,13 @@ impl Vibracion {
     #[cfg(test)]
     pub fn en_espera(&self) -> Vec<Golpe> { self.interior().golpes.iter().copied().collect() }
 
-    pub fn activar(&self, si: bool) {
+    /// Un ajuste nuevo vale para lo que se escriba desde ahora: se siente en 1 s o menos
+    pub fn activar(&self, si: bool, ajuste: Ajuste) {
         self.activa.store(si, Relaxed);
-        if !si {
-            let mut i = self.interior();
-            i.detector = None;
-            i.golpes.clear();
-        }
+        let mut i = self.interior();
+        if !si || i.ajuste != ajuste { i.detector = None; }
+        if !si { i.golpes.clear(); }
+        i.ajuste = ajuste;
     }
 
     fn interior(&self) -> std::sync::MutexGuard<'_, Interior> { self.interior.lock().unwrap_or_else(|p| p.into_inner()) }
@@ -193,7 +238,9 @@ impl Vibracion {
 
     /// La sesión abrió una salida: el búfer es nuevo y cuenta desde cero. `retraso_ms`: el que se estima, hasta medirlo
     pub fn abrir(&self, hz: u32, retraso_ms: Option<f64>) {
-        *self.interior() = Interior { hz, ..Interior::default() };
+        let mut i = self.interior();
+        *i = Interior { hz, ajuste: i.ajuste, ..Interior::default() };
+        drop(i);
         self.entregadas.store(0, Relaxed);
         self.vale_desde.store(0, Relaxed);
         self.retraso_us.store(retraso_ms.map_or(NO_SE_SABE, a_us), Relaxed);
@@ -203,10 +250,10 @@ impl Vibracion {
     pub fn escrito(&self, datos: &[f64], en: u64) {
         if !self.activa() || datos.is_empty() { return; }
         let mut i = self.interior();
-        let Interior { hz, detector, golpes } = &mut *i;
+        let Interior { hz, ajuste, detector, golpes } = &mut *i;
         let d = match detector {
             Some(d) if d.sigue == en => d,
-            otro => otro.insert(Detector::nuevo(*hz, en)),
+            otro => otro.insert(Detector::nuevo(*hz, en, *ajuste)),
         };
         d.mirar(datos, |g| {
             if golpes.len() >= GOLPES_MAX { golpes.pop_front(); }
