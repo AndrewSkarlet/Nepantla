@@ -602,6 +602,7 @@ object AjustesAudio {
         aplicarTempo()
         Vibracion.iniciar(context)
         Extensiones.iniciar(context)
+        AjustesVisual.iniciar(context)
     }
 
     private const val CLAVE_MARGEN = "margen_remuestreo"

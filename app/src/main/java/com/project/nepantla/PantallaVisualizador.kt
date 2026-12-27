@@ -1,6 +1,10 @@
 package com.project.nepantla
 
+import android.os.Build
+import android.os.SystemClock
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -9,13 +13,21 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Icon
@@ -27,6 +39,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -37,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -65,14 +79,38 @@ import kotlinx.coroutines.withContext
 internal val ESPACIO_CONTROLES = 176.dp
 
 private const val CONTROLES_VISIBLES_MS = 4_000L
+private const val AVISO_MS = 3_500L
+private const val SEGUNDO_ATRAS_MS = 2_500L
+private const val PARA_SALIR = "Para salir, presiona atrás dos veces"
+// Un texto blanco sobre cualquier imagen
+internal val SOMBRA_DE_TEXTO = Shadow(Color.Black.copy(alpha = 0.85f), blurRadius = 18f)
 
 @Composable
-fun PantallaVisualizador(estado: EstadoReproductor, acciones: AccionesReproductor, onCerrar: () -> Unit) {
+fun PantallaVisualizador(estado: EstadoReproductor, acciones: AccionesReproductor, cancion: Cancion?, onCerrar: () -> Unit) {
     val cuales = Extensiones.visualizadores
     if (cuales.isEmpty()) return
-    Dialog(onDismissRequest = onCerrar, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    // Atrás dos veces: con una sola es fácil salir sin querer al esconder las barras de Android
+    var ultimoAtras by remember { mutableLongStateOf(-SEGUNDO_ATRAS_MS) }
+    var avisos by remember { mutableIntStateOf(0) }
+    var aviso by remember {
+        mutableStateOf<String?>(if (estado.enOtroTelefono) "La música suena en el otro teléfono: aquí no se mueve.\n$PARA_SALIR" else PARA_SALIR)
+    }
+    // Se quita solo: que quede nada más la imagen
+    LaunchedEffect(avisos) { delay(AVISO_MS); aviso = null }
+    fun atras() {
+        val ahora = SystemClock.elapsedRealtime()
+        if (ahora - ultimoAtras < SEGUNDO_ATRAS_MS) return onCerrar()
+        ultimoAtras = ahora
+        aviso = "Presiona atrás otra vez para salir"
+        avisos++
+    }
+    Dialog(onDismissRequest = { atras() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         PantallaLimpiaYEncendida()
         val musica = rememberMusicaVisible(estado)
+        // Aquí y no en la barra: la barra se esconde sola, y con ella se perdía la imagen escogida
+        val elegirImagen = rememberSelectorDeImagen()
+        val context = LocalContext.current
+        var opciones by remember { mutableStateOf(false) }
         val paginas = rememberPagerState { cuales.size }
         var controles by remember { mutableStateOf(true) }
         // Cada toque en un control vuelve a contar
@@ -89,39 +127,55 @@ fun PantallaVisualizador(estado: EstadoReproductor, acciones: AccionesReproducto
                 ) { controles = !controles }
             ) { i ->
                 when (cuales[i]) {
-                    Visualizador.IMAGEN -> VisualizadorImagen(musica, estado.idPortada ?: estado.idActual)
+                    Visualizador.IMAGEN -> VisualizadorImagen(musica, estado.idActual, controles) {
+                        if (AjustesVisual.letra && aviso == null) LetraConRitmo(cancion, estado, musica)
+                    }
                     Visualizador.AGUJERO -> VisualizadorAgujero(musica)
                     Visualizador.BANDAS -> VisualizadorBandas(musica)
                 }
             }
             AnimatedVisibility(controles, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
                 val actual = cuales[paginas.currentPage.coerceAtMost(cuales.lastIndex)]
-                BarraDeArriba(actual, onCerrar, onToque = { toques++ })
+                BarraDeArriba(actual, onCerrar, onImagen = { toques++; elegirImagen() }, onOpciones = { toques++; opciones = true })
             }
             AnimatedVisibility(controles, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
                 Controles(estado, acciones, cuales.size, paginas.currentPage) { toques++ }
             }
-            // Se controla otro teléfono: la música no pasa por este
-            if (estado.volumenRemoto != null) Text(
-                "La música suena en el otro teléfono: aquí no hay nada que medir.",
-                color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(40.dp)
-            )
+            var ultimoAviso by remember { mutableStateOf("") }
+            aviso?.let { ultimoAviso = it }
+            AnimatedVisibility(aviso != null, enter = fadeIn(), exit = fadeOut(tween(700)), modifier = Modifier.align(Alignment.Center).padding(40.dp)) {
+                Text(ultimoAviso, color = Color.White, style = MaterialTheme.typography.titleMedium.copy(shadow = SOMBRA_DE_TEXTO), textAlign = TextAlign.Center)
+            }
+        }
+        if (opciones) {
+            val actual = cuales[paginas.currentPage.coerceAtMost(cuales.lastIndex)]
+            HojaConTitulo(actual.titulo, onCerrar = { opciones = false }) {
+                GrupoDeFilas(lados = 0.dp) {
+                    if (actual == Visualizador.IMAGEN) opcionesDeImagen(context, elegirImagen)
+                    opcionRetraso()
+                }
+            }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BarraDeArriba(actual: Visualizador, onCerrar: () -> Unit, onToque: () -> Unit) {
-    val elegirImagen = rememberSelectorDeImagen()
+private fun BarraDeArriba(actual: Visualizador, onCerrar: () -> Unit, onImagen: () -> Unit, onOpciones: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent))).statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)))
+            // Con las barras escondidas, su espacio vale 0: los botones quedaban a la altura de la cámara y de las esquinas
+            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val imagen = actual == Visualizador.IMAGEN
         IconButton(onCerrar) { Icon(painterResource(R.drawable.ic_close), "Cerrar el visualizador", tint = Color.White) }
+        // Del otro lado puede haber dos botones: sin este hueco el título quedaría corrido
+        if (imagen) Spacer(Modifier.size(48.dp))
         Text(actual.titulo, color = Color.White, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-        // Del otro lado hay un botón: sin este hueco el título quedaría corrido
-        if (actual == Visualizador.IMAGEN) IconButton({ onToque(); elegirImagen() }) { Icon(painterResource(R.drawable.ic_image), "Escoger la imagen", tint = Color.White) }
-        else Box(Modifier.size(48.dp))
+        if (imagen) IconButton(onImagen) { Icon(painterResource(R.drawable.ic_image), "Escoger la imagen", tint = Color.White) }
+        IconButton(onOpciones) { Icon(painterResource(R.drawable.ic_tune), "Opciones del visualizador", tint = Color.White) }
     }
 }
 
@@ -154,6 +208,11 @@ private fun PantallaLimpiaYEncendida() {
         vista.keepScreenOn = true
         val ventana = generateSequence(vista.parent) { it.parent }.filterIsInstance<DialogWindowProvider>().firstOrNull()?.window
         ventana?.setDimAmount(0f)
+        // También debajo de la cámara. Desde Android 15 ya es así; antes quedaba una franja negra
+        if (Build.VERSION.SDK_INT >= 28) ventana?.attributes = ventana.attributes.apply {
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         ventana?.let {
             WindowCompat.getInsetsController(it, vista).apply {
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -180,12 +239,14 @@ private fun rememberMusicaVisible(estado: EstadoReproductor): MusicaVisible {
     LaunchedEffect(ciclo) {
         ciclo.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val numeros = FloatArray(NUMEROS_VISUALES)
+            val retardo = Retardo()
             MotorNepantla.visual(true)
             try {
                 var antes = withFrameNanos { it }
                 while (true) withFrameNanos { ahora ->
                     val n = if (MotorNepantla.cuadroVisual(numeros)) numeros else null
-                    musica.avanzar(n, (ahora - antes) / 1e9f, sabido?.let { it * AjustesAudio.tempo.velocidad })
+                    val segundos = (ahora - antes) / 1e9f
+                    musica.avanzar(retardo.pasar(n, segundos, AjustesVisual.retrasoMs / 1000f), segundos, sabido?.let { it * AjustesAudio.tempo.velocidad }, AjustesVisual.fuente)
                     antes = ahora
                 }
             } finally { MotorNepantla.visual(false) }

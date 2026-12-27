@@ -121,9 +121,8 @@ impl Analizador {
             }
             self.en_cuadro += 1;
             if self.en_cuadro == self.por_cuadro {
-                // El centro de la ventana, que es lo que dicen las bandas
-                let en = (self.sigue + (i as u64 + 1) * 2).saturating_sub((VENTANA * self.junta) as u64);
-                avisar(self.cerrar(en));
+                // El final de la ventana: un golpe se nota en cuanto entra en ella, y con su centro se dibujaba hasta 21 ms antes de oírse
+                avisar(self.cerrar(self.sigue + (i as u64 + 1) * 2));
             }
         }
         self.sigue += datos.len() as u64;
@@ -284,7 +283,7 @@ impl Visual {
         let mut i = self.interior();
         if i.hz == 0 { return None; }
         let (hz, vale_desde) = (i.hz, self.reloj.vale_desde());
-        while i.cuadros.front().is_some_and(|c| c.en < vale_desde) { i.cuadros.pop_front(); }
+        while i.cuadros.front().is_some_and(|c| c.en <= vale_desde) { i.cuadros.pop_front(); }
         let falta = |c: &Cuadro| self.reloj.falta_ms(c.en, hz, ahora);
         // El último que ya se oyó. Se queda en la lista: la pantalla puede ir más rápido que los cuadros
         while i.cuadros.get(1).is_some_and(|c| falta(c) <= 0.0) { i.cuadros.pop_front(); }

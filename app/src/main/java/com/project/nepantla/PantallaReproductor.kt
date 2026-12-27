@@ -692,7 +692,7 @@ fun PantallaReproductor(
         DialogoReproductor.DETALLES -> HojaDetalles(cancionActual, info, estado.duracionMs) { dialogo = null }
         DialogoReproductor.TEMPORIZADOR -> HojaTemporizador(estado.idActual) { dialogo = null }
         DialogoReproductor.VELOCIDAD -> HojaVelocidadTono { dialogo = null }
-        DialogoReproductor.VISUALIZADOR -> PantallaVisualizador(estado, acciones) { dialogo = null }
+        DialogoReproductor.VISUALIZADOR -> PantallaVisualizador(estado, acciones, cancionActual) { dialogo = null }
         DialogoReproductor.FILA -> HojaFila(
             estado = estado,
             acciones = acciones,

@@ -148,4 +148,11 @@ class LetrasTest {
         assertEquals("Prueba\n\nHola\n(eco eco)", textoParaCompartir("Prueba", "", coros))
         assertEquals(null, textoParaCompartir("Prueba", "Alguien", Letra(listOf(LineaLetra(0, "")), true)))
     }
+
+    @Test
+    fun `una sola linea a la vista, y se quita en un solo largo`() {
+        val lineas = interpretarLetra("[00:05.00]Uno\n[00:08.00]Dos\n[01:00.00]Tres")!!.lineas
+        assertEquals(listOf(-1, 0, 1, 1, -1, 2, -1), listOf(4_000L, 5_000L, 8_000L, 19_000L, 21_000L, 60_000L, 90_000L).map { lineaALaVista(lineas, it) })
+        assertEquals(-1, lineaALaVista(emptyList(), 0))
+    }
 }

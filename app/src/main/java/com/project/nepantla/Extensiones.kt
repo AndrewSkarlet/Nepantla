@@ -8,12 +8,16 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -27,8 +31,8 @@ import java.io.File
 const val ACCION_EXTENSION = "com.project.nepantla.EXTENSION"
 
 enum class Visualizador(val clave: String, val titulo: String, val detalle: String, @param:DrawableRes val icono: Int) {
-    IMAGEN("imagen", "Tu imagen", "Una imagen tuya que crece con los graves y se llena de color por partes, con un VU por canal", R.drawable.ic_image),
-    AGUJERO("agujero", "Agujero negro", "Avanza más rápido o más lento según la velocidad de la música", R.drawable.ic_vinyl),
+    IMAGEN("imagen", "Tu imagen", "La portada, o una imagen tuya, que crece con la música, con un VU por canal, la letra y partículas", R.drawable.ic_image),
+    AGUJERO("agujero", "Agujero negro", "Avanza según la velocidad de la música, y lanza sus chorros cuando sube", R.drawable.ic_vinyl),
     BANDAS("bandas", "Bandas", "Barras que suben y bajan, de los graves a los agudos", R.drawable.ic_equalizer)
 }
 
@@ -85,10 +89,23 @@ object ImagenVisual {
     var version by mutableIntStateOf(0)
         private set
 
+    // Aparte de cualquier pantalla: la que abrió las fotos puede irse antes de que se guarde la imagen, y se quedaba la anterior
+    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    fun escoger(c: Context, uri: Uri) {
+        val app = c.applicationContext
+        alcance.launch { if (!guardar(app, uri)) Toast.makeText(app, "No se pudo leer esa imagen", Toast.LENGTH_LONG).show() }
+    }
+
+    fun hay(c: Context): Boolean = archivo(c).isFile
+
+    // De vuelta a la portada de cada canción
+    fun quitar(c: Context) { archivo(c).delete(); version++ }
+
     private const val LADO = 1600
     private fun archivo(c: Context) = File(c.filesDir, "visualizador.jpg")
 
-    suspend fun guardar(c: Context, uri: Uri): Boolean {
+    private suspend fun guardar(c: Context, uri: Uri): Boolean {
         val bien = withContext(Dispatchers.IO) {
             runCatching {
                 val b = leerImagenOrientada(c, uri, LADO) ?: return@runCatching false

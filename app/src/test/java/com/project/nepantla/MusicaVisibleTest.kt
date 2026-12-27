@@ -96,6 +96,81 @@ class MusicaVisibleTest {
         assertEquals(900_000f, 1440f * e * 3120f * e, 5_000f)
     }
 
+    @Test
+    fun `la imagen sigue lo que se eligio`() {
+        // Un segundo flojo y luego sube solo una cosa
+        fun sube(f: FuenteVisual, cambia: FloatArray.() -> Unit) = MusicaVisible().run {
+            val base = numeros(0.05f, 0.05f, banda = 0.3f)
+            repeat(60) { avanzar(base, 1f / 60, null, f) }
+            repeat(120) { avanzar(numeros(0.05f, 0.05f, banda = 0.3f).apply { fill(0.8f, 14, 23); this[0] = 0.4f; this[1] = 0.4f }, 1f / 60, null, f) }
+            repeat(60) { avanzar(base, 1f / 60, null, f) }
+            val antes = empuje
+            repeat(12) { avanzar(base.copyOf().apply(cambia), 1f / 60, null, f) }
+            empuje - antes
+        }
+        val graves: FloatArray.() -> Unit = { this[4] = 1f }
+        val voz: FloatArray.() -> Unit = { fill(0.8f, 14, 23) }
+        val todo: FloatArray.() -> Unit = { this[0] = 0.4f; this[1] = 0.4f }
+        for ((f, suya) in listOf(FuenteVisual.GRAVES to graves, FuenteVisual.VOZ to voz, FuenteVisual.GENERAL to todo)) for (c in listOf(graves, voz, todo)) {
+            val v = sube(f, c)
+            assertTrue("$f: $v", if (c === suya) v > 0.7f else v < 0.05f)
+        }
+    }
+
+    @Test
+    fun `los chorros suben en la parte fuerte y se guardan en silencio`() {
+        val m = MusicaVisible()
+        m.pasar(4f, numeros(0.3f, 0.3f)); assertTrue(m.chorro > 0.9f)
+        m.pasar(4f, numeros(0.12f, 0.12f)); assertTrue("${m.chorro}", m.chorro < 0.15f)
+        m.pasar(1.5f, numeros(0.3f, 0.3f)); assertTrue(m.chorro > 0.8f)
+        m.pasar(5f, null); assertTrue(m.chorro < 0.01f)
+    }
+
+    @Test
+    fun `el retraso entrega lo de hace un momento`() {
+        for (hz in listOf(60, 144)) {
+            val r = Retardo()
+            val n = numeros()
+            var dado: Float? = null
+            for (i in 1..200) { n[0] = i.toFloat(); dado = r.pasar(n, 1f / hz, 0.4f)?.get(0) }
+            assertEquals(200f - 0.4f * hz, dado!!, 1.1f)
+            // La pausa también llega tarde, y sin retraso no se toca nada
+            assertTrue(r.pasar(null, 1f / hz, 0.4f) != null)
+            repeat(hz) { r.pasar(null, 1f / hz, 0.4f) }
+            assertNull(r.pasar(null, 1f / hz, 0.4f))
+            assertTrue(r.pasar(n, 1f / hz, 0f) === n)
+        }
+    }
+
+    @Test
+    fun `salen mas particulas cuando la musica sube, y nunca de mas`() {
+        for (t in TipoParticula.entries - TipoParticula.NINGUNA) {
+            fun cuantas(empuje: Float, suena: Boolean = true) = Particulas().run { repeat(60) { avanzar(t, 1f / 60, empuje, 0f, suena, 2.2f) }; vivas }
+            assertEquals("$t", 0, cuantas(1f, suena = false))
+            assertTrue("$t", cuantas(1f) > cuantas(0f) * 1.8f)
+            val p = Particulas()
+            repeat(60 * 60) {
+                p.avanzar(t, 1f / 60, 1f, 1f, true, 2.2f)
+                for (i in 0 until p.vivas) assertTrue("$t", p.x[i].isFinite() && p.y[i] in -0.4f..2.4f && p.edad[i] < 1f)
+            }
+            assertTrue("$t", p.vivas in 1..PARTICULAS_MAX)
+            // Al callarse la música, las que quedan terminan
+            repeat(60 * 25) { p.avanzar(t, 1f / 60, 0f, 0f, false, 2.2f) }
+            assertEquals("$t", 0, p.vivas)
+        }
+    }
+
+    // El aro mide 0.92 del radio: los números de las orillas tienen que caber dentro
+    @Test
+    fun `lo que marca el VU redondo cabe en su caratula`() {
+        val (eje, largo) = ejeDeAguja(androidx.compose.ui.geometry.Size(200f, 200f))
+        for (a in listOf(anguloDeAguja(0f), 0f, anguloDeAguja(1f))) {
+            val r = Math.toRadians(a.toDouble())
+            val lejos = kotlin.math.hypot(kotlin.math.sin(r) * largo * 1.17, eje.y - 100 - kotlin.math.cos(r) * largo * 1.17)
+            assertTrue("$a: $lejos", lejos < 86)
+        }
+    }
+
     // Los dos lados se ponen de acuerdo a mano: si Core cambia cuántas bandas manda, aquí se nota
     @Test
     fun `Core manda lo que la app espera`() {

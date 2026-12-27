@@ -94,6 +94,18 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.18.0 Beta" to listOf(
+        "Visualizador «Tu imagen»: escoges si se mueve con los graves, la voz o todo; partículas (fuego, chispas, lluvia, arena o nieve), y la letra, si está sincronizada.",
+        "Sin una imagen tuya usa la portada de cada canción, y puedes volver a ella. La imagen que escoges ya se ve al momento: antes se podía quedar la anterior.",
+        "El agujero negro lanza chorros cuando la música sube, y las estrellas se mueven con el ritmo.",
+        "Si un visualizador se adelanta a lo que oyes, lo puedes retrasar.",
+        "Con el USB exclusivo ya se ven los videos musicales, y no sale el aviso de que la música suena en otro teléfono."
+    ),
+    "Interfaz 0.24.0" to listOf(
+        "VU redondos. Los visualizadores llenan toda la pantalla, y sus botones quedan debajo de la cámara.",
+        "Para salir de un visualizador, atrás dos veces. El aviso se quita solo."
+    ),
+    "Motor 0.41.2" to listOf("Los visualizadores dibujaban un golpe hasta 21 ms antes de que se oyera. El sonido no cambia."),
     "Nepantla 0.17.0 Beta" to listOf(
         "Modo fiesta, en Conectar teléfonos: tu teléfono toca, y tus invitados entran con un QR o un código para poner canciones de tu música o de la suya, y ver la fila.",
         "Tú decides cuántas puede pedir cada quien, si van por turnos y si las apruebas antes. Al terminar se borra lo que mandaron y los teléfonos se olvidan."

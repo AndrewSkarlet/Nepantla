@@ -277,7 +277,9 @@ class MainActivity : ComponentActivity() {
         estado.duracionMs = if (duracion > 0L) duracion else 0L
         estado.progreso = progresoDe(player)
         estado.posicionMs = player.currentPosition
-        // Mientras se controla otro teléfono, la sesión es de reproducción remota y su volumen es el de allá
+        estado.enOtroTelefono = ReproductorEnUso.remoto != null
+        // Mientras se controla otro teléfono, la sesión es de reproducción remota y su volumen es el de allá. También con el USB exclusivo:
+        // por eso no sirve para saber si la música suena aquí
         val remoto = player.deviceInfo.takeIf { it.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE }
             ?.let { VolumenRemoto(player.deviceVolume, it.maxVolume, ReproductorEnUso::fijarVolumenRemoto) }
         if (remoto != estado.volumenRemoto) estado.volumenRemoto = remoto

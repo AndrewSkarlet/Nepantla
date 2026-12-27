@@ -84,6 +84,20 @@ fn los_graves_suben_con_el_golpe_y_bajan_despues() {
     }
 }
 
+/// Ver un golpe antes de oírlo se nota más que verlo después
+#[test]
+fn ningun_golpe_se_dibuja_antes_de_oirse() {
+    for hz in [44_100, 48_000, 192_000] {
+        let c = cuadros(&ritmo(hz, 8.0, 90.0), hz);
+        for golpe in 6..10 {
+            let ms = |c: &Cuadro| c.en as f64 * 500.0 / hz as f64 - golpe as f64 * 60_000.0 / 90.0;
+            let antes = c.iter().filter(|c| (-100.0..0.0).contains(&ms(c))).map(|c| c.graves.max(c.medio[0])).fold(0.0, f32::max);
+            assert!(antes < 0.1, "{hz}, golpe {golpe}: {antes} antes de oírse");
+            assert!(c.iter().any(|c| (0.0..40.0).contains(&ms(c)) && c.graves > 0.8), "{hz}, golpe {golpe}: llega tarde");
+        }
+    }
+}
+
 fn muestras(ms: u64) -> u64 { ms * HZ as u64 / 500 }
 
 /// Se dibuja lo que se oye, no lo que se escribe ni lo que se entrega

@@ -8,24 +8,32 @@ ejemplo público para que otros entiendan cómo se hace y se empaqueta una.
 - **Las que trae la app** se encienden en Ajustes › Extensiones. De fábrica, apagadas. Hoy son los visualizadores.
 - **Las de otras apps** son una APK aparte. Nepantla las enseña en esa misma página y las abre, y no les da datos ni permisos: [EXTENSIONES.md](EXTENSIONES.md).
 
-## Visualizadores (app 0.15.0, interfaz 0.21.0, motor 0.41.0). Sin probar en un teléfono
+## Visualizadores (app 0.18.0, interfaz 0.24.0, motor 0.41.2)
 
-Se abren desde los tres puntos del reproductor, a pantalla completa. Tocar esconde los controles; deslizar cambia de uno a otro.
+Se abren desde los tres puntos del reproductor, a pantalla completa. Tocar esconde los controles; deslizar cambia de uno a otro. Atrás dos veces para salir.
 
 | Visualizador | Qué hace |
 |---|---|
-| Tu imagen | Crece con los graves. Está dividida en 24 partes, cada una con una banda: cuanto más suena, más color lleva. Abajo, un VU de aguja por canal. Sin una imagen escogida, la portada |
-| Agujero negro | Avanza y gira según el BPM de la biblioteca por la velocidad puesta. Sin BPM, según el que Core estima al momento, que puede ser el doble o la mitad. En silencio casi se detiene |
+| Tu imagen | La portada de la canción, o una imagen escogida. Crece con los graves, la voz o todo. Está dividida en 24 partes, cada una con una banda: cuanto más suena, más color lleva. Un VU redondo por canal, la letra si está sincronizada, y partículas (apagadas de fábrica) |
+| Agujero negro | Como el de *Interstellar*. Avanza y gira según el BPM de la biblioteca por la velocidad puesta. Sin BPM, según el que Core estima al momento, que puede ser el doble o la mitad. Los chorros crecen en la parte fuerte de la canción, contra los últimos 20 s |
 | Bandas | 24 barras de 45 Hz a 16 kHz con su tope, su reflejo y una cinta de luz detrás |
+
+**Lo que dijo Andrew el 27 de diciembre de 2026**, con la 0.16.0 en su teléfono: «Tu imagen» y el agujero negro le gustan, y pidió lo que ahora hacen; «Bandas» se queda como está.
+El aviso no debe quedarse fijo: aparece al entrar, dice cómo salir y se quita.
 
 - Core mide una copia de lo que ya se escribió en el búfer y dice lo que se oye en ese momento, descontando el retraso de la salida (`motor/src/visual.rs`). El sonido es
   idéntico (comprobado con una prueba), y sin un visualizador abierto no se mide nada.
-- 0 VU son −9 dBFS de volumen medio. Con los −18 dBFS de un estudio, la música de hoy dejaría la aguja pegada al final.
+- **Los VU** leen cada canal por separado al final de la cadena: después del ecualizador, ReplayGain y lo demás, y antes del volumen del teléfono o del DAC. 0 VU son −9 dBFS de
+  volumen medio. Con los −18 dBFS de un estudio, la música de hoy dejaría la aguja pegada al final.
+- **El adelanto:** un golpe se dibujaba hasta 21 ms antes de oírse, porque se fechaba con el centro de su ventana. Corregido, con prueba. Lo que un DAC o unos audífonos tarden y no digan a
+  Android no se puede saber: para eso está «Retrasar el dibujo» (0 a 400 ms).
+- **La voz es aproximada:** 300 a 3000 Hz de la mezcla, como en la vibración.
+- **La imagen que no cambiaba:** la guardaba la barra de arriba, que se esconde a los 4 segundos, y al esconderse cancelaba el guardado. Ahora la guarda la app.
+- **El aviso equivocado:** el USB exclusivo también se anuncia a Android como salida remota. Que se controla otro teléfono lo dice `EstadoReproductor.enOtroTelefono`.
 - El agujero negro es un programa AGSL, que pide Android 13. Antes va uno más sencillo, con formas. Se dibuja en 0.9 megapixeles y se estira, para gastar menos.
-- La imagen escogida es una copia dentro de la app, y no va en el respaldo `.nep`. Qué visualizadores están encendidos sí va.
-- «Bandas» se hizo sin el PSP delante: **falta que Andrew diga si es el que recuerda.**
+- La imagen escogida es una copia dentro de la app, y no va en el respaldo `.nep`. Lo que se elige de los visualizadores sí va.
 
-**Falta ver en un teléfono:** que vayan a tiempo con la música, también por Bluetooth; que el agujero negro no se trabe ni caliente; cuánta batería gastan, y el agujero
+**Falta ver en un teléfono:** que vayan a tiempo con la música, también por Bluetooth y con USB exclusivo; que el agujero negro no se trabe ni caliente; cuánta batería gastan, y el agujero
 sencillo en Android 12 o anterior.
 
 **Límites:** no hay visualizador en la radio, en PlaylistDJ ni al controlar otro teléfono (la música no pasa por este). Van en vertical.

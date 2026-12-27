@@ -47,7 +47,7 @@ object VideosCancion {
 @Composable
 fun rememberVideoDeCancion(estado: EstadoReproductor): Uri? {
     val context = LocalContext.current
-    val id = estado.idActual.takeIf { estado.volumenRemoto == null }
+    val id = estado.idActual.takeIf { !estado.enOtroTelefono }
     val video by produceState<Uri?>(null, id, VideosPortada.version) {
         value = null
         value = id?.let { withContext(Dispatchers.IO) { VideosCancion.de(context, it) } }

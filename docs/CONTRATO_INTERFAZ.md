@@ -1681,7 +1681,8 @@ La consola no es el reproductor y no pasa por Media3: `ConsolaDj` habla con `Mot
   de la pantalla. `false` = no suena nada (pausa, sin sesión, o recién encendido: tarda hasta 1 s), y no toca el arreglo.
 - El orden: volumen medio izquierdo y derecho (RMS, 1.0 = 0 dBFS), máximo izquierdo y derecho, graves (0 a 1, contra lo más fuerte de los últimos segundos), BPM estimado (`NaN` = no se
   sabe) y 24 bandas de 45 Hz a 16 kHz (0 a 1).
-- `MusicaVisible` le da movimiento a eso: es lo que leen los dibujos.
+- `MusicaVisible` le da movimiento a eso: es lo que leen los dibujos. `empuje` sigue lo elegido en `AjustesVisual.fuente` (graves, voz o general).
+- `EstadoReproductor.enOtroTelefono`: se controla otro teléfono y aquí no suena nada. `volumenRemoto` no lo dice: también existe con el USB exclusivo.
 
 ## El video de la canción (interfaz 0.22.0)
 

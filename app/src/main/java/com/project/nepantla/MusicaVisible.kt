@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.sqrt
 
 // ---------- Lo que ven los visualizadores ----------
 //
@@ -28,6 +29,45 @@ fun lugarEnVu(vu: Double): Float = 10.0.pow((vu - FIN_VU) / 20).toFloat()
 // Cuántas veces más rápido que a 110 golpes por minuto. null = no se sabe
 fun rapidezDe(bpm: Float?): Float = if (bpm == null || !bpm.isFinite() || bpm <= 0f) 0.9f else (bpm / 110f).pow(1.7f).coerceIn(0.25f, 3f)
 
+// Las bandas donde suele estar la voz: de 300 a 3000 Hz, como en la vibración (motor/src/vibracion.rs)
+private val BANDAS_DE_VOZ = 8..16
+
+// Contra lo más fuerte de los últimos segundos: así da igual el volumen con que se grabó. De la mitad para abajo no cuenta
+private class Relativo(private val memoria: Float, private val desde: Float = 0.5f) {
+    private var maximo = 0f
+    fun de(v: Float, dt: Float): Float {
+        maximo = max(v, maximo * exp(-dt / memoria))
+        return if (maximo < 0.02f) 0f else ((v / maximo - desde) / (1f - desde)).coerceIn(0f, 1f)
+    }
+}
+
+// Lo que dijo Core hace un momento, para quien oye la música más tarde de lo que Android sabe
+class Retardo {
+    private val cuadros = Array(CUPO) { FloatArray(NUMEROS_VISUALES) }
+    private val cuando = DoubleArray(CUPO) { Double.NEGATIVE_INFINITY }
+    private val suena = BooleanArray(CUPO)
+    private var ultimo = 0
+    private var ahora = 0.0
+
+    fun pasar(n: FloatArray?, segundos: Float, retraso: Float): FloatArray? {
+        if (retraso <= 0f) return n
+        ahora += segundos
+        ultimo = (ultimo + 1) % CUPO
+        cuando[ultimo] = ahora
+        suena[ultimo] = n != null
+        n?.copyInto(cuadros[ultimo])
+        for (k in 0 until CUPO) {
+            val i = (ultimo - k + CUPO) % CUPO
+            // Uno mucho más viejo es de antes de apagar esto
+            if (cuando[i] <= ahora - retraso) return cuadros[i].takeIf { suena[i] && cuando[i] > ahora - retraso - 0.25 }
+        }
+        return null
+    }
+
+    // 400 ms, el mayor retraso, a 144 cuadros por segundo
+    private companion object { const val CUPO = 64 }
+}
+
 class MusicaVisible {
     // Cambia en cada cuadro. Se lee solo al dibujar: así se vuelve a pintar sin recomponer
     var cuadro by mutableLongStateOf(0L)
@@ -42,6 +82,17 @@ class MusicaVisible {
         private set
     var volumen = 0f
         private set
+    // Lo que se eligió seguir (graves, voz o general), de 0 a 1, y qué tan de repente subió
+    var empuje = 0f
+        private set
+    var golpe = 0f
+        private set
+    // Qué tan alto llegan los chorros del agujero negro: la parte fuerte de la canción contra lo demás
+    var chorro = 0f
+        private set
+    // Segundos desde que se abrió
+    var tiempo = 0.0
+        private set
     // Lo recorrido, y las vueltas del disco
     var avance = 0f
         private set
@@ -53,11 +104,17 @@ class MusicaVisible {
     private val faltaTope = FloatArray(BANDAS_VISUALES)
     private val faltaPico = FloatArray(2)
     private var rapidez = QUIETO
+    private val voz = Relativo(4f)
+    private val general = Relativo(4f)
+    private val largo = Relativo(20f, 0.45f)
+    private var nivel = 0f
+    private var despacio = 0f
 
     // `n`: lo que se oye ahora; null = nada. `segundos`: desde el cuadro anterior. `bpmSabido`: el de la biblioteca, que se calculó
     // con la canción entera; sin él, el que estima Core
-    fun avanzar(n: FloatArray?, segundos: Float, bpmSabido: Float? = null) {
+    fun avanzar(n: FloatArray?, segundos: Float, bpmSabido: Float? = null, fuente: FuenteVisual = FuenteVisual.GRAVES) {
         val dt = segundos.coerceIn(0f, 0.1f)
+        tiempo += dt
         for (c in 0..1) {
             val meta = ((n?.get(c) ?: 0f) / MEDIO_AL_FINAL).coerceIn(0f, 1.06f)
             // Una aguja de VU tarda 300 ms en llegar
@@ -74,13 +131,24 @@ class MusicaVisible {
         }
         val g = n?.get(4) ?: 0f
         graves += (g - graves) * acercar(dt, if (g > graves) 0.025f else 0.16f)
+        val medio = n?.let { sqrt((it[0] * it[0] + it[1] * it[1]) / 2) } ?: 0f
+        // Las tres se siguen siempre: al cambiar de una a otra no hay que esperar a que aprenda
+        val deVoz = voz.de(n?.let { BANDAS_DE_VOZ.sumOf { b -> it[6 + b].toDouble() }.toFloat() / BANDAS_DE_VOZ.count() } ?: 0f, dt)
+        val deTodo = general.de(medio, dt)
+        val sigue = when (fuente) { FuenteVisual.GRAVES -> g; FuenteVisual.VOZ -> deVoz; FuenteVisual.GENERAL -> deTodo }
+        golpe = max((sigue - despacio).coerceIn(0f, 1f), golpe - dt * 5f)
+        despacio += (sigue - despacio) * acercar(dt, 0.12f)
+        empuje += (sigue - empuje) * acercar(dt, if (sigue > empuje) 0.025f else 0.16f)
+        nivel += (medio - nivel) * acercar(dt, 0.25f)
+        val alto = largo.de(nivel, dt).pow(1.5f)
+        chorro += (alto - chorro) * acercar(dt, if (alto > chorro) 0.30f else 0.80f)
         volumen += (((n?.let { (it[0] + it[1]) / 2 } ?: 0f) / MEDIO_AL_FINAL).coerceIn(0f, 1f) - volumen) * acercar(dt, 0.25f)
         bpm = if (n == null) null else bpmSabido ?: n[5].takeIf { it.isFinite() }
         // El cambio de velocidad es poco a poco, y en silencio casi se detiene
         val meta = if (n == null || volumen < 0.01f) QUIETO else rapidezDe(bpm)
         rapidez += (meta - rapidez) * acercar(dt, 0.7f)
         // Con un tope, para que después de horas los números sigan siendo precisos. 1000 es un número entero de vueltas de las estrellas
-        avance = (avance + dt * rapidez * (0.7f + 0.6f * graves)) % 1000f
+        avance = (avance + dt * rapidez * (0.35f + 1.5f * graves)) % 1000f
         giro = (giro + dt * rapidez * 0.28f) % 1000f
         cuadro++
     }
