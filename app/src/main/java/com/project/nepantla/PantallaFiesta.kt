@@ -337,7 +337,7 @@ private fun Invitacion(e: FiestaPropia, onAtras: () -> Unit) {
 }
 
 private suspend fun compartirImagen(context: Context, datos: ByteArray, extension: String) {
-    val archivo = withContext(Dispatchers.IO) { InformesComunes.copiaTemporal(context, "Fiesta en Nepantla.$extension", datos) }
+    val archivo = withContext(Dispatchers.IO) { ContextoInforme.copiaTemporal(context, "Fiesta en Nepantla.$extension", datos) }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.archivos", archivo)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "image/$extension"

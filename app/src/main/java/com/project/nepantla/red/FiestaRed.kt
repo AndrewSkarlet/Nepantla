@@ -213,7 +213,7 @@ class FiestaRed(
 
         override fun portada(id: String, lado: Int): ByteArray? {
             val n = id.toLongOrNull() ?: return null
-            if (n !in runBlocking { bibliotecaCargada(app) }.porIdPropias && n !in p.canciones) return null
+            if (n !in runBlocking { bibliotecaCargada(app) }.porIdPropias && !p.canciones.containsKey(n)) return null
             return portadaJpeg(app, n, lado)
         }
     }

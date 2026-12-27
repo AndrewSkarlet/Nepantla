@@ -19,6 +19,10 @@ on:
         description: 'Además, recorrer la app con música generada y dejar capturas en el registro'
         type: boolean
         default: false
+      guion:
+        description: 'Cuál de los recorridos de .github/scripts: capturas o fiesta'
+        required: false
+        default: 'capturas'
 
 # En ramas de trabajo, un push nuevo cancela la compilación anterior de esa misma rama (ahorra minutos).
 # En main nunca se cancela: cada merge deja su APK.
@@ -226,9 +230,17 @@ jobs:
           CORRIDA: ${{ inputs.corrida || github.run_id }}
         run: gh run download "$CORRIDA" -p '*(rapida)' -D "$RUNNER_TEMP/apk"
 
+      # Los invitados de la fiesta son pruebas de la app (FiestaEnEmuladorTest)
+      - name: Instalar Java 25
+        if: ${{ inputs.capturas && inputs.guion == 'fiesta' }}
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
       - name: Abrirla
         env:
-          GUION: ${{ inputs.capturas && '.github/scripts/capturas.sh' || '' }}
+          GUION: ${{ inputs.capturas && format('.github/scripts/{0}.sh', inputs.guion == 'fiesta' && 'fiesta' || 'capturas') || '' }}
         run: bash .github/scripts/abrir-en-emulador.sh "$(find "$RUNNER_TEMP/apk" -name '*.apk' | head -1)" "$GUION"
 
   # Solo a mano (pestaña Actions › Compilar APK › Run workflow)

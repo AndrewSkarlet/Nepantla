@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Guion para abrir-en-emulador.sh: el modo fiesta de verdad. Primero toca el emulador, y dos invitados (FiestaEnEmuladorTest, en esta PC) piden
+# canciones y mandan una suya; después al revés, el emulador es el invitado. Se hablan por la red del emulador, con TLS y todo.
+source "$(dirname "$0")/apoyo-capturas.sh"
+export NEPANTLA_FIESTA; NEPANTLA_FIESTA=$(mktemp -d)
+ffmpeg -v error -f lavfi -i "sine=f=330:d=40" -c:a libmp3lame -b:a 128k -metadata title="La que manda Luis" -metadata artist="Luis" -y "$NEPANTLA_FIESTA/prestada.mp3"
+chmod +x gradlew
+./gradlew testDebugUnitTest --tests '*FiestaEnEmuladorTest*' --console=plain > "$SALIDA/invitados.txt" 2>&1 &
+INVITADOS=$!
+terminar() { echo "::error::$1"; tail -60 "$SALIDA/invitados.txt"; adb logcat -d -s NepantlaRed AndroidRuntime | tail -80; exit 1; }
+# Espera a que la prueba deje un archivo
+espera() { for _ in $(seq 1 "$2"); do [ -e "$NEPANTLA_FIESTA/$1" ] && return 0; kill -0 "$INVITADOS" 2> /dev/null || break; sleep 1; done; captura "sin-$1"; terminar "Los invitados no llegaron a «$1»"; }
+
+# ----- El emulador toca -----
+abrir_con ninguno false
+tocar "Biblioteca" && tocar "Canciones" && tocar "Canción número 1"
+tocar "Ajustes" && tocar "Conectar teléfonos" && tocar "Modo fiesta" && captura "fiesta-1-pestana"
+tocar "Empezar una fiesta"; sleep 4; captura "fiesta-2-empieza"
+adb shell uiautomator dump /sdcard/v.xml > /dev/null 2>&1; adb pull /sdcard/v.xml "$SALIDA/v.xml" > /dev/null
+CODIGO=$(grep -oE 'Código [0-9]( [0-9]){5}' "$SALIDA/v.xml" | tr -cd '0-9')
+[ ${#CODIGO} = 6 ] || terminar "Sin código en la pantalla"
+adb shell ip -4 addr | grep inet
+adb emu redir add tcp:47815:47815
+espera listo 600
+echo "$CODIGO" > "$NEPANTLA_FIESTA/codigo.tmp"; mv "$NEPANTLA_FIESTA/codigo.tmp" "$NEPANTLA_FIESTA/codigo"
+espera pedidas 60; sleep 2; captura "fiesta-3-invitados"
+adb shell input swipe 540 1800 540 700 400; sleep 2; captura "fiesta-4-abajo"
+tocar "Ver la fila" && captura "fiesta-5-fila"
+adb shell cmd media_session dispatch next; sleep 4; adb shell cmd media_session dispatch next; sleep 5; captura "fiesta-6-suena-la-prestada"; sesion
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input swipe 540 700 540 1900 300; sleep 2
+tocar "Compartir invitación" && captura "fiesta-7-invitacion"
+tocar "Compartir animada"; sleep 12; captura "fiesta-8-compartir"
+DATOS="/data/data/$PAQUETE/cache/informes"; adb shell ls -la "$DATOS"; adb pull "$DATOS/Fiesta en Nepantla.gif" "$NEPANTLA_FIESTA/invitacion.gif"
+adb shell input keyevent KEYCODE_BACK; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 2
+adb shell input swipe 540 1900 540 300 200; adb shell input swipe 540 1900 540 300 200; sleep 2
+tocar "Terminar la fiesta" && captura "fiesta-9-terminar" && tocar "Terminar"; captura "fiesta-10-termino"; sesion
+touch "$NEPANTLA_FIESTA/terminada"
+espera olvidados 40
+
+# ----- El emulador es el invitado -----
+tocar "Cerrar"
+espera enlace 60
+adb shell "am start -W -a android.intent.action.VIEW -d '$(cat "$NEPANTLA_FIESTA/enlace")'" > /dev/null; sleep 3; captura "invitado-1-pregunta"
+tocar "Entrar"; espera entro 60; sleep 4; captura "invitado-2-su-musica"
+tocar "Poner" && captura "invitado-3-puesta"
+tocar "Mi teléfono" && tocar "Enviar" && captura "invitado-4-mi-telefono"
+tocar "La fila" && captura "invitado-5-fila"
+espera recibida 60
+touch "$NEPANTLA_FIESTA/acabar"; sleep 5; captura "invitado-6-termino"
+wait "$INVITADOS" || terminar "Falló la prueba de los invitados"
+grep -E "PASSED|FAILED|Fiesta" "$SALIDA/invitados.txt" | head
+if [ -z "$(adb shell pidof $PAQUETE)" ] || [ -n "$(adb logcat -d -b crash | grep -E "Process: $PAQUETE|>>> $PAQUETE")" ]; then
+  echo "::error::La app se cerró durante la fiesta"; adb logcat -d -b crash | tail -80; exit 1
+fi
+adb logcat -d -s NepantlaRed | tail -40
