@@ -11,7 +11,8 @@ import org.json.JSONObject
 //
 // Aquí no hay Android: el reproductor y la biblioteca están en FiestaRed.kt.
 
-// `tope`: cuántas puede tener cada quien esperando a la vez; 0 = las que quiera
+// `turnos`: true = por turnos, una de cada quien por vuelta; false = abierta: cada quien pone las que quiera y van como llegan.
+// `tope`: por turnos, cuántas puede tener cada quien esperando a la vez; 0 = las que quiera. En la abierta no cuenta, pero se recuerda
 data class AjustesFiesta(val tope: Int = 3, val turnos: Boolean = true, val aprobar: Boolean = false)
 
 // Una canción pedida. `de`: el id del teléfono; `prestada`: vino del invitado, y se va con él
@@ -28,6 +29,8 @@ class FilaFiesta(inicio: Int = 0) {
         }
     private val cola = ArrayList<Pedida>()      // en el orden en que llegaron
     private val esperando = ArrayList<Pedida>() // por aprobar
+    // Las que acomodó el anfitrión: van primero en `cola`, en ese orden, y los turnos no las mueven
+    private val fijas = HashSet<Int>()
     private var ultimo = inicio
 
     // La que suena, si la pidió alguien
@@ -42,14 +45,36 @@ class FilaFiesta(inicio: Int = 0) {
         if (!ajustes.turnos) return cola.toList()
         val vueltas = HashMap<String, Int>()
         sonando?.let { vueltas[it.de] = 1 }
+        val (acomodadas, demas) = cola.partition { it.uid in fijas }
+        for (p in acomodadas) vueltas.merge(p.de, 1, Int::plus)
         // sortedBy conserva el orden de llegada entre las de la misma vuelta
-        return cola.map { p -> p to (vueltas[p.de] ?: 0).also { vueltas[p.de] = it + 1 } }.sortedBy { it.second }.map { it.first }
+        return acomodadas + demas.map { p -> p to (vueltas[p.de] ?: 0).also { vueltas[p.de] = it + 1 } }.sortedBy { it.second }.map { it.first }
     }
+
+    // ¿Hay alguna donde la puso el anfitrión, y no donde le tocaba?
+    @get:Synchronized val acomodada: Boolean get() = cola.any { it.uid in fijas }
+
+    // El anfitrión la pone delante de `antesDe` (null = al final). Las que ya estaban se quedan como se ven; las que lleguen, detrás.
+    // Se dice con cuál y no en qué lugar: mientras arrastraba pudo sonar o llegar otra
+    @Synchronized fun mover(uid: Int, antesDe: Int?): Boolean {
+        val l = orden().toMutableList()
+        val p = l.firstOrNull { it.uid == uid } ?: return false
+        if (antesDe == uid) return false
+        l -= p
+        val donde = if (antesDe == null) l.size else l.indexOfFirst { it.uid == antesDe }.also { if (it < 0) return false }
+        l.add(donde, p)
+        cola.clear(); cola += l
+        fijas.clear(); l.mapTo(fijas) { it.uid }
+        return true
+    }
+
+    // Otra vez como les toca: por turnos, o como llegaron
+    @Synchronized fun desacomodar() { fijas.clear(); cola.sortBy { it.uid } }
 
     @Synchronized fun esperandoDe(de: String): Int = cola.count { it.de == de } + esperando.count { it.de == de }
 
     // null = sin límite
-    @Synchronized fun quedan(de: String): Int? = if (ajustes.tope == 0) null else (ajustes.tope - esperandoDe(de)).coerceAtLeast(0)
+    @Synchronized fun quedan(de: String): Int? = if (ajustes.tope == 0 || !ajustes.turnos) null else (ajustes.tope - esperandoDe(de)).coerceAtLeast(0)
 
     // Antes de bajar nada: ¿puede pedir otra?
     @Synchronized fun revisar(de: String) {

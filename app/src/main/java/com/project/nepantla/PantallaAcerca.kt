@@ -94,16 +94,21 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
-    "Nepantla 0.19.0 Beta" to listOf("«Siempre activado», para los visualizadores: el que escojas se ve en el reproductor. Viene apagado, en Ajustes › Extensiones y en las opciones del visualizador."),
     "Nepantla 0.21.0 Beta" to listOf(
         "Las extensiones que son otra app vienen apagadas. Al activar una ves quién la firmó y qué permisos pide, y si después cambia la firma, Nepantla vuelve a preguntarte.",
         "Las que ya tenías también empiezan apagadas: actívalas en Ajustes › Extensiones."
     ),
-    "Interfaz 0.27.0" to listOf("El aviso al activar una extensión, y un interruptor para cada una."),
-    "Interfaz 0.25.1" to listOf(
+    "Interfaz 0.27.0" to listOf(
+        "El aviso al activar una extensión, y un interruptor para cada una.",
         "«Novedades» se explica con palabras más sencillas, y ya cuenta lo que faltaba.",
         "La política de privacidad habla de las extensiones y de los videos. Las extensiones que son otra app son responsabilidad de quien las instala, y se dice también en Ajustes › Extensiones."
     ),
+    "Nepantla 0.20.0 Beta" to listOf(
+        "Modo fiesta: escoges si es por turnos o abierta. En la abierta cada quien pone las canciones que quiera.",
+        "Solo quien hace la fiesta puede acomodar la fila: arrastra una canción a donde quieras que suene."
+    ),
+    "Interfaz 0.26.0" to listOf("La fila de la fiesta se acomoda arrastrando, con un botón para volver a los turnos o al orden en que llegaron."),
+    "Nepantla 0.19.0 Beta" to listOf("«Siempre activado», para los visualizadores: el que escojas se ve en el reproductor. Viene apagado, en Ajustes › Extensiones y en las opciones del visualizador."),
     "Interfaz 0.25.0" to listOf("Con «Siempre activado», a los 5 segundos sin tocar se desvanecen los controles y queda solo el visualizador. Tócalo para que vuelvan."),
     "Nepantla 0.18.0 Beta" to listOf(
         "Visualizador «Tu imagen»: escoges si se mueve con los graves, la voz o todo; partículas (fuego, chispas, lluvia, arena o nieve), y la letra, si está sincronizada.",

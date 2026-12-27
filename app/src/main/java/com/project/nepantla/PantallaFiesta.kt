@@ -10,6 +10,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -23,6 +25,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +52,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -71,6 +75,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -87,12 +92,16 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -101,18 +110,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.content.FileProvider
 import com.project.nepantla.busqueda.Normalizacion
 import com.project.nepantla.red.AjustesFiesta
 import com.project.nepantla.red.CuadrosQr
 import com.project.nepantla.red.EnFiesta
 import com.project.nepantla.red.Ficha
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.hypot
-import kotlin.math.roundToInt
 
 // ---------- Modo fiesta: las pantallas (Interfaz 0.21.0) ----------
 //
@@ -246,10 +256,14 @@ private fun Anfitrion(fiesta: ControlFiesta, e: FiestaPropia, onVista: (Vista) -
         }
         item {
             Bloque {
-                Text("Canciones por persona", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                TextoSuave("Cuántas puede tener cada quien esperando a la vez", TextAlign.Start)
-                GrupoOpciones(TOPES_POR_PERSONA.map { Opcion(if (it == 0) "Libre" else "$it") }, TOPES_POR_PERSONA.indexOf(e.ajustes.tope)) { fiesta.ajustar(e.ajustes.copy(tope = TOPES_POR_PERSONA[it])) }
-                Cambio("Por turnos", "Se alternan, para que nadie acapare", e.ajustes.turnos) { fiesta.ajustar(e.ajustes.copy(turnos = it)) }
+                Text("Cómo se ponen las canciones", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                GrupoOpciones(listOf(Opcion("Por turnos"), Opcion("Abierta")), if (e.ajustes.turnos) 0 else 1) { fiesta.ajustar(e.ajustes.copy(turnos = it == 0)) }
+                TextoSuave(
+                    if (e.ajustes.turnos) "Se alternan, una de cada quien, para que nadie acapare." else "Cada quien pone las que quiera, y suenan como van llegando.", TextAlign.Start
+                )
+                TextoSuave("En las dos, solo tú puedes acomodar la fila.", TextAlign.Start)
+                if (e.ajustes.turnos) Text("Canciones por persona, esperando a la vez", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                if (e.ajustes.turnos) GrupoOpciones(TOPES_POR_PERSONA.map { Opcion(if (it == 0) "Libre" else "$it") }, TOPES_POR_PERSONA.indexOf(e.ajustes.tope)) { fiesta.ajustar(e.ajustes.copy(tope = TOPES_POR_PERSONA[it])) }
                 Cambio("Aprobar antes de poner", "Tú decides qué entra a la fila", e.ajustes.aprobar) { fiesta.ajustar(e.ajustes.copy(aprobar = it)) }
             }
         }
@@ -267,6 +281,29 @@ private fun Anfitrion(fiesta: ControlFiesta, e: FiestaPropia, onVista: (Vista) -
 
 @Composable
 private fun FilaDelAnfitrion(fiesta: ControlFiesta, e: FiestaPropia, onAtras: () -> Unit) {
+    // Al soltar una se ve ya en su lugar, sin esperar a que lo cuente la fiesta
+    var fila by remember(e.fila) { mutableStateOf(e.fila) }
+    val filaDeHoy by rememberUpdatedState(fila)
+    var arrastrada by remember { mutableStateOf<Int?>(null) }
+    var corrida by remember { mutableFloatStateOf(0f) }
+    var altoFila by remember { mutableIntStateOf(1) }
+    // Recién soltada ya está donde se ve: animarla la haría regresar y volver
+    var soltada by remember { mutableStateOf(false) }
+    LaunchedEffect(soltada) { if (soltada) { delay(400); soltada = false } }
+    val paso = altoFila + with(LocalDensity.current) { 6.dp.toPx() }
+    fun destinoDe(desde: Int) = (desde + (corrida / paso).roundToInt()).coerceIn(0, filaDeHoy.lastIndex.coerceAtLeast(0))
+    fun mover(uid: Int, a: Int) {
+        val c = filaDeHoy.firstOrNull { it.uid == uid } ?: return
+        val demas = filaDeHoy - c
+        val donde = a.coerceIn(0, demas.size)
+        val nueva = demas.toMutableList().apply { add(donde, c) }
+        if (nueva == filaDeHoy) return
+        soltada = true
+        fila = nueva
+        fiesta.mover(uid, demas.getOrNull(donde)?.uid)
+    }
+    val desde = fila.indexOfFirst { it.uid == arrastrada }
+    val destino = if (desde >= 0) destinoDe(desde) else -1
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item(key = "arriba") { Encabezado("La fila", onAtras) }
         if (e.porAprobar.isNotEmpty()) {
@@ -282,10 +319,48 @@ private fun FilaDelAnfitrion(fiesta: ControlFiesta, e: FiestaPropia, onAtras: ()
             item(key = "suena") { Seccion("Sonando") }
             item(key = "s${s.id}${s.uid}") { FilaDeCancion(s, Modifier.animateItem(), portada = { PortadaDeAqui(s) }) { BarrasEcualizador(e.suena, MaterialTheme.colorScheme.primary, Modifier.size(22.dp)) } }
         }
-        item(key = "siguen") { Seccion(if (e.ajustes.turnos) "Siguen, por turnos" else "Siguen, como llegaron") }
-        if (e.fila.isEmpty()) item(key = "nada") { TextoSuave("Nadie ha pedido nada. Mientras, suena tu fila de siempre.", TextAlign.Start, Modifier.padding(8.dp)) }
-        items(e.fila, key = { "f${it.uid}" }) { c ->
-            FilaDeCancion(c, Modifier.animateItem(), portada = { PortadaDeAqui(c) }) { BotonIcono(R.drawable.ic_close, "Quitar ${c.titulo}") { fiesta.quitar(c.uid) } }
+        item(key = "siguen") { Seccion(if (e.acomodada) "Siguen, como las acomodaste" else if (e.ajustes.turnos) "Siguen, por turnos" else "Siguen, como llegaron") }
+        if (fila.isEmpty()) item(key = "nada") { TextoSuave("Nadie ha pedido nada. Mientras, suena tu fila de siempre.", TextAlign.Start, Modifier.padding(8.dp)) }
+        itemsIndexed(fila, key = { _, c -> "f${c.uid}" }) { i, c ->
+            val esta = i == desde
+            // Las demás se hacen a un lado
+            val seCorre by animateFloatAsState(if (desde < 0 || esta) 0f else if (i in (desde + 1)..destino) -paso else if (i in destino until desde) paso else 0f, if (desde < 0) snap() else spring(), label = "seCorre")
+            FilaDeCancion(
+                c,
+                Modifier.zIndex(if (esta) 1f else 0f).then(if (desde >= 0 || soltada) Modifier else Modifier.animateItem())
+                    .onSizeChanged { altoFila = it.height }
+                    .graphicsLayer { translationY = if (esta) corrida else seCorre; if (esta) { scaleX = 1.02f; scaleY = 1.02f } },
+                portada = { PortadaDeAqui(c) }
+            ) {
+                BotonIcono(R.drawable.ic_close, "Quitar ${c.titulo}") { fiesta.quitar(c.uid) }
+                Box(
+                    Modifier.size(48.dp)
+                        // Sin poder arrastrar (TalkBack), lo mismo con acciones
+                        .semantics {
+                            customActions = listOf(
+                                CustomAccessibilityAction("Que siga esta") { mover(c.uid, 0); true },
+                                CustomAccessibilityAction("Subir") { mover(c.uid, i - 1); true },
+                                CustomAccessibilityAction("Bajar") { mover(c.uid, i + 1); true }
+                            )
+                        }
+                        .pointerInput(c.uid) {
+                            detectDragGestures(
+                                onDragStart = { corrida = 0f; arrastrada = c.uid },
+                                onDrag = { cambio, d -> cambio.consume(); corrida += d.y },
+                                onDragEnd = {
+                                    val de = filaDeHoy.indexOfFirst { it.uid == c.uid }
+                                    if (de >= 0) mover(c.uid, destinoDe(de))
+                                    arrastrada = null; corrida = 0f
+                                },
+                                onDragCancel = { arrastrada = null; corrida = 0f }
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) { Icon(painterResource(R.drawable.ic_drag), "Acomodar ${c.titulo}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        if (e.acomodada) item(key = "desacomodar") {
+            TextButton({ fiesta.desacomodar() }) { Text(if (e.ajustes.turnos) "Volver a los turnos" else "Volver al orden en que llegaron", fontWeight = FontWeight.Bold) }
         }
     }
 }

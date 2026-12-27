@@ -26,6 +26,8 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 - **Controlar incluye ver la música del que suena** (24 dic 2026), sin otro código y solo mientras se controla. Al revés no: para eso se comparte la biblioteca.
 - **Modo fiesta** (27 dic 2026): «un teléfono se vuelve administrador y varios se conectan momentáneamente para mandarle canciones y pueden ver la fila». Animado, y en
   una rama aparte sin unir hasta su sí. De sus dibujos salen: 3 canciones por persona, turnos encendidos y aprobar apagado, de fábrica.
+- **Por turnos o abierta** (27 dic 2026, 0.20.0): el anfitrión escoge. En la abierta «cada quien pone canciones», sin límite por persona (50 esperando, para que la fila
+  no crezca sin fin). En las dos, «solo el anfitrión las puede acomodar». Lo que acomoda se queda fijo y lo que llega va detrás.
 - Bouncy Castle (MIT) y ZXing (Apache 2.0), con su crédito en Acerca de.
 
 ## Qué debes conectar
@@ -214,6 +216,7 @@ Anotados por Andrew el 24 dic 2026.
   - Empezar una fiesta con algo sonando y con el reproductor vacío; entrar con el QR y con el código, dos invitados a la vez.
   - Poner una de su música y una de «Mi teléfono»; apagar la pantalla del invitado antes de que le toque.
   - Turnos con dos invitados, el límite, aprobar, quitar y sacar a alguien. Con mixta y con el candado puestos.
+  - Por turnos y abierta. Acomodar la fila arrastrando, también mientras llegan otras o cambia la canción.
   - Terminar: lo que mandaron se va de la fila (la que suena acaba) y los teléfonos no quedan en «Mis teléfonos».
   - Que otro teléfono lea el QR de la invitación compartida, en GIF y en imagen, después de pasar por WhatsApp.
 - [ ] **Lo corregido el 27 dic 2026** (0.14.2), en los dos teléfonos:

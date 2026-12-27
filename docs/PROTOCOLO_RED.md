@@ -255,7 +255,7 @@ biblioteca entera, ni bajar archivos, ni controlar.
 - `fiesta.portada` `{"id","lado"}`: una portada, como `biblioteca.portada`.
 - `fiesta.pedir` `{"cancion":ficha}` → `{"en_fila":bool}`; `false` = falta que la aprueben. Con `id`, una del anfitrión. Con `pr` (sección 10), una del invitado: si el
   anfitrión tiene la misma, usa la suya, y si no, la pide prestada y la baja entera de una vez. Errores: `TOPE`, `REPETIDA`, `LLENA`, `NO_ESTA`.
-- `fiesta.quitar` `{"u"}`: solo una suya.
+- `fiesta.quitar` `{"u"}`: solo una suya. Para acomodar la fila no hay pedido: solo puede el anfitrión, en su teléfono.
 - Aviso `fiesta.estado`, cada vez que cambia: `{"anfitrion","sonando":canción,"fila":[canción…],"total","quedan","turnos","gente"}`. Canción:
   `{"u","id","ti","ar","de","mia","espera"}`; `de` es el nombre de quien la pidió. Hasta 100. Sin `quedan` no hay límite.
 - **Termina** con el aviso `fiesta_fin` del anfitrión (también al sacar a alguien) o `fiesta_salgo` del invitado. Los dos quitan el permiso, y **olvidan al otro si no

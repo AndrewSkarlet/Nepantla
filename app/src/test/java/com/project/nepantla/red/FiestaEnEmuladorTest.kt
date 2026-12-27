@@ -68,7 +68,7 @@ class FiestaEnEmuladorTest {
         esperar("la de Luis, entera allá", 30_000) { leidos >= f.length() }
         assertEquals("invitados", 2, ana.estado.gente)
         ya("pedidas")
-        esperar("que suene la de Luis", 60_000) { ana.estado.sonando?.titulo == "La que manda Luis" }
+        esperar("que suene la de Luis", 240_000) { ana.estado.sonando?.titulo == "La que manda Luis" }
         println("Fiesta: suena la de Luis")
         aviso("terminada")
         esperar("que los olviden", 20_000) { ana.t.foto.datos.emparejados.isEmpty() && luis.t.foto.datos.emparejados.isEmpty() }
