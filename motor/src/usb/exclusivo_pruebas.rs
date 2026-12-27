@@ -388,3 +388,17 @@ fn solo_el_formato_del_dac() {
         assert_eq!(abrir(e.clone(), mala, l, Arc::new(Compartido::nuevo(Default::default()))).err().unwrap().codigo, "USB_FORMATO");
     }
 }
+
+/// 0.38.1: lo que se lee de Linux para decir por qué hubo un corte
+#[test]
+fn se_lee_por_que_hubo_un_corte() {
+    assert_eq!((turno_ms("5000000 241900000 12\n"), turno_ms("0"), turno_ms("")), (Some(241), None, None));
+    assert_eq!(lecturas("77 (nepantla (usb) x) S 1 2 3 4 5 6 700 8 91 10 11"), Some(91));
+    assert_eq!((lecturas("77 (a) S 1"), lecturas("")), (None, None));
+    let mut t = Testigo::nuevo();
+    t.antes = (Some(0), None);
+    let c = t.corte(263);
+    assert_eq!((c.espera_ms, c.lecturas_de_memoria), (263, None));
+    #[cfg(target_os = "linux")]
+    assert!(t.antes.1.is_some(), "de este hilo sí se puede leer");
+}

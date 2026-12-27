@@ -1,4 +1,4 @@
-# Estado de USB exclusivo (motor 0.38.0)
+# Estado de USB exclusivo (motor 0.38.1)
 
 Al **26 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Fuera de la RC, por decisión de Andrew (25 dic 2026). Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
 
@@ -96,6 +96,9 @@ Motorola con el KT, Nepantla 0.8.0 Beta y motor 0.37.0:
   cuándo Nepantla entra y sale de la pantalla (`APP_AL_FRENTE`, `APP_ATRAS`).
 - **Ecualizador encendido y plano**: el motor lo salta y la música sale exacta, comprobado de punta a punta con una salida de mentira (`por_usb_un_ecualizador_encendido_y_plano_no_toca_nada`). Un preamp
   manual distinto de 0 dB sí la cambia. También la cambian el volumen parejo, el crossfeed, el crossfade, la velocidad, el tono, y remuestrear si el DAC no tiene la frecuencia.
+- Más datos de Andrew (26 dic): no pasa siempre. Con la app abierta y la pantalla encendida, no; sí al volver después de un rato fuera o al sacar las ventanas
+  recientes, sobre todo si el teléfono se traba. **Falta saber si fue con la 0.37.0 (50 ms) o con la 0.37.1 (200 ms).** Desde la 0.38.1, cada corte dice cuánto
+  esperó el hilo un turno de CPU y cuántas veces hubo que traer su memoria del almacenamiento. Si ninguna lo explica, el aviso del USB llegó tarde.
 - Un corte se repetía en el registro de la canción siguiente si se abría otra sesión, como si fuera nuevo. Corregido en la 0.37.1.
 
 ## Botón de bit perfect (interfaz 0.13.0)

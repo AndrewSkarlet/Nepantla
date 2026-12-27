@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use super::consulta::{self, Consulta, Control, NivelDac};
 use super::descriptores::{self, Clase, Dac, Extremo, Frecuencias, Modo, Salida};
 use crate::contratos::{ErrorMotor, InfoSalida};
-use crate::salida::{bufer::Lector, codigos, llenar_crudo, Compartido, FlujoActivo, Peticion};
+use crate::salida::{bufer::Lector, codigos, Corte, llenar_crudo, Compartido, FlujoActivo, Peticion};
 
 /// La que se pone al entrar, si la tiene: las de cada canción se ponen al abrirla
 const FRECUENCIA_INICIAL: u32 = 48_000;
@@ -200,8 +200,8 @@ pub struct Exclusivo {
     /// Veces que el DAC se quedó sin música porque el teléfono tardó en mandarla, y lo más que tardó
     pub vaciados: AtomicU32,
     pub peor_espera_ms: AtomicU32,
-    /// Lo que tardó el envío del último corte
-    espera_del_corte_ms: AtomicU32,
+    /// El último corte: solo se toca cuando hay uno
+    corte: Mutex<Option<Corte>>,
     /// La que Android le dejó al hilo que manda la música (de −20, la más alta, a 19). i32::MIN: no se sabe
     prioridad: AtomicI32,
     /// Un solo flujo a la vez
@@ -233,7 +233,7 @@ impl Exclusivo {
         let e = Self {
             puerto: puerto.clone(), dac: d, bits, modos, hz: AtomicU32::new(0), por_segundo: AtomicU32::new(0), turno_volumen: Mutex::new(()), originales, perilla,
             objetivo: AtomicI32::new(VOLUMEN_INICIAL), actual: AtomicI32::new(VOLUMEN_INICIAL), propio: AtomicU64::new(propio.to_bits()), perdido: AtomicBool::new(false),
-            vivo: AtomicBool::new(true), enviados: AtomicU64::new(0), fallidos: AtomicU64::new(0), vaciados: AtomicU32::new(0), peor_espera_ms: AtomicU32::new(0), espera_del_corte_ms: AtomicU32::new(0), prioridad: AtomicI32::new(i32::MIN), uno: Mutex::new(()),
+            vivo: AtomicBool::new(true), enviados: AtomicU64::new(0), fallidos: AtomicU64::new(0), vaciados: AtomicU32::new(0), peor_espera_ms: AtomicU32::new(0), corte: Mutex::new(None), prioridad: AtomicI32::new(i32::MIN), uno: Mutex::new(()),
         };
         if let Err(m) = e.poner_frecuencia(primero.hz) { e.devolver(); return Err(m); }
         // El silencio, al final: con el volumen ya bajo
@@ -363,7 +363,7 @@ pub fn salir() -> String {
 struct FlujoUsb { exclusivo: Arc<Exclusivo>, cortes_antes: u32, parar: Arc<AtomicBool>, quieto: Arc<AtomicBool>, hilo: Option<std::thread::JoinHandle<()>> }
 impl FlujoActivo for FlujoUsb {
     fn subdesbordamientos_backend(&self) -> Option<i32> { Some(self.exclusivo.vaciados.load(Relaxed).saturating_sub(self.cortes_antes).min(i32::MAX as u32) as i32) }
-    fn espera_del_corte_ms(&self) -> Option<u32> { Some(self.exclusivo.espera_del_corte_ms.load(Relaxed)) }
+    fn ultimo_corte(&self) -> Option<Corte> { *self.exclusivo.corte.lock().unwrap_or_else(|p| p.into_inner()) }
     fn pausar_salida(&self) -> Result<(), String> { self.quieto.store(true, Relaxed); Ok(()) }
     fn reanudar_salida(&self) -> Result<(), String> { self.quieto.store(false, Relaxed); Ok(()) }
 }
@@ -432,6 +432,53 @@ fn prioridad_de_audio() -> Option<i32> {
     None
 }
 
+/// Lo que Linux cuenta de este hilo, para saber por qué hubo un corte: cuánto esperó turno de CPU y cuántas veces hubo que traer su memoria del
+/// almacenamiento. Si ninguna de las dos lo explica, el hilo dormía: el aviso del USB llegó tarde. Se crea en el hilo que mide
+struct Testigo { turno: Option<std::fs::File>, memoria: Option<std::fs::File>, antes: (Option<u64>, Option<u64>), envios: u32 }
+
+impl Testigo {
+    /// Leer cuesta poco, pero no se hace en cada envío: cada medio segundo
+    const CADA: u32 = 500 / ENVIO_MS;
+
+    fn nuevo() -> Self {
+        let abrir = |que: &str| std::fs::File::open(format!("/proc/thread-self/{que}")).ok();
+        let mut t = Self { turno: abrir("schedstat"), memoria: abrir("stat"), antes: (None, None), envios: 0 };
+        t.antes = t.leer();
+        t
+    }
+
+    fn leer(&mut self) -> (Option<u64>, Option<u64>) {
+        let texto = |f: &mut Option<std::fs::File>| -> Option<([u8; 512], usize)> {
+            use std::io::{Read, Seek, SeekFrom};
+            let (f, mut b) = (f.as_mut()?, [0u8; 512]);
+            f.seek(SeekFrom::Start(0)).ok()?;
+            let n = f.read(&mut b).ok()?;
+            Some((b, n))
+        };
+        let (turno, memoria) = (texto(&mut self.turno), texto(&mut self.memoria));
+        (turno.and_then(|(b, n)| turno_ms(std::str::from_utf8(&b[..n]).ok()?)), memoria.and_then(|(b, n)| lecturas(std::str::from_utf8(&b[..n]).ok()?)))
+    }
+
+    fn pasar(&mut self) {
+        self.envios += 1;
+        if self.envios >= Self::CADA { self.envios = 0; self.antes = self.leer(); }
+    }
+
+    /// Cuenta desde la última lectura: hasta medio segundo antes del corte
+    fn corte(&mut self, espera_ms: u32) -> Corte {
+        let (antes, ahora) = (self.antes, self.leer());
+        (self.antes, self.envios) = (ahora, 0);
+        let mas = |a: Option<u64>, b: Option<u64>| Some(b?.saturating_sub(a?).min(u32::MAX as u64) as u32);
+        Corte { espera_ms, sin_turno_ms: mas(antes.0, ahora.0), lecturas_de_memoria: mas(antes.1, ahora.1) }
+    }
+}
+
+/// `schedstat`: nanosegundos corriendo, nanosegundos esperando turno y turnos
+fn turno_ms(schedstat: &str) -> Option<u64> { Some(schedstat.split_whitespace().nth(1)?.parse::<u64>().ok()? / 1_000_000) }
+
+/// `majflt`, el campo 12 de `stat`. El 2 es el nombre, entre paréntesis, y puede llevar espacios
+fn lecturas(stat: &str) -> Option<u64> { stat.rsplit_once(')')?.1.split_whitespace().nth(9)?.parse().ok() }
+
 /// De 3 a 4 bytes por muestra: los 24 bits van arriba (USB Audio Data Formats, 2.3.1.7.1) y el de abajo, en cero
 fn ensanchar(de_3: &[u8], de_4: &mut [u8]) {
     for (m, d) in de_3.chunks_exact(3).zip(de_4.chunks_exact_mut(4)) { d.copy_from_slice(&[0, m[0], m[1], m[2]]); }
@@ -452,6 +499,7 @@ fn bombear(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, lect
     // Los últimos envíos que fueron puro silencio
     let mut en_silencio = 0;
     let mut ultimo = None::<Instant>;
+    let mut testigo = Testigo::nuevo();
     loop {
         let termina = parar.load(Relaxed) || !e.vivo.load(Relaxed);
         let descansa = quieto.load(Relaxed);
@@ -485,8 +533,9 @@ fn bombear(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, lect
             if let Some(espera) = antes.map(|u| u.elapsed().as_millis() as u32) {
                 e.peor_espera_ms.fetch_max(espera, Relaxed);
                 // Antes que la cuenta: quien la ve subir lee este
-                if espera > BUFER_MS { e.espera_del_corte_ms.store(espera, Relaxed); e.vaciados.fetch_add(1, Release); }
+                if espera > BUFER_MS { *e.corte.lock().unwrap_or_else(|p| p.into_inner()) = Some(testigo.corte(espera)); e.vaciados.fetch_add(1, Release); }
             }
+            testigo.pasar();
         }
         // La música que ya va en camino termina de sonar. El silencio que quede detrás se cancela: retrasaría la canción que sigue
         if termina && en_camino <= en_silencio { return Ok(()); }
