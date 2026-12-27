@@ -137,7 +137,7 @@ class FiestaTest {
         override fun buscar(texto: String, desde: Int, cuantas: Int) = aqui.values.filter { texto in it.titulo }.let { it.drop(desde).take(cuantas) to it.size }
         override fun aqui(f: Ficha) = f.id?.toLongOrNull()?.let { n -> aqui[n]?.let { n to it } }
         override fun tomar(de: String, presta: FichaBiblioteca) = -presta.id.toLong() to presta.ficha
-        override fun portada(id: String): ByteArray? = null
+        override fun portada(id: String, lado: Int): ByteArray? = null
     }
 
     @Test fun pedirBuscarYQuitarSoloLoSuyo() {

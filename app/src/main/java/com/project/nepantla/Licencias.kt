@@ -153,7 +153,7 @@ internal fun AjustesCodigoFuente() {
 //
 // El texto lo escribió Andrew (25 dic 2026): no se cambia lo que dice sin preguntarle. Si algo nuevo sale del teléfono, se guarda o
 // pide un permiso, se cambia aquí en el mismo commit. Lo que empieza con «- » se dibuja como viñeta
-const val FECHA_PRIVACIDAD = "26 de diciembre de 2026"
+const val FECHA_PRIVACIDAD = "27 de diciembre de 2026"
 const val LEMA_PRIVACIDAD = "Tu música, tu dispositivo, tu privacidad."
 
 // El público de Nepantla: lo dio Andrew para esto
@@ -233,6 +233,9 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "La conexión entre dispositivos no implica que tu biblioteca musical completa se copie automáticamente a internet ni que Nepantla cree una cuenta centralizada con tu información.",
         "Para establecer y mantener la comunicación pueden utilizarse datos técnicos como direcciones IP, identificadores de dispositivo y datos temporales de conexión.",
         "Los dispositivos vinculados pueden conservar información de identificación y autorización para facilitar futuras conexiones.",
+        "Modo fiesta: mientras tu fiesta está abierta, los invitados pueden buscar en los títulos, artistas y álbumes de tu música, y ver sus portadas, tu nombre de perfil, lo que suena y la fila. No pueden descargar tus canciones ni controlar tu teléfono.",
+        "Modo fiesta: si eres invitado, el teléfono de la fiesta y los demás invitados ven tu nombre de perfil y las canciones que pides. Las que mandas desde tu teléfono se copian al de la fiesta y se borran al terminar o cuando te vas. La invitación que compartes lleva tu nombre, el código y la dirección de tu teléfono en la red local.",
+        "Al terminar la fiesta, los teléfonos que solo se conectaron para ella se olvidan.",
         "Puedes desconectar un dispositivo, revocar su autorización u olvidarlo desde los ajustes correspondientes."
     ),
     "Lo que compartes" to listOf(

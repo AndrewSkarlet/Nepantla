@@ -1494,6 +1494,10 @@ pausa el búfer se queda como está y la velocidad de decodificación es «—»
 La interfaz solo habla con `ConexionTelefonos` (`ConectarTelefonos.kt`). `Telefonos.conexion` es `ConexionRed` (Nepantla Red): solo por la red local, con
 seis dígitos o un QR. Lo que ya existe y falta conectar, y qué hace hoy cada bloque, está en `ESTADO-red.md`.
 
+**Modo fiesta** (0.15.0): `Telefonos.conexion.fiesta` es un `ControlFiesta` (`ModoFiesta.kt`). `estado.propia` es la de este teléfono (código, QR, invitados, lo que suena, la fila, lo
+que falta aprobar y los ajustes) y `estado.ajena`, la de otro en la que se está; `null` = no hay. La pantalla es `CapaFiesta`, sobre toda la app, y se abre con
+`FiestaUI.abierta`.
+
 - **Interruptores**: están encendidos mientras hay código (`codigoParaCompartir`, `codigoParaControlar`). El código cambia tras cada intento.
 - **`cercanos`**: su `id` vale solo para `escucharDe` y `controlar`. El de `emparejados`, `invitados`, `biblioteca` y `controlando` es el del teléfono.
 - **`mirar(si)`**: la pantalla lo llama al verse y al dejar de verse; mientras, se buscan teléfonos.

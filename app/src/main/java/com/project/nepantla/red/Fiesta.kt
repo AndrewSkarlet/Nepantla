@@ -131,7 +131,7 @@ interface MusicaDeFiesta {
     fun aqui(f: Ficha): Pair<Long, Ficha>?
     // Se queda con lo prestado y lo empieza a bajar. null = no se puede
     fun tomar(de: String, presta: FichaBiblioteca): Pair<Long, Ficha>?
-    fun portada(id: String): ByteArray?
+    fun portada(id: String, lado: Int): ByteArray?
 }
 
 class AnfitrionFiesta(
@@ -157,7 +157,7 @@ class AnfitrionFiesta(
             val p = fila.una(d.optInt("u"))?.takeIf { it.de == id } ?: throw ErrorRemoto("NO_ESTA")
             fila.quitar(p.uid); alCambiar(); JSONObject()
         }
-        "fiesta.portada" -> imagenAJson(musica.portada((d.opt("id") as? String)?.takeIf { it.length <= 20 } ?: throw ErrorRemoto("MAL_ESCRITO")))
+        "fiesta.portada" -> imagenAJson(musica.portada((d.opt("id") as? String)?.takeIf { it.length <= 20 } ?: throw ErrorRemoto("MAL_ESCRITO"), d.optInt("lado", 192).coerceIn(48, 512)))
         else -> throw ErrorRemoto("DESCONOCIDO")
     }
 
@@ -203,7 +203,7 @@ class ClienteFiesta(private val pedir: (que: String, datos: JSONObject) -> JSONO
     // true = ya está en la fila; false = falta que la aprueben. ErrorRemoto con el motivo
     fun poner(f: Ficha): Boolean = pedir("fiesta.pedir", JSONObject().put("cancion", f.aJson())).optBoolean("en_fila")
     fun quitar(uid: Int) { pedir("fiesta.quitar", JSONObject().put("u", uid)) }
-    fun portada(id: String): ByteArray? = pedirImagen { pedir("fiesta.portada", JSONObject().put("id", id)) }
+    fun portada(id: String, lado: Int): ByteArray? = pedirImagen { pedir("fiesta.portada", JSONObject().put("id", id).put("lado", lado)) }
 }
 
 fun textoErrorFiesta(clave: String): String = when (clave) {

@@ -41,6 +41,8 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     internal val biblioteca = BibliotecaRemota(app, temporales, ::avisar) { origenes, sincronizacion, disponibles -> _estado.update { it.copy(origenes = origenes, sincronizacion = sincronizacion, disponibles = disponibles) } }
     private val control = ControlRemoto(app, biblioteca, temporales, ::avisar) { l -> _estado.update { it.copy(prestadas = l) } }
     internal val envios = EnviosRed(app, biblioteca, temporales, ::avisar) { l -> _estado.update { it.copy(envios = l) }; principal.post { ServicioRed.actualizar() } }
+    override val fiesta: FiestaRed = FiestaRed(app, biblioteca, temporales, ::avisar, ::hacer, { que -> conPermiso { pedirNotificaciones(); que() } },
+        { t, codigo -> conectar(t, Permiso.FIESTA, codigo) }, { d, codigo -> conectarEn(d, Permiso.FIESTA, codigo) })
     @Volatile private var foto = FotoRed()
     @Volatile private var mirando = false
     private var servicioPuesto = false
@@ -94,12 +96,13 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
         val n = nodo ?: runCatching {
             Nodo(LlaveAndroid.identidad(), entorno, almacen, VariosDescubridores(DescubridorNsd(app), Eco(entorno)), SystemClock::elapsedRealtime, ::cambio).also {
                 it.alPedir = ::atender
-                it.alAvisar = { id, que, d -> if (que.startsWith("control.")) control.recibir(id, que, d) else if (que.startsWith("biblioteca.")) biblioteca.recibir(id, que) else if (que.startsWith("envio.")) envios.recibir(id, que, d) }
+                it.alAvisar = { id, que, d -> if (que.startsWith("control.")) control.recibir(id, que, d) else if (que.startsWith("biblioteca.")) biblioteca.recibir(id, que) else if (que.startsWith("envio.")) envios.recibir(id, que, d) else if (que.startsWith("fiesta.")) fiesta.recibir(id, que, d) }
                 it.alPedirArchivo = biblioteca::abrirParaMandar
                 temporales.conectar(it)
                 control.conectar(it)
                 biblioteca.conectar(it)
                 envios.conectar(it)
+                fiesta.conectar(it)
                 nodo = it
                 it.empezar()
             }
@@ -120,6 +123,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     // Un pedido de otro teléfono: lo que puede pedir depende de lo que se le deja en este momento
     private fun atender(id: String, permisos: Set<Permiso>, que: String, d: org.json.JSONObject): org.json.JSONObject = when {
         que.startsWith("control.") -> if (Permiso.CONTROL in permisos) control.atender(id, que, d) else throw ErrorRemoto("SIN_PERMISO")
+        que.startsWith("fiesta.") -> if (Permiso.FIESTA in permisos) fiesta.atender(id, que, d) else throw ErrorRemoto("SIN_PERMISO")
         que == "biblioteca.portada" && Permiso.BIBLIOTECA !in permisos -> biblioteca.portadaPrestada(id, d)
         que.startsWith("biblioteca.") -> if (Permiso.BIBLIOTECA in permisos) biblioteca.atender(id, que, d) else throw ErrorRemoto("SIN_PERMISO")
         // Cada una mira su permiso: «lista» lo pide quien baja, y «toma» lo dice quien envía
@@ -133,6 +137,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
         biblioteca.alCambiar(f)
         envios.alCambiar(f)
         temporales.alCambiar(f)
+        fiesta.alCambiar(f)
         _estado.update { estadoDe(f, it) }
         principal.post { ponerServicio(f) }
         entorno.oirParaTodos(f.escuchando)
@@ -150,7 +155,13 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     private fun debeSeguir(f: FotoRed) = f.datos.activo && f.escuchando
     internal val debeSeguir: Boolean get() = debeSeguir(foto)
     internal val textoNotificacion: String
-        get() = envios.texto ?: foto.conectados.values.map { it.nombre }.ifEmpty { null }?.joinToString(prefix = "Conectado con ") ?: "Esperando al otro teléfono"
+        get() = envios.texto ?: textoDeLaFiesta() ?: foto.conectados.values.map { it.nombre }.ifEmpty { null }?.joinToString(prefix = "Conectado con ") ?: "Esperando al otro teléfono"
+
+    private fun textoDeLaFiesta(): String? {
+        val f = foto.datos
+        if (f.fiesta) return "Tu fiesta está abierta"
+        return f.emparejados.firstOrNull { Permiso.FIESTA in it.quiero }?.let { "En la fiesta de ${it.nombre}" }
+    }
 
     // ---------- Lo que pide la interfaz ----------
 
@@ -232,13 +243,28 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
 
     // Tarda segundos: en su propio hilo, para que apagar o quitar no esperen
     private fun emparejar(n: Nodo, destino: Destino, permiso: Permiso, codigo: String) {
-        emparejar.execute { avisar(textoDe(runCatching { n.emparejar(destino, permiso, codigo) }.getOrDefault(Resultado.NoAparece))) }
+        emparejar.execute {
+            fun una() = runCatching { n.emparejar(destino, permiso, codigo) }.getOrDefault(Resultado.NoAparece)
+            var r = una()
+            // A una fiesta llegan varios a la vez, y el anfitrión los atiende de uno en uno: se espera el turno
+            var veces = 0
+            while (permiso == Permiso.FIESTA && r is Resultado.Espera && r.segundos <= 5 && veces++ < 8) { Thread.sleep(1_500); r = una() }
+            avisar(if (permiso == Permiso.FIESTA) textoDeFiesta(r) else textoDe(r))
+        }
     }
 
     private fun avisar(texto: String) { principal.post { Toast.makeText(app, texto, Toast.LENGTH_LONG).show() } }
 }
 
 // ---------- Traducir ----------
+
+internal fun textoDeFiesta(r: Resultado): String = when (r) {
+    is Resultado.Listo -> "Ya estás en la fiesta"
+    Resultado.NoAparece -> "No aparece la fiesta. Revisa que estés en el mismo Wi-Fi que quien invita."
+    Resultado.CodigoMal -> "El código no coincide. Pide que te lo digan otra vez."
+    Resultado.Cerrado -> "Esa fiesta ya terminó, o ya no te dejan entrar."
+    else -> textoDe(r)
+}
 
 internal fun textoDe(r: Resultado): String = when (r) {
     is Resultado.Listo -> "Conectado con ${r.nombre}"
@@ -250,6 +276,9 @@ internal fun textoDe(r: Resultado): String = when (r) {
     is Resultado.Espera -> if (r.segundos < 60) "El otro teléfono está ocupado. Prueba en ${r.segundos} s."
         else "Demasiados códigos malos. Prueba en ${(r.segundos + 59) / 60} min."
 }
+
+// Está de paso: se olvida al terminar la fiesta, así que no va en «Mis teléfonos»
+private fun soloDeFiesta(e: Emparejado) = (e.leDejo + e.meDeja + e.quiero).let { it.isNotEmpty() && it.all { p -> p == Permiso.FIESTA } }
 
 internal fun estadoDe(f: FotoRed, antes: EstadoTelefonos): EstadoTelefonos {
     fun con(p: (Emparejado, FotoRed.Conectado) -> Boolean) = f.datos.emparejados.mapNotNull { e -> f.conectados[e.id]?.takeIf { p(e, it) }?.let { Telefono(e.id, e.nombre) } }
@@ -264,7 +293,7 @@ internal fun estadoDe(f: FotoRed, antes: EstadoTelefonos): EstadoTelefonos {
         // Hasta que el otro no dice qué deja, no se sabe
         sinBiblioteca = uso(Permiso.CONTROL)?.takeIf { uso(Permiso.BIBLIOTECA) == null && f.conectados[it.id]?.dicho == true }
             ?.let { if (f.datos.soloCompartir) SinBiblioteca.SOLO_COMPARTIR else SinBiblioteca.OTRA_VERSION },
-        encendida = f.datos.encendida, emparejados = f.datos.emparejados.map { Telefono(it.id, it.nombre) }, conectados = f.conectados.keys.toSet(),
+        encendida = f.datos.encendida, emparejados = f.datos.emparejados.filterNot(::soloDeFiesta).map { Telefono(it.id, it.nombre) }, conectados = f.conectados.keys.toSet(),
         puedoEscuchar = f.datos.emparejados.filter { Permiso.BIBLIOTECA in it.meDeja }.mapTo(HashSet()) { it.id },
         puedoControlar = f.datos.emparejados.filter { Permiso.CONTROL in it.meDeja }.mapTo(HashSet()) { it.id },
         soloCompartir = f.datos.soloCompartir, direccion = f.direcciones.firstOrNull()?.let { if (it.puerto == PUERTO_RED) it.ip.hostAddress else it.texto() },

@@ -94,6 +94,11 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.15.0 Beta" to listOf(
+        "Modo fiesta, en Conectar teléfonos: tu teléfono toca, y tus invitados entran con un QR o un código para poner canciones de tu música o de la suya, y ver la fila.",
+        "Tú decides cuántas puede pedir cada quien, si van por turnos y si las apruebas antes. Al terminar se borra lo que mandaron y los teléfonos se olvidan."
+    ),
+    "Interfaz 0.21.0" to listOf("Las pantallas de la fiesta, animadas: el ajolote con gorro que baila, confeti, y una invitación que se comparte como GIF o como imagen."),
     "Nepantla 0.14.2 Beta" to listOf(
         "Conectar teléfonos: con la pantalla apagada, el teléfono que comparte sigue despierto para mandar las canciones, y si la conexión se corta vuelve en segundos.",
         "Al desconectarse ya no se queda buscando: descansa a los 5 minutos sin nadie, o a los 30 segundos si fue a propósito. Al abrir la app busca otra vez."

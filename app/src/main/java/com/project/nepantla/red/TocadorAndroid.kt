@@ -69,7 +69,7 @@ class TocadorAndroid(private val app: Context, private val temporales: Temporale
     private fun soltar() { oido?.let { it.removeListener(oyente); it.alCambiarModo -= alCambiarModo }; oido = null }
 
     // En el hilo principal, con el reproductor. Recién abierto el servicio puede tardar un poco en existir
-    private fun <T> enPrincipal(que: (ReproductorNepantla) -> T): T {
+    internal fun <T> enPrincipal(que: (ReproductorNepantla) -> T): T {
         val limite = System.nanoTime() + 5_000_000_000
         while (true) {
             val f = CompletableFuture<Result<T>?>()
@@ -117,7 +117,7 @@ class TocadorAndroid(private val app: Context, private val temporales: Temporale
     // ----- Las órdenes -----
 
     @Volatile private var indice: Pair<DatosBiblioteca, MismaCancion<Cancion>>? = null
-    private fun buscador(): MismaCancion<Cancion> {
+    internal fun buscador(): MismaCancion<Cancion> {
         val datos = runBlocking { bibliotecaCargada(app) }
         // Solo cambia cuando cambia la biblioteca
         indice?.takeIf { it.first.porIdPropias === datos.porIdPropias }?.let { return it.second }
