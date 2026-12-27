@@ -41,14 +41,15 @@ adb shell input draganddrop "$X" "$Y1" "$X" "$((Y2 - 40))" 1500; sleep 2; captur
 ver; grep -q "como las acomodaste" "$SALIDA/v.xml" || terminar "No se acomodó la fila"
 [ "$(centro "Acomodar Canción número 7" | cut -d' ' -f2)" -lt "$(centro "Acomodar Canción número 5" | cut -d' ' -f2)" ] || terminar "La canción no quedó arriba"
 tocar "Volver a los turnos"; ver; grep -q "Siguen, por turnos" "$SALIDA/v.xml" || terminar "No volvió a los turnos"
-adb shell cmd media_session dispatch next; sleep 4; adb shell cmd media_session dispatch next; sleep 5; captura "fiesta-6-suena-la-prestada"; sesion
+# La primera pudo acabar sola: se pasa hasta la de Luis, sin contar cuántas
+for _ in 1 2 3; do sesion | grep -q "La que manda Luis" && break; adb shell cmd media_session dispatch next; sleep 4; done; sleep 2; captura "fiesta-6-suena-la-prestada"; sesion
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input swipe 540 700 540 1900 300; sleep 2
 tocar "Compartir invitación" && captura "fiesta-7-invitacion"
 tocar "Compartir animada"; sleep 12; captura "fiesta-8-compartir"
 DATOS="/data/data/$PAQUETE/cache/informes"; adb shell ls -la "$DATOS"; adb pull "$DATOS/Fiesta en Nepantla.gif" "$NEPANTLA_FIESTA/invitacion.gif"
 adb shell input keyevent KEYCODE_BACK; sleep 3; tocar "Atrás"
 # Por la orilla y despacio: empezando sobre un botón, el emulador lento lo tomaba como un toque
-for _ in 1 2 3; do adb shell input swipe 25 1800 25 500 500; done; sleep 2; captura "fiesta-8b-abajo"
+for _ in 1 2 3 4 5 6 7 8; do adb shell input swipe 40 1800 40 500 600; sleep 1; ver && grep -q '"Terminar la fiesta"' "$SALIDA/v.xml" && break; done; adb shell input swipe 40 1800 40 500 600; sleep 2; captura "fiesta-8b-abajo"
 tocar "Terminar la fiesta" && captura "fiesta-9-terminar" && tocar "Terminar"; captura "fiesta-10-termino"; sesion
 touch "$NEPANTLA_FIESTA/terminada"
 espera olvidados 40
