@@ -42,23 +42,26 @@ object CambioDeTema {
         private set
     // Dónde se tocó por última vez, en la ventana de la app
     internal var toque: Offset? = null
-    private var tomando = false
+    // Lo que falta de hacer mientras sale la foto, en su orden: dos toques seguidos no se cruzan
+    private val pendientes = ArrayList<() -> Unit>()
     private val principal = Handler(Looper.getMainLooper())
 
     // Con las animaciones apagadas, o si la foto no sale, el cambio es de golpe: nunca se queda sin hacer
     fun con(context: Context, cambiar: () -> Unit) {
+        if (pendientes.isNotEmpty()) { pendientes += cambiar; return }
         val ventana = actividadDe(context)?.window
         val vista = ventana?.peekDecorView()
-        if (EscalaAnimaciones.scaleFactor == 0f || vista == null || vista.width <= 0 || vista.height <= 0 || tomando || foto != null) return cambiar()
+        if (EscalaAnimaciones.scaleFactor == 0f || vista == null || vista.width <= 0 || vista.height <= 0 || foto != null) return cambiar()
         val copia = try { Bitmap.createBitmap(vista.width, vista.height, Bitmap.Config.ARGB_8888) } catch (e: OutOfMemoryError) { return cambiar() }
-        tomando = true
+        pendientes += cambiar
         var hecho = false
         fun aplicar(b: Bitmap?) {
             if (hecho) return
             hecho = true
-            tomando = false
             foto = b?.asImageBitmap()
-            cambiar()
+            val hacer = pendientes.toList()
+            pendientes.clear()
+            hacer.forEach { it() }
         }
         try {
             PixelCopy.request(ventana, copia, { r -> aplicar(copia.takeIf { r == PixelCopy.SUCCESS }) }, principal)

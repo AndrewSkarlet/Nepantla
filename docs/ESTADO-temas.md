@@ -17,7 +17,7 @@ el editor con el teclado abierto; y abrir un tema que llegó por mensaje.
 **Límites:** «Esquinas» cambia las tarjetas, los botones en grupo, los menús y los diálogos; las portadas y algunas piezas sueltas conservan las suyas. El
 reproductor sigue pintando su fondo con la portada o con el acento del tema. Los colores que significan algo (Hi-Res, errores, avisos) no cambian.
 
-## Segunda parte (app 0.10.0, interfaz 0.14.0). Sin probar en un teléfono
+## Segunda parte (app 0.11.0, interfaz 0.15.0). Sin probar en un teléfono
 
 Andrew, 27 de diciembre de 2026: le gustan los temas y quiere que hagan más. Pidió que cambien la barra de reproducción «y eso», una animación al cambiar, fuente
 propia, las variantes, y las barritas como las de «Velocidad y tono». Los cinco sencillos se quedan como están. Las variantes, «sin copiar, solo que se parezcan

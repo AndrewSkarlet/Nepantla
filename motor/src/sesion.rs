@@ -1705,12 +1705,17 @@ impl Vigia {
             if x > self.xruns {
                 let (quien, fuente) = s.backend().contador();
                 let nuevos = x - self.xruns;
-                let espera = flujo.and_then(|f| f.espera_del_corte_ms());
-                let texto = match espera {
-                    Some(ms) => format!("El DAC se quedó sin música ({nuevos} {}): Nepantla tardó {ms} ms en mandarle más, y tenía para {}", if nuevos == 1 { "vez" } else { "veces" }, crate::usb::exclusivo::BUFER_MS),
+                let corte = flujo.and_then(|f| f.ultimo_corte());
+                let texto = match corte {
+                    Some(c) => {
+                        let dato = |x: Option<u32>| x.map_or("no se sabe".to_string(), |n| n.to_string());
+                        format!("El DAC se quedó sin música ({nuevos} {}): Nepantla tardó {} ms en mandarle más, y tenía para {}. Milisegundos sin turno de CPU: {}. Lecturas de memoria: {}",
+                            if nuevos == 1 { "vez" } else { "veces" }, c.espera_ms, crate::usb::exclusivo::BUFER_MS, dato(c.sin_turno_ms), dato(c.lecturas_de_memoria))
+                    }
                     None => format!("{quien} reporta {nuevos} subdesbordamientos nuevos"),
                 };
-                s.evento(Modulo::Salida, Nivel::Advertencia, codigo::SUBDESBORDAMIENTO_SISTEMA, texto, Some(json!({"total": x, "fuente": fuente, "espera_ms": espera})));
+                s.evento(Modulo::Salida, Nivel::Advertencia, codigo::SUBDESBORDAMIENTO_SISTEMA, texto, Some(json!({"total": x, "fuente": fuente, "espera_ms": corte.map(|c| c.espera_ms),
+                    "sin_turno_ms": corte.and_then(|c| c.sin_turno_ms), "lecturas_de_memoria": corte.and_then(|c| c.lecturas_de_memoria)})));
                 self.xruns = x;
                 if let Some(b) = flujo.and_then(|f| f.agrandar_bufer()) {
                     let hz = s.frecuencia_salida.load(Relaxed);
@@ -3917,7 +3922,7 @@ mod pruebas {
         struct Flujo(i32);
         impl crate::salida::FlujoActivo for Flujo {
             fn subdesbordamientos_backend(&self) -> Option<i32> { Some(self.0) }
-            fn espera_del_corte_ms(&self) -> Option<u32> { Some(263) }
+            fn ultimo_corte(&self) -> Option<crate::salida::Corte> { Some(crate::salida::Corte { espera_ms: 263, sin_turno_ms: Some(240), lecturas_de_memoria: None }) }
         }
         let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
         s.fijar_plan(Some(PlanSalida { frecuencias_dac: vec![48_000], ..Default::default() }));
@@ -3925,7 +3930,7 @@ mod pruebas {
         let mut v = Vigia::nuevo();
         for cortes in [2, 2, 0, 1] { v.revisar_ya(&s, Some(&Flujo(cortes)), 0); }
         let textos: Vec<_> = registro().de_sesion(s.id).iter().filter(|e| e.codigo == codigo::SUBDESBORDAMIENTO_SISTEMA).map(|e| e.descripcion.clone()).collect();
-        assert_eq!(textos, ["El DAC se quedó sin música (2 veces): Nepantla tardó 263 ms en mandarle más, y tenía para 200", "El DAC se quedó sin música (1 vez): Nepantla tardó 263 ms en mandarle más, y tenía para 200"]);
+        assert_eq!(textos, ["2 veces", "1 vez"].map(|n| format!("El DAC se quedó sin música ({n}): Nepantla tardó 263 ms en mandarle más, y tenía para 200. Milisegundos sin turno de CPU: 240. Lecturas de memoria: no se sabe")));
         let f = s.foto();
         assert_eq!((f["backend"].as_str(), s.ruta_salida()["ruta"].as_str()), (Some("USB_EXCLUSIVO"), Some("USB_EXCLUSIVO")));
         assert!(!f["metricas"].to_string().contains("AAudio"), "{}", f["metricas"]);

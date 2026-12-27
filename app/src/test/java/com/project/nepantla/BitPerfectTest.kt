@@ -23,6 +23,16 @@ class BitPerfectTest {
         for (c in listOf(null, cadena(null), cadena("null"), cadena("[]", backend = "AAUDIO_NATIVO"))) assertNull(estadoBitPerfect(c, "KT").intacta)
     }
 
+    @Test fun `XMixed dice que solo la procesa Nepantla, y no que llegue intacta`() {
+        val e = estadoXMixed(cadena("""["ECUALIZADOR","VOLUMEN_PAREJO"]"""), "KT")
+        assertTrue(e.afirma)
+        assertEquals("Va directo a KT, sin pasar por el audio de Android. Nepantla le aplica: ecualizador, volumen parejo.", e.detalle)
+        assertTrue("no le cambia nada" in estadoXMixed(cadena("[]"), "KT").detalle)
+        assertTrue("No se sabe" in estadoXMixed(cadena(null), "KT").detalle)
+        // Sin canción, o por Android, no se afirma
+        for (c in listOf(null, cadena("[]", backend = "AAUDIO_NATIVO"))) assertEquals(false, estadoXMixed(c, "KT").afirma)
+    }
+
     @Test fun `dice por qué no`() {
         assertEquals("KT no tiene 192 kHz: Nepantla la convierte a 96 kHz.", motivo("""["REMUESTREO"]"""))
         assertEquals("La canción es de 24 bits y se redondea a 16 bits, lo que recibe KT.", motivo("""["FORMATO"]""", formato = "ENTERO_16"))

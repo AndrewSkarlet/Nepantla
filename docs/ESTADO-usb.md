@@ -1,4 +1,4 @@
-# Estado de USB exclusivo (motor 0.38.0)
+# Estado de USB exclusivo (motor 0.38.1)
 
 Al **26 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Fuera de la RC, por decisión de Andrew (25 dic 2026). Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
 
@@ -96,6 +96,9 @@ Motorola con el KT, Nepantla 0.8.0 Beta y motor 0.37.0:
   cuándo Nepantla entra y sale de la pantalla (`APP_AL_FRENTE`, `APP_ATRAS`).
 - **Ecualizador encendido y plano**: el motor lo salta y la música sale exacta, comprobado de punta a punta con una salida de mentira (`por_usb_un_ecualizador_encendido_y_plano_no_toca_nada`). Un preamp
   manual distinto de 0 dB sí la cambia. También la cambian el volumen parejo, el crossfeed, el crossfade, la velocidad, el tono, y remuestrear si el DAC no tiene la frecuencia.
+- Más datos de Andrew (26 dic): no pasa siempre. Con la app abierta y la pantalla encendida, no; sí al volver después de un rato fuera o al sacar las ventanas
+  recientes, sobre todo si el teléfono se traba. **Falta saber si fue con la 0.37.0 (50 ms) o con la 0.37.1 (200 ms).** Desde la 0.38.1, cada corte dice cuánto
+  esperó el hilo un turno de CPU y cuántas veces hubo que traer su memoria del almacenamiento. Si ninguna lo explica, el aviso del USB llegó tarde.
 - Un corte se repetía en el registro de la canción siguiente si se abría otra sesión, como si fuera nuevo. Corregido en la 0.37.1.
 
 ## Botón de bit perfect (interfaz 0.13.0)
@@ -103,11 +106,13 @@ Motorola con el KT, Nepantla 0.8.0 Beta y motor 0.37.0:
 En Ajustes › Audio y salida. **Sin probar en un teléfono.**
 
 - Los ajustes no se borran ni se guardan cambiados: solo dejan de regir mientras está encendido. Siempre empieza apagado, como el USB exclusivo, y con el volumen bajo.
-- Si el modo exclusivo ya estaba encendido desde Depuración, al apagar bit perfect sigue encendido. Si lo encendió el botón, se suelta el DAC, con lo mismo de siempre en los MediaTek.
+- Si BitperfectXMixed ya estaba encendido, al apagar bit perfect se vuelve a él. Si lo encendió el botón, se suelta el DAC, con lo mismo de siempre en los MediaTek.
 - Core dice por cada canción si llega intacta (`cadena.cambios`). No llega: si el DAC no tiene su frecuencia o sus bits, si es DSD o de un formato con pérdida, si tiene más de dos canales, o si el volumen
   lo tiene que bajar Nepantla.
 - **En dorado mientras está encendido** (Andrew, 26 dic 2026). Creía que ya había una propiedad para eso: no apareció ninguna en el código ni en su historial, y se usa el ámbar de Nepantla (`AMBAR_NEPANTLA`).
-- **«BitperfectXMixed» y «Nativo»** (Andrew, 26 dic 2026): se ven desactivados, con «Próximamente», para teléfonos con un DAC interno dedicado. Se leyeron como dos opciones. Falta que diga qué hace cada una.
+- **«BitperfectXMixed»** (Andrew, 26 dic 2026; interfaz 0.14.0): directo al DAC con todos los ajustes permitidos. Afirma que al audio solo lo procesó Nepantla, no que llegue intacto, y solo lo dice
+  con una canción que va por USB. Es el modo exclusivo que estaba en Depuración: el interruptor de allá se quitó. No se puede tener a la vez que Bit perfect, y pasar de uno a otro no suelta el DAC.
+- **«Nativo»** (Andrew, 26 dic 2026): desactivado, con «Próximamente», para teléfonos con un DAC interno dedicado.
 - Reemplaza el interruptor «Regla de BitPerfect (prueba)».
 
 ## Cómo suena (bloque 2)
@@ -129,7 +134,7 @@ En Ajustes › Audio y salida. **Sin probar en un teléfono.**
 
 **Sin los audífonos puestos la primera vez.** Ajustes › Nepantla Depuración › DAC USB:
 
-1. Encender «Modo exclusivo» y dar play. Acercarse poco a poco: debe oírse bajo.
+1. Encender «BitperfectXMixed» (Ajustes › Audio y salida) y dar play. Acercarse poco a poco: debe oírse bajo.
 2. Subir y bajar con las teclas y con la barra. Pausar, saltar, cambiar de canción, y apagar la pantalla unos minutos: sin cortes ni ruidos.
 3. Poner seguidas una de 44.1 kHz, otra de 48 y, en el KT, una de 96: la fila «Ahora» dice la de cada una, suenan a su velocidad y el volumen no salta.
 4. Desconectar el DAC con la música sonando: pausa, y nada sale por la bocina.

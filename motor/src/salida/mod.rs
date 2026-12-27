@@ -399,12 +399,22 @@ impl<T> Retirados<T> {
     }
 }
 
+/// Un corte del USB exclusivo: cuánto tardó el audio, y lo que Linux dice del hilo que lo manda. None = no se pudo leer
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Corte {
+    pub espera_ms: u32,
+    /// Lo que esperó un procesador libre
+    pub sin_turno_ms: Option<u32>,
+    /// Veces que hubo que traer su memoria del almacenamiento
+    pub lecturas_de_memoria: Option<u32>,
+}
+
 /// Flujo abierto y sonando. Se cierra al soltarlo (Drop).
 pub trait FlujoActivo {
     /// Subdesbordamientos que reporta el sistema (AAudio). None si no se puede consultar.
     fn subdesbordamientos_backend(&self) -> Option<i32>;
-    /// Cuánto tardó el audio en el último corte, si se midió. Solo en USB exclusivo
-    fn espera_del_corte_ms(&self) -> Option<u32> { None }
+    /// El último corte, si se midió. Solo en USB exclusivo
+    fn ultimo_corte(&self) -> Option<Corte> { None }
     /// Hubo cortes del lado de Android: agranda el búfer de AAudio una ráfaga. None si ya no cabe más
     /// o no se puede. Lo llama solo el hilo de la sesión.
     fn agrandar_bufer(&self) -> Option<BuferAgrandado> { None }
