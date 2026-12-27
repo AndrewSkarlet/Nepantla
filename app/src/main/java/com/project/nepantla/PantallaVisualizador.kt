@@ -77,6 +77,8 @@ import kotlinx.coroutines.withContext
 
 // Lo que ocupan los controles de abajo: lo que un visualizador ponga ahí va encima de ellos
 internal val ESPACIO_CONTROLES = 176.dp
+// Y sin ellos
+internal val VU_SOLO = 36.dp
 
 private const val CONTROLES_VISIBLES_MS = 4_000L
 private const val AVISO_MS = 3_500L
@@ -111,7 +113,8 @@ fun PantallaVisualizador(estado: EstadoReproductor, acciones: AccionesReproducto
         val elegirImagen = rememberSelectorDeImagen()
         val context = LocalContext.current
         var opciones by remember { mutableStateOf(false) }
-        val paginas = rememberPagerState { cuales.size }
+        val paginas = rememberPagerState(cuales.indexOf(AjustesVisual.elegido).coerceAtLeast(0)) { cuales.size }
+        LaunchedEffect(paginas.settledPage) { cuales.getOrNull(paginas.settledPage)?.let(AjustesVisual::elegir) }
         var controles by remember { mutableStateOf(true) }
         // Cada toque en un control vuelve a contar
         var toques by remember { mutableIntStateOf(0) }
@@ -127,7 +130,7 @@ fun PantallaVisualizador(estado: EstadoReproductor, acciones: AccionesReproducto
                 ) { controles = !controles }
             ) { i ->
                 when (cuales[i]) {
-                    Visualizador.IMAGEN -> VisualizadorImagen(musica, estado.idActual, controles) {
+                    Visualizador.IMAGEN -> VisualizadorImagen(musica, estado.idActual, if (controles) ESPACIO_CONTROLES else VU_SOLO) {
                         if (AjustesVisual.letra && aviso == null) LetraConRitmo(cancion, estado, musica)
                     }
                     Visualizador.AGUJERO -> VisualizadorAgujero(musica)
@@ -152,7 +155,7 @@ fun PantallaVisualizador(estado: EstadoReproductor, acciones: AccionesReproducto
             HojaConTitulo(actual.titulo, onCerrar = { opciones = false }) {
                 GrupoDeFilas(lados = 0.dp) {
                     if (actual == Visualizador.IMAGEN) opcionesDeImagen(context, elegirImagen)
-                    opcionRetraso()
+                    opcionesDeTodos()
                 }
             }
         }
@@ -225,7 +228,7 @@ private fun PantallaLimpiaYEncendida() {
 
 // Mide mientras se ve: con la app detrás o la pantalla apagada, Core no analiza nada
 @Composable
-private fun rememberMusicaVisible(estado: EstadoReproductor): MusicaVisible {
+internal fun rememberMusicaVisible(estado: EstadoReproductor): MusicaVisible {
     val context = LocalContext.current
     val musica = remember { MusicaVisible() }
     val id = estado.idActual

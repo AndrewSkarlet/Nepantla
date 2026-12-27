@@ -172,7 +172,13 @@ object MotorNepantla {
     fun siguienteGolpe(adelantoMs: Int): Int = if (!disponible) -100 else runCatching { nativeSiguienteGolpe(adelantoMs) }.getOrDefault(-100)
 
     // Los visualizadores (MusicaVisible.kt). Encendido, Core mide lo que suena; el sonido no cambia
-    fun visual(si: Boolean) { if (disponible) runCatching { nativeVisual(si) } }
+    // Se cuentan: al pasar del reproductor a la pantalla completa, el que se va no debe apagar al que llega
+    fun visual(si: Boolean) {
+        val antes = mirando
+        mirando = (mirando + if (si) 1 else -1).coerceAtLeast(0)
+        if (disponible && (antes > 0) != (mirando > 0)) runCatching { nativeVisual(mirando > 0) }
+    }
+    private var mirando = 0
 
     // Llena `destino` (NUMEROS_VISUALES) con lo que se oye ahora. false = no suena nada
     fun cuadroVisual(destino: FloatArray): Boolean = disponible && runCatching { nativeCuadroVisual(destino) }.getOrDefault(false)

@@ -80,6 +80,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -107,9 +108,9 @@ private const val RENGLONES = BANDAS_VISUALES / COLUMNAS
 // Qué banda le da color a cada parte. Revueltas: en orden, los graves quedarían todos en una orilla
 internal val BANDA_DE_CADA_PARTE: IntArray = IntArray(BANDAS_VISUALES) { (it * 7 + 3) % BANDAS_VISUALES }
 
-// `encima`: lo que va en medio de la imagen (la letra)
+// `espacioAbajo`: lo que ocupan los controles. `encima`: lo que va sobre la imagen, arriba de los VU (la letra)
 @Composable
-internal fun VisualizadorImagen(musica: MusicaVisible, idCancion: Long?, controles: Boolean, encima: @Composable () -> Unit) {
+internal fun VisualizadorImagen(musica: MusicaVisible, idCancion: Long?, espacioAbajo: Dp, encima: @Composable () -> Unit) {
     val context = LocalContext.current
     // La que se escogió; sin ella, la portada de la canción que suena
     val imagen by produceState<ImageBitmap?>(null, ImagenVisual.version, idCancion, Caratulas.version) {
@@ -118,22 +119,20 @@ internal fun VisualizadorImagen(musica: MusicaVisible, idCancion: Long?, control
     val esquema = MaterialTheme.colorScheme
     // Una canción sin portada: los colores de la app
     val sinPortada = remember(esquema.primary, esquema.tertiary) { Brush.linearGradient(listOf(lerp(Color.Black, esquema.primary, 0.55f), Color.Black, lerp(Color.Black, esquema.tertiary, 0.45f))) }
-    // Sin controles, los VU bajan a su lugar
-    val abajo by animateDpAsState(if (controles) ESPACIO_CONTROLES else 36.dp, tween(450), label = "lugarDelVu")
+    // Sin controles, los VU bajan
+    val abajo by animateDpAsState(espacioAbajo, tween(450), label = "lugarDelVu")
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Crossfade(imagen, animationSpec = tween(700), label = "imagen") { i -> if (i != null) ImagenConRitmo(i, musica) else Box(Modifier.fillMaxSize().background(sinPortada)) }
         // Oscuro abajo: los VU y los controles se leen con cualquier imagen
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))))
         if (AjustesVisual.particulas != TipoParticula.NINGUNA) CapaDeParticulas(musica, AjustesVisual.particulas)
-        Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = abajo).widthIn(max = 400.dp).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            VuDeAguja("L", musica, 0, Modifier.weight(1f))
-            VuDeAguja("R", musica, 1, Modifier.weight(1f))
+        Column(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 96.dp, bottom = abajo), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = BiasAlignment(0f, 0.3f)) { encima() }
+            Row(Modifier.widthIn(max = 400.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                VuDeAguja("L", musica, 0, Modifier.weight(1f))
+                VuDeAguja("R", musica, 1, Modifier.weight(1f))
+            }
         }
-        // Un poco arriba del centro, para no quedar pegada a los VU
-        Box(Modifier.align(BiasAlignment(0f, -0.12f))) { encima() }
     }
 }
 
@@ -168,7 +167,7 @@ internal fun LetraConRitmo(cancion: Cancion?, estado: EstadoReproductor, musica:
     AnimatedContent(
         linea,
         // Late apenas con la música
-        modifier = Modifier.padding(horizontal = 28.dp).graphicsLayer { musica.cuadro; val e = 1f + 0.035f * musica.empuje; scaleX = e; scaleY = e },
+        modifier = Modifier.padding(horizontal = 4.dp).graphicsLayer { musica.cuadro; val e = 1f + 0.035f * musica.empuje; scaleX = e; scaleY = e },
         transitionSpec = {
             (fadeIn(tween(380)) + slideInVertically(tween(620, easing = ENTRA_LINEA)) { it * 3 / 4 } + scaleIn(tween(620, easing = ENTRA_LINEA), initialScale = 0.82f)) togetherWith
                 (fadeOut(tween(260)) + slideOutVertically(tween(380)) { -it / 2 } + scaleOut(tween(380), targetScale = 1.06f)) using SizeTransform(clip = false)

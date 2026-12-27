@@ -47,6 +47,11 @@ for v in imagen agujero bandas; do
   adb shell dumpsys gfxinfo $PAQUETE | grep -E "Total frames|Janky frames:|50th|90th" ; adb shell dumpsys gfxinfo $PAQUETE reset > /dev/null
   adb shell input swipe 950 900 100 900 2500; sleep 6
 done
+# «Siempre activado»: en el reproductor, con los controles y a los 5 segundos sin ellos
+adb shell input tap 540 700; sleep 1; tocar "Opciones del visualizador"; tocar "Siempre activado"; captura "siempre-opcion"
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 0.3; adb shell input keyevent KEYCODE_BACK; sleep 1; captura "siempre-1-controles"
+sleep 9; captura "siempre-2-solo"; adb shell input tap 540 700; sleep 1; captura "siempre-3-tocado"
+tocar "Más opciones" && tocar "Visualizador"
 # En pausa todo baja y los controles se quedan
 adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 3; captura "bandas-4-pausa"
 # Un atrás avisa; el segundo sale

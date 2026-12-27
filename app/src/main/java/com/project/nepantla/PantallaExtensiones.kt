@@ -44,7 +44,7 @@ internal fun AjustesExtensiones() {
         }
     }
     if (Extensiones.encendida(Visualizador.IMAGEN)) SeccionDeFilas("Tu imagen") { opcionesDeImagen(context, elegirImagen) }
-    if (Extensiones.visualizadores.isNotEmpty()) SeccionDeFilas("Todos los visualizadores") { opcionRetraso() }
+    if (Extensiones.visualizadores.isNotEmpty()) SeccionDeFilas("Todos los visualizadores") { opcionesDeTodos() }
     TarjetaFuncion("Cómo se ven") {
         Parrafo("En el reproductor, toca los tres puntos y luego «Visualizador». Desliza a los lados para cambiar entre los que tengas encendidos.")
         Parrafo("Solo miran la música: no cambian cómo suena. La pantalla se queda encendida mientras uno está abierto, así que gastan más batería.")
@@ -107,7 +107,22 @@ internal fun FilasDeSeccion.opcionesDeImagen(context: Context, elegirImagen: () 
     }
 }
 
-internal fun FilasDeSeccion.opcionRetraso() = fila("retraso") {
+internal fun FilasDeSeccion.opcionesDeTodos() {
+    fila("siempre") {
+        FilaInterruptor(
+            "Siempre activado", "Se ve en el reproductor, y a los 5 segundos sin tocar se desvanecen los controles. Gasta más batería", AjustesVisual.siempre, icono = R.drawable.ic_sparkle
+        ) { AjustesVisual.cambiarSiempre(it) }
+    }
+    val cuales = Extensiones.visualizadores
+    if (AjustesVisual.siempre && cuales.size > 1) fila("cual") {
+        FilaControl("Cuál se ve en el reproductor") {
+            GrupoOpciones(cuales.map { Opcion(it.titulo) }, cuales.indexOf(AjustesVisual.elegido)) { AjustesVisual.elegir(cuales[it]) }
+        }
+    }
+    opcionRetraso()
+}
+
+private fun FilasDeSeccion.opcionRetraso() = fila("retraso") {
     FilaControl("Retrasar el dibujo", "Súbelo si lo ves antes de oírlo. Con Bluetooth o un DAC puede hacer falta.", "${AjustesVisual.retrasoMs} ms") {
         Slider(
             AjustesVisual.retrasoMs.toFloat(), { AjustesVisual.cambiarRetraso((it / PASO_RETRASO).roundToInt() * PASO_RETRASO) },

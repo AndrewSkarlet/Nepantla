@@ -8,7 +8,7 @@ ejemplo público para que otros entiendan cómo se hace y se empaqueta una.
 - **Las que trae la app** se encienden en Ajustes › Extensiones. De fábrica, apagadas. Hoy son los visualizadores.
 - **Las de otras apps** son una APK aparte. Nepantla las enseña en esa misma página y las abre, y no les da datos ni permisos: [EXTENSIONES.md](EXTENSIONES.md).
 
-## Visualizadores (app 0.18.0, interfaz 0.24.0, motor 0.41.2)
+## Visualizadores (app 0.19.0, interfaz 0.25.0, motor 0.41.2)
 
 Se abren desde los tres puntos del reproductor, a pantalla completa. Tocar esconde los controles; deslizar cambia de uno a otro. Atrás dos veces para salir.
 
@@ -28,6 +28,8 @@ El aviso no debe quedarse fijo: aparece al entrar, dice cómo salir y se quita.
 - **El adelanto:** un golpe se dibujaba hasta 21 ms antes de oírse, porque se fechaba con el centro de su ventana. Corregido, con prueba. Lo que un DAC o unos audífonos tarden y no digan a
   Android no se puede saber: para eso está «Retrasar el dibujo» (0 a 400 ms).
 - **La voz es aproximada:** 300 a 3000 Hz de la mezcla, como en la vibración.
+- **«Siempre activado»** (Andrew, 27 dic 2026; apagado de fábrica): el último visualizador que se vio va en el reproductor, detrás de los controles. A los 5 segundos sin tocar se
+  desvanecen, y al tocar regresan. No en pausa, con la letra abierta, con un menú, con TalkBack ni al controlar otro teléfono. Si la canción tiene video, va el video.
 - **La imagen que no cambiaba:** la guardaba la barra de arriba, que se esconde a los 4 segundos, y al esconderse cancelaba el guardado. Ahora la guarda la app.
 - **El aviso equivocado:** el USB exclusivo también se anuncia a Android como salida remota. Que se controla otro teléfono lo dice `EstadoReproductor.enOtroTelefono`.
 - El agujero negro es un programa AGSL, que pide Android 13. Antes va uno más sencillo, con formas. Se dibuja en 0.9 megapixeles y se estira, para gastar menos.

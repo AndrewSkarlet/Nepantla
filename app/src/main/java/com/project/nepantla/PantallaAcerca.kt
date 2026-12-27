@@ -94,6 +94,8 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.19.0 Beta" to listOf("«Siempre activado», para los visualizadores: el que escojas se ve en el reproductor. Viene apagado, en Ajustes › Extensiones y en las opciones del visualizador."),
+    "Interfaz 0.25.0" to listOf("Con «Siempre activado», a los 5 segundos sin tocar se desvanecen los controles y queda solo el visualizador. Tócalo para que vuelvan."),
     "Nepantla 0.18.0 Beta" to listOf(
         "Visualizador «Tu imagen»: escoges si se mueve con los graves, la voz o todo; partículas (fuego, chispas, lluvia, arena o nieve), y la letra, si está sincronizada.",
         "Sin una imagen tuya usa la portada de cada canción, y puedes volver a ella. La imagen que escoges ya se ve al momento: antes se podía quedar la anterior.",

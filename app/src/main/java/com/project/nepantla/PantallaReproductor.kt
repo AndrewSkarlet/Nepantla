@@ -39,6 +39,7 @@ import android.media.MediaRouter2
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.flow.collectLatest
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -144,15 +145,18 @@ fun PantallaReproductor(
     val videoCancion = rememberVideoDeCancion(estado)
     val conVideo = videoCancion != null && PreferenciasVisuales.videoCancion
     var tamanoVideo by remember(videoCancion) { mutableStateOf<IntSize?>(null) }
-    // Solo el video, sin nada encima
-    var soloVideo by remember(conVideo) { mutableStateOf(false) }
+    // «Siempre activado»: el visualizador va en ese mismo lugar. Si la canción tiene video, manda el video
+    val visual = AjustesVisual.elegido.takeIf { AjustesVisual.siempre && !conVideo && !estado.enOtroTelefono && id != null }
+    val conFondoVivo = conVideo || visual != null
+    // Solo el video o el visualizador, sin nada encima
+    var soloVideo by remember(conFondoVivo) { mutableStateOf(false) }
     BackHandler(enabled = soloVideo) { soloVideo = false }
-    val enTarjeta = delTema.portada == PortadaTema.TARJETA && !conVideo
+    val enTarjeta = delTema.portada == PortadaTema.TARJETA && !conFondoVivo
 
     // Esquema del reproductor: el color de la portada en la versión del tema actual.
     // Oscuro: igual que siempre. Claro: superficies blancas teñidas, textos oscuros.
     // Sobre un video, siempre oscuro: es lo que se lee con cualquier imagen detrás
-    val temaOscuro = conVideo || MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
+    val temaOscuro = conFondoVivo || MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
     // Sin portada, su cuadro de color hace de portada: imagen, fondo y colores
     val tituloMarcador = estado.titulo ?: ""
     val marcador by produceState<ImageBitmap?>(initialValue = null, idPortada, tituloMarcador) {
@@ -183,7 +187,7 @@ fun PantallaReproductor(
         onDispose { EstadoUI.reproductorIconosOscuros = false }
     }
     // El texto sin color propio usa el de la app, que de día es negro: sobre un video no se leería
-    TemaDelReproductor(esquema, if (conVideo) esquema.onSurface else LocalContentColor.current) {
+    TemaDelReproductor(esquema, if (conFondoVivo) esquema.onSurface else LocalContentColor.current) {
 
     // Color de la parte de abajo del reproductor: con él se pinta un fondo que se
     // extiende por DEBAJO del borde inferior. Cuando el resorte rebota hacia arriba
@@ -191,10 +195,10 @@ fun PantallaReproductor(
     val conPortada = PreferenciasVisuales.fondoConPortada
     val negro = fondoNegroPuro(temaOscuro, PreferenciasVisuales.amoled, conPortada)
     // El fondo liso o degradado de un tema. null: la portada, como siempre
-    val liso = if (conVideo || (delTema.fondo ?: FondoReproductorTema.PORTADA) == FondoReproductorTema.PORTADA) null
+    val liso = if (conFondoVivo || (delTema.fondo ?: FondoReproductorTema.PORTADA) == FondoReproductorTema.PORTADA) null
         else if (negro) Color.Black else (fondoDeTema(temaOscuro) ?: esquema.surface).copy(alpha = 1f)
     val fondoInferior = when {
-        conVideo -> Color.Black
+        conFondoVivo -> Color.Black
         liso != null -> liso
         !temaOscuro -> superficieClara
         negro -> Color.Black
@@ -202,7 +206,18 @@ fun PantallaReproductor(
         // Base oscura + velo inferior (0.65) del modo normal
         else -> lerp(lerp(semilla ?: primarioTema, Color.Black, 0.82f), Color.Black, 0.65f)
     }
-    HojaDeslizable(fondoInferior, onCerrar) {
+    // Con «Siempre activado», 5 segundos sin tocar nada y se queda solo el visualizador. En pausa, con la letra o con algo abierto, no
+    val toques = remember { mutableIntStateOf(0) }
+    val ocupado = verLetras || menuAbierto || salidaAbierta || diagnosticoAbierto || ecualizadorAbierto || eligiendoRepeticion || dialogo != null || anadiendoALista != null || arrastreProgreso != null
+    LaunchedEffect(visual != null, soloVideo, ocupado, estado.reproduciendo) {
+        // Con TalkBack los controles se buscan sin tocarlos
+        val conTalkBack = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+        if (visual != null && !soloVideo && !ocupado && estado.reproduciendo && !conTalkBack) snapshotFlow { toques.intValue }.collectLatest { delay(SOLO_VISUAL_MS); soloVideo = true }
+    }
+    HojaDeslizable(fondoInferior, onCerrar, Modifier.pointerInput(Unit) {
+        // Solo mira que se tocó: no le quita el toque a nadie
+        awaitPointerEventScope { while (true) { awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial); toques.intValue++ } }
+    }) {
         // Dos estilos de portada (Ajustes > Portada del reproductor):
         //  · Normal: fondo con la portada desenfocada + portada que se desvanece.
         //  · Ligera: una sola imagen + degradados (para teléfonos con GPU modesta).
@@ -213,6 +228,9 @@ fun PantallaReproductor(
         val salePortada = fadeOut(tween(260)) + scaleOut(tween(300), targetScale = 0.96f)
         if (conVideo) {
             FondoDeVideo(videoCancion!!, estado, idPortada, marcador, tamanoVideo, altoControles, soloVideo, verLetras) { tamanoVideo = it }
+        } else if (visual != null) {
+            // A pantalla completa hay otro encima: dos a la vez solo gastan
+            FondoVisual(visual.takeIf { dialogo != DialogoReproductor.VISUALIZADOR }, estado, cancionActual, altoControles, soloVideo, verLetras)
         } else if (AjustesAudio.portadaLigera && !enTarjeta) {
             // ----- Fondo liso (una sola capa de imagen en toda la pantalla) -----
             // El color de abajo sale del borde inferior de la portada, oscurecido; así la
@@ -334,8 +352,8 @@ fun PantallaReproductor(
         if (!verLetras) ZonaFavoritoPortada(
             id = id,
             colecciones = colecciones,
-            alTocar = if (conVideo) ({ soloVideo = true }) else null,
-            modifier = (if (enTarjeta || conVideo) Modifier.fillMaxSize().padding(bottom = with(androidx.compose.ui.platform.LocalDensity.current) { altoControles.toDp() })
+            alTocar = if (conFondoVivo) ({ soloVideo = true }) else null,
+            modifier = (if (enTarjeta || conFondoVivo) Modifier.fillMaxSize().padding(bottom = with(androidx.compose.ui.platform.LocalDensity.current) { altoControles.toDp() })
                 else Modifier.fillMaxWidth().aspectRatio(0.80f))
                 .align(Alignment.TopCenter)
         )
@@ -814,12 +832,12 @@ internal val FormaGalleta7: Shape by lazy {
 // caja de afuera (no se mueve) y lo que baja es la de adentro. `fondoInferior` se extiende por DEBAJO del borde: es lo que
 // asoma si el resorte rebota al abrir.
 @Composable
-internal fun HojaDeslizable(fondoInferior: Color, onCerrar: () -> Unit, contenido: @Composable BoxScope.() -> Unit) {
+internal fun HojaDeslizable(fondoInferior: Color, onCerrar: () -> Unit, modifier: Modifier = Modifier, contenido: @Composable BoxScope.() -> Unit) {
     val scope = rememberCoroutineScope()
     val bajada = remember { Animatable(0f) }
     val onCerrarActual by rememberUpdatedState(onCerrar)
     Box(
-        Modifier
+        modifier
             .fillMaxSize()
             .drawBehind {
                 drawRect(fondoInferior, topLeft = Offset(0f, size.height * 0.5f), size = Size(size.width, size.height))
@@ -1126,18 +1144,62 @@ internal fun FondoDeTema(id: Long?, liso: Color, degradado: Boolean, oscuro: Boo
     })
 }
 
+private const val SOLO_VISUAL_MS = 5_000L
+
+// El visualizador detrás de los controles, y a pantalla completa cuando se van. `cual` null: solo el fondo negro
+@Composable
+private fun FondoVisual(cual: Visualizador?, estado: EstadoReproductor, cancion: Cancion?, altoControles: Int, solo: Boolean, conLetra: Boolean) {
+    PantallaDeSoloVer(solo && estado.reproduciendo, sinBarras = solo)
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (cual != null) {
+            val musica = rememberMusicaVisible(estado)
+            val abajo = with(androidx.compose.ui.platform.LocalDensity.current) { altoControles.toDp() }
+            when (cual) {
+                Visualizador.IMAGEN -> VisualizadorImagen(musica, estado.idActual, if (solo) VU_SOLO else abajo) { if (AjustesVisual.letra && !conLetra) LetraConRitmo(cancion, estado, musica) }
+                Visualizador.AGUJERO -> VisualizadorAgujero(musica)
+                Visualizador.BANDAS -> VisualizadorBandas(musica)
+            }
+        }
+        VeloDeControles(solo, conLetra)
+    }
+}
+
+// Que no se apague la pantalla y, si se pide, sin las barras de Android
+@Composable
+private fun PantallaDeSoloVer(encendida: Boolean, sinBarras: Boolean) {
+    val vista = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(vista, encendida) {
+        vista.keepScreenOn = encendida
+        onDispose { vista.keepScreenOn = false }
+    }
+    if (sinBarras) DisposableEffect(vista) {
+        val barras = (vista.context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, vista) }
+        barras?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        barras?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        onDispose { barras?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+
+// Oscuro donde van la barra y los controles, para que se lean con cualquier imagen detrás
+@Composable
+private fun VeloDeControles(solo: Boolean, conLetra: Boolean) {
+    val velo by animateFloatAsState(if (solo) 0f else 1f, tween(300), label = "veloDeControles")
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = velo }.background(
+            if (conLetra) SolidColor(Color.Black.copy(alpha = 0.62f))
+            else Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.5f), 0.16f to Color.Transparent, 0.48f to Color.Transparent, 0.72f to Color.Black.copy(alpha = 0.6f), 1f to Color.Black.copy(alpha = 0.82f))
+        )
+    )
+}
+
 // Uno vertical llena la pantalla; uno horizontal va entero, arriba de los controles, sobre la portada difuminada
 @Composable
 private fun FondoDeVideo(
     video: android.net.Uri, estado: EstadoReproductor, idPortada: Long?, respaldo: ImageBitmap?, tamano: IntSize?, altoControles: Int,
     solo: Boolean, conLetra: Boolean, alMedir: (IntSize) -> Unit
 ) {
-    val vista = androidx.compose.ui.platform.LocalView.current
     // Sin los controles se está viendo el video: que no se apague la pantalla
-    DisposableEffect(vista, solo, estado.reproduciendo) {
-        vista.keepScreenOn = solo && estado.reproduciendo
-        onDispose { vista.keepScreenOn = false }
-    }
+    PantallaDeSoloVer(solo && estado.reproduciendo, sinBarras = false)
     val vertical = tamano == null || tamano.height > tamano.width
     val abajo = with(androidx.compose.ui.platform.LocalDensity.current) { altoControles.toDp() }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -1145,13 +1207,7 @@ private fun FondoDeVideo(
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
         // El hueco cambia de golpe y no animado: cada paso obligaría a acomodar otra vez el video
         VideoDeCancion(video, estado, if (vertical || solo) Modifier else Modifier.statusBarsPadding().padding(top = 54.dp, bottom = abajo), alMedir)
-        val velo by animateFloatAsState(if (solo) 0f else 1f, tween(300), label = "veloDelVideo")
-        Box(
-            Modifier.fillMaxSize().graphicsLayer { alpha = velo }.background(
-                if (conLetra) SolidColor(Color.Black.copy(alpha = 0.62f))
-                else Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.5f), 0.16f to Color.Transparent, 0.48f to Color.Transparent, 0.72f to Color.Black.copy(alpha = 0.6f), 1f to Color.Black.copy(alpha = 0.82f))
-            )
-        )
+        VeloDeControles(solo, conLetra)
     }
 }
 
