@@ -3355,6 +3355,11 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
     s.mezclador_sesion.store(mezclador.unwrap_or(0), Relaxed);
     let pista = configurar_pista(&s, token0, abierto, mezclador);
     s.volver_actual(&pista);
+    // Le pidieron parar mientras abría el archivo: la salida puede ser ya de otra canción, y abrirla aquí le cambiaría la frecuencia al DAC
+    if s.parar.load(Relaxed) {
+        s.con_datos(|d| { if d.motivo.is_none() { d.motivo = Some(FinDecodificacion::Detenido.codigo().to_string()); } });
+        return terminar_detenida(&s);
+    }
     let (mut pista, mut salida) = match abrir_para_pista(&s, pista, mezclador, abrir_salida) {
         Ok(o) => o,
         Err(e) => {
@@ -3519,6 +3524,10 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             drenar(&s, &mut salida, &mut vigia, Duration::from_secs(3));
             // Una ráfaga para que el último bloque alcance a sonar
             std::thread::sleep(Duration::from_millis(40));
+            // Como al empezar: si ya le pidieron parar, no abre otra salida
+            if s.parar.load(Relaxed) {
+                break FinDecodificacion::Detenido;
+            }
             vigia.revisar_ya(&s, Some(salida.flujo.as_ref()), 0);
             let t_cierre = Instant::now();
             let frecuencia_anterior = salida.frecuencia;
@@ -3586,11 +3595,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
     s.con_datos(|d| { if d.motivo.is_none() { d.motivo = Some(motivo.to_string()); } });
     let detenido = s.parar.load(Relaxed) || fin == FinDecodificacion::Detenido;
     match fin {
-        _ if detenido => {
-            s.pasar_a(EstadoPipeline::Deteniendo);
-            s.pasar_a(EstadoPipeline::Detenido);
-            s.evento(Modulo::Motor, Nivel::Info, codigo::REPRODUCCION_DETENIDA, "Reproducción detenida", None);
-        }
+        _ if detenido => terminar_detenida(&s),
         FinDecodificacion::FinNormal | FinDecodificacion::ArchivoIncompleto { .. } => {
             s.pasar_a(EstadoPipeline::Completado);
             s.evento(Modulo::Motor, Nivel::Info, codigo::REPRODUCCION_COMPLETADA, "Reproducción completada",
@@ -3603,6 +3608,12 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             s.evento(Modulo::Motor, Nivel::Error, codigo::ERROR_FATAL, "La sesión terminó por un error", Some(json!({"motivo": motivo})));
         }
     }
+}
+
+fn terminar_detenida(s: &Sesion) {
+    s.pasar_a(EstadoPipeline::Deteniendo);
+    s.pasar_a(EstadoPipeline::Detenido);
+    s.evento(Modulo::Motor, Nivel::Info, codigo::REPRODUCCION_DETENIDA, "Reproducción detenida", None);
 }
 
 /// Corre la sesión en Android

@@ -131,6 +131,36 @@ fn a_la_misma_frecuencia_no_se_toca_nada() {
     assert_eq!(visto.lock().unwrap().hechos.len(), hechos);
 }
 
+/// Otra apertura cambió la frecuencia antes de que el hilo empezara: la vuelve a poner y suena a la suya. Antes se quedaba quieta, sin error
+#[test]
+fn si_le_cambian_la_frecuencia_la_vuelve_a_poner() {
+    let correr = |hz: u32| {
+        let (p, visto) = falso(true, usize::MAX);
+        let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+        e.poner_frecuencia(96_000).unwrap();
+        let (mut escritor, mut l) = bufer::crear(48_000, FRECUENCIA);
+        escritor.escribir(&vec![0.5; 20_000], false);
+        let c = Compartido::nuevo(Default::default());
+        c.listo.store(true, Relaxed);
+        let (parar, quieto) = (AtomicBool::new(false), AtomicBool::new(false));
+        std::thread::scope(|h| {
+            let hilo = h.spawn(|| sonar_en(&e, e.salida_de(FRECUENCIA).unwrap(), hz, &mut l, &c, &parar, &quieto));
+            let ini = std::time::Instant::now();
+            while c.posicion_frames.load(Relaxed) < 10_000 && !hilo.is_finished() && ini.elapsed().as_secs() < 5 { std::thread::sleep(Duration::from_millis(1)); }
+            parar.store(true, Relaxed);
+        });
+        let paquetes = visto.lock().unwrap().paquetes.clone();
+        (c.posicion_frames.load(Relaxed), e.hz.load(Relaxed), c.error_backend.load(Relaxed), paquetes)
+    };
+    let (frames, hz, error, paquetes) = correr(48_000);
+    assert!(frames >= 10_000, "no sonó: {frames}");
+    assert_eq!((hz, error), (48_000, 0));
+    assert!(paquetes.iter().all(|p| *p == 48 * 6), "todo a 48 kHz");
+    // Una que el DAC no tiene: se dice, para que la app vuelva a abrir la salida
+    let (frames, _, error, paquetes) = correr(44_100);
+    assert_eq!((frames, error, paquetes.len()), (0, 2, 0));
+}
+
 /// UAC2 a 32 bits y alta velocidad: el reloj se pone en 44.1 kHz, y los paquetes no son todos iguales
 #[test]
 fn con_reloj_propio_y_32_bits() {

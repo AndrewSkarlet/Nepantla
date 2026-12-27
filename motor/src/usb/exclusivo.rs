@@ -421,20 +421,27 @@ pub fn abrir(e: Arc<Exclusivo>, peticion: Peticion, mut lector: Lector, comparti
     let cortes_antes = e.vaciados.load(Relaxed);
     let hilo = std::thread::Builder::new().name("nepantla-usb".into()).spawn(move || {
         if let Some(p) = prioridad_de_audio() { e.prioridad.store(p, Relaxed); }
-        let _uno = e.uno.lock().unwrap_or_else(|x| x.into_inner());
-        // Entra desde el silencio
-        lector.callar();
-        // Otro flujo pudo cambiarla antes de que este empezara: mandar a una distinta sonaría a otra velocidad
-        let r = if e.hz.load(Relaxed) == hz { bombear(&e, &salida, hz, e.puerto.flujo(&salida.extremo).as_mut(), &mut lector, &compartido, &p, &q) } else { Ok(()) };
-        if let Err(Perdido(motivo)) = r {
-            log::warn!("El DAC USB se perdió: {motivo}");
-            e.perdido.store(true, Relaxed);
-            compartido.metricas.errores_salida.fetch_add(1, Relaxed);
-            // 1 = desconectado
-            compartido.error_backend.store(1, Relaxed);
-        }
+        sonar_en(&e, &salida, hz, &mut lector, &compartido, &p, &q);
     }).map_err(|x| ErrorMotor::fatal("USB_SIN_HILO", x.to_string()))?;
     Ok((Box::new(FlujoUsb { exclusivo: e2, cortes_antes, parar, quieto, hilo: Some(hilo) }), info))
+}
+
+/// Lo que hace el hilo del flujo: toma el turno, deja el DAC en su frecuencia y manda la música hasta que le pidan parar
+fn sonar_en(e: &Exclusivo, salida: &Salida, hz: u32, lector: &mut Lector, compartido: &Compartido, parar: &AtomicBool, quieto: &AtomicBool) {
+    let _uno = e.uno.lock().unwrap_or_else(|x| x.into_inner());
+    if parar.load(Relaxed) || !e.vivo.load(Relaxed) { return; }
+    // Entra desde el silencio
+    lector.callar();
+    let falla = |tipo: u64| { compartido.metricas.errores_salida.fetch_add(1, Relaxed); compartido.error_backend.store(tipo, Relaxed); };
+    // Otro flujo pudo cambiarla antes de que este empezara. Con el turno ya no suena nadie más: se pone otra vez, y si no se puede, se dice.
+    // 2 = la app vuelve a abrir la salida
+    if let Err(m) = e.poner_frecuencia(hz) { log::warn!("El DAC no volvió a {hz} Hz: {m}"); return falla(2); }
+    if let Err(Perdido(motivo)) = bombear(e, salida, hz, e.puerto.flujo(&salida.extremo).as_mut(), lector, compartido, parar, quieto) {
+        log::warn!("El DAC USB se perdió: {motivo}");
+        e.perdido.store(true, Relaxed);
+        // 1 = desconectado
+        falla(1);
+    }
 }
 
 /// Como la de las pistas de audio de Android. Devuelve la que quedó: el sistema puede no darla
