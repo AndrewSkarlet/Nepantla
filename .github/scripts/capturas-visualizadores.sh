@@ -30,7 +30,7 @@ sleep 3
 for v in imagen agujero bandas; do
   captura "$v-1-controles"; sleep 6; captura "$v-2"; sleep 1; captura "$v-3"
   adb shell dumpsys gfxinfo $PAQUETE | grep -E "Total frames|Janky frames:|50th|90th" ; adb shell dumpsys gfxinfo $PAQUETE reset > /dev/null
-  adb shell input swipe 900 900 150 900 200; sleep 4
+  adb shell input swipe 950 900 100 900 2500; sleep 6
 done
 # En pausa todo baja y los controles se quedan
 adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 3; captura "bandas-4-pausa"
