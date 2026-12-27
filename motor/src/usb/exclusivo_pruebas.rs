@@ -107,7 +107,7 @@ fn sonar_a(e: &Arc<Exclusivo>, peticion: Peticion, frames: usize) -> Arc<Compart
 #[test]
 fn cada_cancion_en_su_frecuencia() {
     let (p, visto) = falso(true, usize::MAX);
-    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
     assert_eq!((e.estado()["frecuencias"].clone(), e.bits), (serde_json::json!([48_000, 96_000]), 24));
     sonar(&e, 5_000);
     let antes = { let mut v = visto.lock().unwrap(); v.paquetes.clear(); v.hechos.clear(); v.con_db.clear(); v.db };
@@ -124,7 +124,7 @@ fn cada_cancion_en_su_frecuencia() {
 #[test]
 fn a_la_misma_frecuencia_no_se_toca_nada() {
     let (p, visto) = falso(true, usize::MAX);
-    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
     sonar(&e, 2_000);
     let hechos = visto.lock().unwrap().hechos.len();
     sonar(&e, 2_000);
@@ -136,7 +136,7 @@ fn a_la_misma_frecuencia_no_se_toca_nada() {
 fn con_reloj_propio_y_32_bits() {
     let visto = Arc::new(Mutex::new(Visto::default()));
     let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000) });
-    let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone()).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     assert_eq!((e.estado()["frecuencias"].clone(), e.bits, p.reloj.load(Relaxed)), (serde_json::json!([44_100, 48_000, 88_200, 96_000, 176_400, 192_000]), 32, 48_000));
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 20_000);
     assert_eq!(p.reloj.load(Relaxed), 44_100);
@@ -153,7 +153,7 @@ fn con_reloj_propio_y_32_bits() {
 fn devuelve_el_reloj_que_tenia() {
     let visto = Arc::new(Mutex::new(Visto::default()));
     let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000) });
-    let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone()).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
     assert_eq!(p.reloj.load(Relaxed), 44_100);
     visto.lock().unwrap().hechos.clear();
@@ -168,7 +168,7 @@ fn devuelve_el_reloj_que_tenia() {
 fn un_reloj_que_no_contesta_vuelve_a_48() {
     let visto = Arc::new(Mutex::new(Visto::default()));
     let p = Arc::new(Falso { visto, obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(0) });
-    let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone()).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
     e.devolver();
     assert_eq!(p.reloj.load(Relaxed), 48_000);
@@ -178,7 +178,7 @@ fn un_reloj_que_no_contesta_vuelve_a_48() {
 #[test]
 fn la_musica_va_mas_adelantada_que_el_silencio() {
     let (p, visto) = falso(true, usize::MAX);
-    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
     let (mut escritor, l) = bufer::crear(96_000, FRECUENCIA);
     let c = Arc::new(Compartido::nuevo(Default::default()));
     let (flujo, _) = abrir(e, PETICION, l, c.clone()).unwrap();
@@ -203,7 +203,7 @@ fn solo_es_un_corte_si_se_acaba_lo_que_iba_en_camino() {
     }
     for (tarda, con_musica, cortes) in [(100, true, 0), (260, true, 1), (260, false, 0)] {
         let (p, _) = falso(true, usize::MAX);
-        let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+        let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
         let (mut escritor, mut l) = bufer::crear(96_000, FRECUENCIA);
         escritor.escribir(&vec![0.5; 48_000], false);
         let c = Compartido::nuevo(Default::default());
@@ -229,7 +229,7 @@ fn los_24_bits_van_arriba_en_4_bytes() {
 #[test]
 fn en_pausa_larga_descansa() {
     let (p, visto) = falso(true, usize::MAX);
-    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
     let (_, l) = bufer::crear(8, FRECUENCIA);
     let (flujo, _) = abrir(e, PETICION, l, Arc::new(Compartido::nuevo(Default::default()))).unwrap();
     let cuantos = || visto.lock().unwrap().paquetes.len();
@@ -248,7 +248,7 @@ fn en_pausa_larga_descansa() {
 fn el_volumen_baja_antes_de_que_suene_nada() {
     let (p, visto) = falso(true, usize::MAX);
     assert_eq!(visto.lock().unwrap().db, [0; 3], "al máximo, como lo deja Android");
-    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
     {
         let v = visto.lock().unwrap();
         assert_eq!(v.db[1..], [-40 * 256; 2]);
@@ -271,7 +271,7 @@ fn el_volumen_baja_antes_de_que_suene_nada() {
 #[test]
 fn si_el_dac_no_obedece_lo_baja_nepantla() {
     let (p, visto) = falso(false, usize::MAX);
-    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
     assert_eq!(e.estado()["volumen_del_dac"], false);
     assert!(e.baja_el_volumen());
     sonar(&e, 20_000);
@@ -288,7 +288,7 @@ fn sube_despacio_y_baja_de_golpe() {
     assert_eq!(mover(-1_000, MUDO), MUDO);
     assert_eq!(mover(MUDO, 0), PISO + SUBIDA_MAXIMA);
     let (p, visto) = falso(true, usize::MAX);
-    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
     e.fijar_volumen(500);
     let mut pasos = 0;
     while e.actual.load(Relaxed) != 0 {
@@ -312,7 +312,7 @@ fn sube_despacio_y_baja_de_golpe() {
 #[test]
 fn si_se_desconecta_se_dice_y_no_hay_otra_salida() {
     let (p, _) = falso(true, 200);
-    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
     let c = sonar(&e, 48_000);
     assert_eq!(c.error_backend.load(Relaxed), 1, "1 = desconectado");
     let (_, l) = bufer::crear(8, FRECUENCIA);
@@ -323,7 +323,7 @@ fn si_se_desconecta_se_dice_y_no_hay_otra_salida() {
 #[test]
 fn entrar_y_salir() {
     let (p, visto) = falso(true, usize::MAX);
-    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
     entrar(e.clone());
     assert!(activo().is_some());
     e.fijar_volumen(-2_000);
@@ -348,7 +348,7 @@ fn devuelve_el_volumen_que_tenia() {
     let suyo = [0, -3 * 256, -5 * 256];
     let (p, visto) = falso(true, usize::MAX);
     visto.lock().unwrap().db = suyo;
-    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p.clone()).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p.clone(), "").unwrap();
     e.fijar_volumen(-2_400);
     while e.actual.load(Relaxed) != -2_400 { e.ajustar_volumen(); }
     assert_eq!(visto.lock().unwrap().db[1], -24 * 256);
@@ -364,7 +364,7 @@ fn devuelve_el_volumen_que_tenia() {
     let extremo = [5u8, 0x01, 0x05, 0x46, 0x02];
     let i = chico.windows(5).position(|w| w == extremo).unwrap();
     chico[i + 3..i + 5].copy_from_slice(&[10, 0]);
-    assert!(Exclusivo::preparar(&chico, p).err().unwrap().contains("No caben"));
+    assert!(Exclusivo::preparar(&chico, p, "").err().unwrap().contains("No caben"));
     assert_eq!(visto.lock().unwrap().db, suyo);
 }
 
@@ -382,7 +382,7 @@ fn el_ritmo_de_los_paquetes() {
 #[test]
 fn solo_el_formato_del_dac() {
     let (p, _) = falso(true, usize::MAX);
-    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
     for mala in [Peticion { formato: codigos::FORMATO_I16, ..PETICION }, Peticion { frecuencia: 44_100, ..PETICION }, Peticion { canales: 1, ..PETICION }] {
         let (_, l) = bufer::crear(8, FRECUENCIA);
         assert_eq!(abrir(e.clone(), mala, l, Arc::new(Compartido::nuevo(Default::default()))).err().unwrap().codigo, "USB_FORMATO");
@@ -401,4 +401,29 @@ fn se_lee_por_que_hubo_un_corte() {
     assert_eq!((c.espera_ms, c.lecturas_de_memoria), (263, None));
     #[cfg(target_os = "linux")]
     assert!(t.antes.1.is_some(), "de este hilo sí se puede leer");
+}
+
+/// La app se cerró sin salir: el DAC se quedó con el volumen y el reloj de Nepantla. Al volver a entrar se usa lo guardado, y no eso
+#[test]
+fn tras_un_cierre_de_golpe_se_devuelve_lo_de_antes() {
+    let visto = Arc::new(Mutex::new(Visto::default()));
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000) });
+    visto.lock().unwrap().db = [-5 * 256; 3];
+    let guardado = { let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap(); e.originales().to_string() };
+    // Aquí se cierra: nadie llamó a `devolver`
+    assert_eq!((visto.lock().unwrap().db[0], p.reloj.load(Relaxed)), (-40 * 256, 48_000));
+    let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), &guardado).unwrap();
+    assert_eq!((visto.lock().unwrap().db[0], e.originales().to_string()), (-40 * 256, guardado), "entra bajo, y recuerda lo de antes");
+    e.devolver();
+    assert_eq!((visto.lock().unwrap().db[0], p.reloj.load(Relaxed)), (-5 * 256, 96_000));
+}
+
+/// Un registro dañado, o de otra cosa, no cambia nada ni le manda al DAC pedidos que no eran
+#[test]
+fn un_registro_malo_no_le_manda_nada_raro() {
+    for malo in ["", "{", "[]", "[[33,512]]", "[[33,512,512,[0]]]", "[[161,9999,7,[1,2]]]", "[[33,512,512,[999,0]]]"] {
+        let mut o = Originales(vec![(0x21, 512, 512, vec![1, 2])]);
+        o.retomar(malo);
+        assert_eq!(o.0, [(0x21, 512, 512, vec![1, 2])], "{malo}");
+    }
 }

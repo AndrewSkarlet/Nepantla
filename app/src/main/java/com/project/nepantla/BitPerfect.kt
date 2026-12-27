@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -122,14 +123,24 @@ internal fun SalidasDirectas() {
     }
     val x = dac?.takeIf { !perfecto }?.let { estadoXMixed(RutaSalidaActual.cadena, it) }
     TarjetaSalidaDirecta("BitperfectXMixed", x != null, x?.titular, x?.detalle, QUE_HACE_XMIXED, c.primaryContainer, c.onPrimaryContainer) { si ->
-        if (si) alcance.launch { UsbDac.encenderXMixed(contexto) } else UsbDac.salir()
+        if (si) alcance.launch { UsbDac.encenderXMixed(contexto) } else UsbDac.apagarDirecto()
     }
     // Por qué no se pudo encender, o qué falta para que Android use el DAC
     if (dac == null) UsbDac.aviso?.let {
         Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurface, modifier = Modifier.padding(horizontal = 32.dp, vertical = 4.dp))
     }
+    // En MediaTek, sin Shizuku solo sirve el cable, y con él el DAC vuelve a lo suyo
+    if (dac == null && UsbDac.porDevolver && (!UsbDac.quedaMudo || AvisoDac.estado == EstadoShizuku.LISTO)) {
+        Button({ alcance.launch { UsbDac.devolver(contexto) } }, Modifier.padding(horizontal = 32.dp, vertical = 4.dp), enabled = !UsbDac.ocupado) { Text("Devolver el DAC") }
+    }
     // Para los teléfonos con un DAC interno dedicado. Se ve, y todavía no hace nada
     GrupoDeFilas {
+        fila("recordar-directo") {
+            FilaInterruptor(
+                "Recordar al abrir", "Al abrir Nepantla con el DAC conectado, vuelve a Bit perfect o a BitperfectXMixed, el que hayas dejado. Empieza con el volumen bajo",
+                AjustesAudio.recordarDirecto, icono = R.drawable.ic_usb
+            ) { AjustesAudio.cambiarRecordarDirecto(it) }
+        }
         fila("nativo") { FilaAjuste("Nativo", "Próximamente. Para teléfonos con un DAC interno dedicado", icono = R.drawable.ic_waveform, habilitada = false) }
     }
 }

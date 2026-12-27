@@ -178,6 +178,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- El nombre y la fotografía de tu perfil, si los configuras.",
         "- Las imágenes de artistas, álbumes y otros elementos que eliges.",
         "- Los nombres de los dispositivos vinculados y sus preferencias de conexión.",
+        "- Mientras usas un DAC USB en modo directo, cuál es y qué volumen y frecuencia tenía, para devolvérselos si la app se cierra de golpe. Se borra al salir de ese modo o al reconectar el DAC.",
         "- Información técnica necesaria para el funcionamiento de la aplicación.",
         "Los informes de diagnóstico y reproducción se generan únicamente cuando habilitas las funciones correspondientes.",
         "Nepantla guarda el último error y el último cierre inesperado en tu teléfono, con su modelo, su versión de Android y, si corresponde, la canción que falló. No se envía a nadie.",

@@ -1,6 +1,6 @@
 # Estado de USB exclusivo (motor 0.38.1)
 
-Al **26 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Fuera de la RC, por decisión de Andrew (25 dic 2026). Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
+Al **26 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Va en la RC, apagado de fábrica y sin ser prioridad: decisión de Andrew (26 dic 2026), que cambia la del 25. Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
 
 | # | Bloque | Estado |
 |---|---|---|
@@ -105,7 +105,9 @@ Motorola con el KT, Nepantla 0.8.0 Beta y motor 0.37.0:
 
 En Ajustes › Audio y salida. **Sin probar en un teléfono.**
 
-- Los ajustes no se borran ni se guardan cambiados: solo dejan de regir mientras está encendido. Siempre empieza apagado, como el USB exclusivo, y con el volumen bajo.
+- Los ajustes no se borran ni se guardan cambiados: solo dejan de regir mientras está encendido. Empieza apagado, como el USB exclusivo, y con el volumen bajo.
+- **«Recordar al abrir»** (Andrew, 26 dic 2026; app 0.14.0, sin probar en un teléfono): apagado de fábrica. Encendido, al abrir vuelve al que estaba si hay un DAC conectado. No vuelve si hay música sonando, ni si
+  la vez pasada la app se cerró justo al hacerlo. Andrew decidió ese día que el USB directo se queda en la RC, apagado de fábrica y sin ser prioridad.
 - Si BitperfectXMixed ya estaba encendido, al apagar bit perfect se vuelve a él. Si lo encendió el botón, se suelta el DAC, con lo mismo de siempre en los MediaTek.
 - Core dice por cada canción si llega intacta (`cadena.cambios`). No llega: si el DAC no tiene su frecuencia o sus bits, si es DSD o de un formato con pérdida, si tiene más de dos canales, o si el volumen
   lo tiene que bajar Nepantla.
@@ -128,7 +130,13 @@ En Ajustes › Audio y salida. **Sin probar en un teléfono.**
 - Tras cambiar la frecuencia se pone otra vez el volumen, antes de mandar nada: un DAC puede volver a su máximo. Si no obedece, no suena.
 - **En pausa larga** no se manda nada.
 - **Registro**, en Nepantla Depuración y en su reporte: formato, búfer, paquetes perdidos, veces que el DAC se quedó sin música y lo más que tardó un envío.
-- Si Android cierra la app con el modo encendido, al abrirla no se sabe que falta reconectar el DAC.
+- **Si la app se cierra de golpe con el modo encendido** (Andrew, 26 dic 2026, en el Motorola): al abrirla y volver a activarlo, sí suena. Cuadra con lo de arriba: el directo no pasa por
+  `usb_offload`, que es lo que queda mudo. Pero el DAC se quedaba con el volumen y el reloj de Nepantla, y al volver a entrar se tomaban por suyos.
+  **Corregido en el motor 0.40.1 y la interfaz 0.19.1, probado solo con un DAC simulado:**
+  - Al entrar se guarda cómo estaba el DAC (`RegistroDac`), y se borra al salir. Si al abrir sigue ahí, Nepantla avisa. No enciende el modo.
+  - No lo devuelve sola: lo hace el botón «Devolver el DAC», en Audio y salida, que pide bajar antes el volumen del teléfono. Quien lo subió para compensar oiría un golpe.
+  - Solo vale para la misma conexión: nombre que le da Android, fabricante, producto y encendido del teléfono. Con otro DAC, o reconectado, se borra y no se toca nada.
+  - En MediaTek sin Shizuku no hay botón: hay que reconectarlo, y con eso el DAC vuelve a lo suyo.
 
 ## Cómo probar los bloques 2 a 4
 
