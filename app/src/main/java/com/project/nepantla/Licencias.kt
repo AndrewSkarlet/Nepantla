@@ -153,7 +153,7 @@ internal fun AjustesCodigoFuente() {
 //
 // El texto lo escribió Andrew (25 dic 2026): no se cambia lo que dice sin preguntarle. Si algo nuevo sale del teléfono, se guarda o
 // pide un permiso, se cambia aquí en el mismo commit. Lo que empieza con «- » se dibuja como viñeta
-const val FECHA_PRIVACIDAD = "26 de diciembre de 2026"
+const val FECHA_PRIVACIDAD = "27 de diciembre de 2026"
 const val LEMA_PRIVACIDAD = "Tu música, tu dispositivo, tu privacidad."
 
 // El público de Nepantla: lo dio Andrew para esto
@@ -182,6 +182,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Información técnica necesaria para el funcionamiento de la aplicación.",
         "Los informes de diagnóstico y reproducción se generan únicamente cuando habilitas las funciones correspondientes.",
         "Nepantla guarda el último error y el último cierre inesperado en tu teléfono, con su modelo, su versión de Android y, si corresponde, la canción que falló. No se envía a nadie.",
+        "También guarda la hora y el motivo de las últimas 40 veces que la música se detuvo, si la pantalla estaba apagada y, si lo pidió una app o un control, cuál. No guarda qué canción era. Solo sale de tu teléfono si exportas un reporte y lo compartes.",
         "Tu biblioteca musical y tus archivos de audio no se cargan automáticamente a servidores de Nepantla."
     ),
     "MusicBrainz" to listOf(

@@ -41,7 +41,7 @@ class PausaPorFocoTest {
     fun la_perdida_permanente_no_reanuda() {
         val p = PausaPorFoco()
         p.perdidaTransitoria(sonaba = true)
-        p.perdidaPermanente()
+        p.cancelar()
         assertFalse(p.foco())
     }
 
@@ -100,7 +100,7 @@ class PausaPorFocoTest {
     fun perdida_permanente_audifonos_detener_y_fin_de_cola_abandonan() {
         val p = PausaPorFoco()
         p.perdidaTransitoria(sonaba = true)
-        p.perdidaPermanente()
+        p.cancelar()
         assertTrue(p.abandonaAlPausar())
         p.perdidaTransitoria(sonaba = true)
         p.cancelar() // audífonos, detener, liberar, fin de cola, error

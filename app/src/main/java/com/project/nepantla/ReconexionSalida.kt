@@ -11,6 +11,12 @@ package com.project.nepantla
 const val RECONEXION_MICROCORTE_MS = 5_000L
 const val RECONEXION_MAXIMA_MS = 30_000L
 const val AVISO_ALTAVOZ_MS = 10 * 60_000L
+// Lo que tarda en notarse que volvió: el sondeo en pausa (1 s) y la detección de la salida
+const val MARGEN_DETECCION_MS = 3_000L
+
+// Cuándo volvió: lo que dijo Android, si fue después de irse. Lo que tarda la app en notarlo no cuenta para el microcorte
+internal fun cuandoVolvio(avisoMs: Long, idoMs: Long?, ahoraMs: Long): Long =
+    if (idoMs != null && avisoMs in idoMs..ahoraMs) avisoMs else ahoraMs
 
 class ReconexionSalida(
     private val microcorteMs: Long = RECONEXION_MICROCORTE_MS,
@@ -40,6 +46,11 @@ class ReconexionSalida(
         ido = Ido(nombre, tipo, ahoraMs)
         pausaPorDesconexion = true
     }
+
+    // ¿Puede volver todavía a tiempo de seguir sonando? Hasta entonces el teléfono no se duerme: en pausa y con la pantalla
+    // apagada se dormía, y un microcorte se notaba tarde (o nunca) y dejaba la música en pausa
+    fun esperaMicrocorte(ahoraMs: Long): Boolean =
+        pausaPorDesconexion && ido.let { it != null && ahoraMs - it.cuandoMs <= microcorteMs + MARGEN_DETECCION_MS }
 
     // El usuario tocó reproducir o pausar: la pausa ya no es «por la desconexión»
     fun ordenDelUsuario() {

@@ -40,6 +40,7 @@ object ReporteDepuracion {
         put("cierres_anteriores", runCatching { cierres(context) }.getOrNull() ?: JSONObject.NULL)
         put("ultimo_error", RegistroErrores.leer(context) ?: JSONObject.NULL)
         put("ultimo_cierre", RegistroErrores.leerCierre(context) ?: JSONObject.NULL)
+        put("paradas", JSONArray(RegistroParadas.leer(context)))
         put("ajustes_audio", ajustes())
         put("biblioteca", biblioteca(context) ?: JSONObject.NULL)
         put("consumo", JSONArray(Consumo.mediciones.map { it.aJson() }))
@@ -172,6 +173,11 @@ fun textoReporteDepuracion(j: JSONObject): String = buildString {
             appendLine("${dato(c, "fecha")} · ${dato(c, "motivo")} · ${if (c.optBoolean("segundo_plano")) "en segundo plano" else "a la vista"} · estado ${dato(c, "estado")} · ${dato(c, "memoria_mb", " MB")}" +
                 (c.textoONulo("descripcion")?.let { " · $it" } ?: ""))
         }
+    }
+    j.optJSONArray("paradas")?.let { p ->
+        seccion("Por qué se detuvo la música")
+        if (p.length() == 0) appendLine("Sin paradas registradas")
+        for (i in 0 until p.length()) appendLine(p.optString(i))
     }
     j.textoONulo("ultimo_cierre")?.let { seccion("Último cierre por un error"); appendLine(it.trimEnd()) }
     j.textoONulo("ultimo_error")?.takeIf { it != j.textoONulo("ultimo_cierre") }?.let { seccion("Último error"); appendLine(it.trimEnd()) }

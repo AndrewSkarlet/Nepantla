@@ -18,6 +18,7 @@ class ReporteDepuracionTest {
         .put("biblioteca", JSONObject().put("canciones", 3).put("problema", JSONObject.NULL)
             .put("formatos", JSONArray().put(JSONObject().put("extension", "wma").put("cantidad", 2).put("soportado", false))))
         .put("secciones", JSONArray().put(JSONObject().put("titulo", "DAC USB").put("lineas", JSONArray(listOf("EarPods", "24 bits")))))
+        .put("paradas", JSONArray().put(lineaDeParada(0, "Otra app tomó el audio", pantallaApagada = true)))
         .put("consola", JSONArray().put(linea.aJson()))
 
     private fun exportar(j: JSONObject, nombres: Boolean) = InformeDiagnostico.paraCompartir(InformeDiagnostico.Informe(j, "", "x"), nombres)
@@ -26,7 +27,7 @@ class ReporteDepuracionTest {
         val texto = exportar(reporte(), true).texto
         for (parte in listOf(
             "Sin datos del motor", "Ahorro de energía: sí", "Batería 41 % · — · cargando: —", "Error nativo (motor o librerías) · en segundo plano · estado 11",
-            "wma: 2 (Core no lo lee)", "== DAC USB ==\nEarPods\n24 bits\n", "Se salta la pista · «Canción Secreta»", "== Consola (1) =="
+            "wma: 2 (Core no lo lee)", "== Por qué se detuvo la música ==\n", "pantalla apagada · Otra app tomó el audio", "== DAC USB ==\nEarPods\n24 bits\n", "Se salta la pista · «Canción Secreta»", "== Consola (1) =="
         )) assertTrue("falta «$parte» en:\n$texto", parte in texto)
     }
 

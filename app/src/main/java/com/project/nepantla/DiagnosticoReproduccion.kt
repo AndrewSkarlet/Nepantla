@@ -527,6 +527,11 @@ class OyenteReproduccion(private val player: Player) : Player.Listener {
             datos = d.instantanea(ctx))
     }
 
+    // Otra app tomó el audio un momento, o lo devolvió. Si la espera acabó en pausa, lo dice onPlayWhenReadyChanged
+    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+        if (player.playWhenReady) onPlayWhenReadyChanged(playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+    }
+
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         if (!d.activo) return
         val (codigo, origen, motivo) = AtribucionEventos.playWhenReady(playWhenReady, reason)
