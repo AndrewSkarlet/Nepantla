@@ -24,15 +24,18 @@ Pedido de Andrew, 26 de diciembre de 2026: activar los ajustes de las listas ava
 Pedido de Andrew, 26 de diciembre de 2026 (Nepantla 0.10.0, motor 0.39.0, interfaz 0.14.0). En Ajustes › Comportamiento, apagado de fábrica. Andrew dudó entre
 Comportamiento y Apariencia; escogió Claude. **Sin probar en un teléfono.**
 
-- El motor busca los golpes graves (hasta 100 Hz) en una copia de lo que ya va al búfer (`motor/src/vibracion.rs`). El sonido sale idéntico, también con
+- El motor busca los golpes (de fábrica, los graves: hasta 100 Hz) en una copia de lo que ya va al búfer (`motor/src/vibracion.rs`). El sonido sale idéntico, también con
   bit perfect: lo comprueba `pruebas_cadena/vibracion.rs`. Apagado no analiza nada.
 - **A tiempo con lo que se oye:** cada salida dice cuánto le falta por sonar. AAudio y AudioTrack lo miden; en USB exclusivo son los 200 ms de su búfer. Por
   Bluetooth depende de que los audífonos le digan su retraso al teléfono.
 - Vibra la app (`Vibracion.kt`), solo mientras suena algo en este teléfono, música o radio. En pausa, al buscar o al saltar se olvida lo que iba en camino.
 - Sin control de intensidad, los golpes flojos no se sienten y los fuertes duran más.
+- **Andrew la probó** el 26 de diciembre de 2026: «me gusta como está». Pidió poder configurarla (Nepantla 0.13.0, motor 0.40.0, interfaz 0.19.0; **sin
+  probar en un teléfono**): con qué vibra (graves, voz o general), intensidad de 10 a 150 % y cuánto sigue, de «poco» a «detallado». De fábrica queda como
+  la que probó. La «voz» son los tonos de 300 a 3000 Hz de la mezcla: aproximada, no la voz separada. Un cambio se siente en 1 s o menos.
 - **Supuestos por comprobar en un teléfono:** los 20 ms de adelanto por lo que tarda el motor de vibración, que siga con la pantalla apagada, y que Android la
   calle con el ahorro de batería o si la vibración de multimedia está apagada en sus ajustes.
-- **Límites:** en un audiolibro, una voz grave puede hacerlo vibrar. PlaylistDJ no vibra. No hay ajuste de fuerza.
+- **Límites:** en un audiolibro, una voz grave puede hacerlo vibrar. PlaylistDJ no vibra.
 
 ## Respaldos `.nep`
 

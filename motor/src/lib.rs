@@ -551,18 +551,21 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCrossfeed(m
 }
 
 /// 0.39.0: vibrar con la música. Encendida, la sesión busca los golpes graves; no cambia nada de lo que suena
-static VIBRACION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// (None = apagada)
+static VIBRACION: Mutex<Option<vibracion::Ajuste>> = Mutex::new(None);
 
-fn aplicar_vibracion(s: &Sesion) { s.compartido.vibracion.activar(VIBRACION.load(Relaxed)); }
+fn aplicar_vibracion(s: &Sesion) {
+    if let Ok(g) = VIBRACION.lock() { s.compartido.vibracion.activar(g.is_some(), g.unwrap_or_default()); }
+}
 
-fn cambiar_vibracion(si: bool) {
-    VIBRACION.store(si, Relaxed);
+fn cambiar_vibracion(a: Option<vibracion::Ajuste>) {
+    if let Ok(mut g) = VIBRACION.lock() { *g = a; }
     if let Some(s) = sesion_actual() { aplicar_vibracion(&s); }
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVibracion(mut env: EnvUnowned, _yo: JObject, si: jboolean) {
-    nativa(&mut env, "nativeVibracion", || (), |_| cambiar_vibracion(si == JNI_TRUE))
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVibracion(mut env: EnvUnowned, _yo: JObject, si: jboolean, fuente: jint, detalle: jint) {
+    nativa(&mut env, "nativeVibracion", || (), |_| cambiar_vibracion((si == JNI_TRUE).then(|| vibracion::Ajuste::de(fuente, detalle))))
 }
 
 /// Más de 0 = vibra ya, con esa fuerza (1 a 100). Si no, en cuántos ms volver a preguntar, en negativo

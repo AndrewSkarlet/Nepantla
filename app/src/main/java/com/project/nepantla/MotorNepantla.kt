@@ -164,8 +164,9 @@ object MotorNepantla {
     // Crossfeed para audífonos: 0 = apagado, 1 a 3. Lo que suena cambia cuando se acaba lo que ya estaba en el búfer (1 s o menos)
     fun crossfeed(nivel: Int) { if (disponible) runCatching { nativeCrossfeed(nivel) } }
 
-    // Vibrar con la música (Vibracion.kt). Encendido, Core busca los golpes graves; el sonido no cambia
-    fun vibracion(si: Boolean) { if (disponible) runCatching { nativeVibracion(si) } }
+    // Vibrar con la música (Vibracion.kt). Encendido, Core busca los golpes; el sonido no cambia.
+    // `fuente`: el orden de FuenteVibracion. `detalle`: de 0 a 100
+    fun vibracion(si: Boolean, fuente: Int, detalle: Int) { if (disponible) runCatching { nativeVibracion(si, fuente, detalle) } }
 
     // Más de 0 = vibra ya, con esa fuerza (1 a 100). Si no, en cuántos ms volver a preguntar, en negativo
     fun siguienteGolpe(adelantoMs: Int): Int = if (!disponible) -100 else runCatching { nativeSiguienteGolpe(adelantoMs) }.getOrDefault(-100)
@@ -392,7 +393,7 @@ object MotorNepantla {
     @Keep private external fun nativeCancelarSiguiente(): Boolean
     @Keep private external fun nativeCrossfade(ms: Int, lineal: Boolean)
     @Keep private external fun nativeCrossfeed(nivel: Int)
-    @Keep private external fun nativeVibracion(si: Boolean)
+    @Keep private external fun nativeVibracion(si: Boolean, fuente: Int, detalle: Int)
     @Keep private external fun nativeSiguienteGolpe(adelantoMs: Int): Int
     @Keep private external fun nativeSaltar(token: Long, ms: Int): Boolean
     @Keep private external fun nativeVelocidadTono(velocidad: Float, semitonos: Float, mantenerTono: Boolean)

@@ -16,9 +16,11 @@ fn tono(hz: u32, segundos: f64, de: f64, nivel: f64) -> Vec<f64> {
     (0..(hz as f64 * segundos) as usize).flat_map(|i| { let v = nivel * (std::f64::consts::TAU * de * i as f64 / hz as f64).sin(); [v, v] }).collect()
 }
 
-fn golpes(datos: &[f64], hz: u32) -> Vec<Golpe> {
+fn golpes(datos: &[f64], hz: u32) -> Vec<Golpe> { golpes_con(datos, hz, Ajuste::default()) }
+
+fn golpes_con(datos: &[f64], hz: u32, ajuste: Ajuste) -> Vec<Golpe> {
     let mut g = vec![];
-    let mut d = Detector::nuevo(hz, 0);
+    let mut d = Detector::nuevo(hz, 0, ajuste);
     // En trozos disparejos, como los escribe la sesión
     for t in datos.chunks(1_722) { d.mirar(t, |x| g.push(x)); }
     g
@@ -61,9 +63,63 @@ fn lo_sostenido_y_lo_agudo_no_son_golpes() {
     assert!(golpes(&vec![f64::NAN; 96_000], HZ).is_empty());
 }
 
+/// Sílabas: 0.15 s de `hz` cada 0.4 s
+fn silabas(de: f64) -> Vec<f64> {
+    let mut a = tono(HZ, 4.0, de, 0.4);
+    for (i, v) in a.iter_mut().enumerate() { if (i / 2) as f64 / HZ as f64 % 0.4 > 0.15 { *v = 0.0; } }
+    a
+}
+
+#[test]
+fn cada_fuente_sigue_lo_suyo() {
+    let con = |a: &[f64], f: i32| golpes_con(a, HZ, Ajuste::de(f, 50)).len();
+    let (bombo, voz, platillo) = (bombos(HZ, 4.0, 500.0, 0.4), silabas(800.0), silabas(12_000.0));
+    assert_eq!([con(&bombo, 0), con(&bombo, 1), con(&bombo, 2)], [8, 0, 8], "bombo");
+    assert_eq!([con(&voz, 0), con(&voz, 1), con(&voz, 2)], [0, 10, 10], "voz");
+    assert_eq!([con(&platillo, 0), con(&platillo, 1), con(&platillo, 2)], [0, 0, 10], "platillo");
+    // El bombo encima no tapa la voz
+    let junto: Vec<f64> = bombo.iter().zip(&voz).map(|(a, b)| a + b).collect();
+    let v = con(&junto, 1);
+    assert!((9..=11).contains(&v), "{v}");
+}
+
+/// Un golpe fuerte y tres flojos: con poco detalle solo el fuerte
+#[test]
+fn mas_detalle_sigue_mas_golpes() {
+    let mut a = bombos(HZ, 6.0, 250.0, 0.8);
+    for (i, t) in a.chunks_mut(HZ as usize / 2).enumerate() { if i % 4 != 0 { t.iter_mut().for_each(|v| *v *= 0.15); } }
+    let n = [0, 50, 100].map(|d| golpes_con(&a, HZ, Ajuste::de(0, d)).len());
+    assert_eq!((n[0], n[2]), (6, 24), "{n:?}");
+    assert!(n[0] <= n[1] && n[1] < n[2], "{n:?}");
+    for hz in [30.0, 45.0, 80.0] { assert!(golpes_con(&tono(HZ, 4.0, hz, 0.7), HZ, Ajuste::de(0, 100)).len() <= 1, "{hz} Hz sostenidos"); }
+}
+
+#[test]
+fn lo_que_mande_la_app_siempre_es_valido() {
+    assert_eq!(Ajuste::de(0, 50), Ajuste::default());
+    assert_eq!(Ajuste::de(9, -4), Ajuste { fuente: Fuente::Graves, detalle: 0 });
+    assert_eq!(Ajuste::de(1, 900), Ajuste { fuente: Fuente::Voz, detalle: 100 });
+    let d = Ajuste::default();
+    assert_eq!((d.subida(), d.veces(), d.descanso()), (0.2, 1.4, 24), "de fábrica, como la 0.39.0");
+}
+
+/// Cambiarlo a media canción no pierde lo que ya se encontró ni inventa un golpe
+#[test]
+fn se_cambia_mientras_suena() {
+    let v = lista(HZ, None, &[]);
+    let a = bombos(HZ, 2.0, 500.0, 0.8);
+    v.escrito(&a, 0);
+    v.activar(true, Ajuste::de(1, 100));
+    assert_eq!(v.en_espera().len(), 4);
+    v.escrito(&tono(HZ, 0.5, 800.0, 0.5), a.len() as u64);
+    assert_eq!(v.en_espera().len(), 4);
+    v.abrir(48_000, None);
+    assert_eq!(v.interior().ajuste, Ajuste::de(1, 100), "otra salida conserva el ajuste");
+}
+
 fn lista(hz: u32, retraso: Option<f64>, golpes: &[(f64, u8)]) -> Vibracion {
     let v = Vibracion::nueva();
-    v.activar(true);
+    v.activar(true, Ajuste::default());
     v.abrir(hz, retraso);
     v.interior().golpes.extend(golpes.iter().map(|(ms, fuerza)| Golpe { en: (ms * hz as f64 / 500.0) as u64, fuerza: *fuerza }));
     v
@@ -141,12 +197,12 @@ fn apagada_no_trabaja_y_se_enciende_a_media_cancion() {
     assert!(v.interior().detector.is_none() && v.interior().golpes.is_empty());
     assert_eq!((v.entregadas.load(Relaxed), v.siguiente(0.0)), (0, -100));
 
-    v.activar(true);
+    v.activar(true, Ajuste::default());
     v.escrito(&tono(HZ, 0.5, 50.0, 0.7), a.len() as u64);
     assert!(v.interior().golpes.is_empty());
     v.escrito(&a, a.len() as u64 + HZ as u64);
     assert!(v.interior().golpes.len() >= 3);
-    v.activar(false);
+    v.activar(false, Ajuste::default());
     assert!(v.interior().golpes.is_empty());
 }
 
