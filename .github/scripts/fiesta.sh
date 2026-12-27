@@ -31,7 +31,16 @@ espera listo 600
 echo "$CODIGO" > "$NEPANTLA_FIESTA/codigo.tmp"; mv "$NEPANTLA_FIESTA/codigo.tmp" "$NEPANTLA_FIESTA/codigo"
 espera pedidas 60; sleep 2; captura "fiesta-3-invitados"
 adb shell input swipe 540 1800 540 700 400; sleep 2; captura "fiesta-4-abajo"
+tocar "Abierta" && captura "fiesta-4b-abierta"; tocar "Por turnos"
 tocar "Ver la fila" && captura "fiesta-5-fila"
+# El centro de lo que tiene esa descripción
+centro() { ver; grep -oE "content-desc=\"$1\"[^>]*bounds=\"[^\"]+\"" "$SALIDA/v.xml" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]"/\1 \2 \3 \4/' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}'; }
+# La última, arrastrada hasta arriba; y de vuelta a los turnos
+read -r X Y1 <<< "$(centro "Acomodar Canción número 7")"; read -r _ Y2 <<< "$(centro "Acomodar Canción número 5")"
+adb shell input draganddrop "$X" "$Y1" "$X" "$((Y2 - 40))" 1500; sleep 2; captura "fiesta-5b-acomodada"
+ver; grep -q "como las acomodaste" "$SALIDA/v.xml" || terminar "No se acomodó la fila"
+[ "$(centro "Acomodar Canción número 7" | cut -d' ' -f2)" -lt "$(centro "Acomodar Canción número 5" | cut -d' ' -f2)" ] || terminar "La canción no quedó arriba"
+tocar "Volver a los turnos"; ver; grep -q "Siguen, por turnos" "$SALIDA/v.xml" || terminar "No volvió a los turnos"
 adb shell cmd media_session dispatch next; sleep 4; adb shell cmd media_session dispatch next; sleep 5; captura "fiesta-6-suena-la-prestada"; sesion
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input swipe 540 700 540 1900 300; sleep 2
 tocar "Compartir invitación" && captura "fiesta-7-invitacion"

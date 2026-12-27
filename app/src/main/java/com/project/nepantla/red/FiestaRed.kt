@@ -172,7 +172,7 @@ class FiestaRed(
         _estado.update {
             it.copy(propia = (it.propia ?: return@update it).copy(
                 invitados = invitados(p), sonando = suena, suena = s.sonando, fila = p.fila.orden().map { q -> p.anfitrion.mostrar(q) },
-                porAprobar = p.fila.porAprobar().map { q -> p.anfitrion.mostrar(q, esperando = true) }, ajustes = p.fila.ajustes,
+                porAprobar = p.fila.porAprobar().map { q -> p.anfitrion.mostrar(q, esperando = true) }, ajustes = p.fila.ajustes, acomodada = p.fila.acomodada,
                 atorada = s.modo.takeIf { m -> m == ModoRepeticion.REPETIR_CANCION || m == ModoRepeticion.UNA_Y_PARAR }
             ))
         }
@@ -238,6 +238,8 @@ class FiestaRed(
     }
     override fun aprobar(uid: Int) = enHilo { propia?.fila?.aprobar(uid); revisarFila() }
     override fun quitar(uid: Int) = enHilo { propia?.fila?.quitar(uid); revisarFila() }
+    override fun mover(uid: Int, antesDe: Int?) = enHilo { propia?.fila?.mover(uid, antesDe); revisarFila() }
+    override fun desacomodar() = enHilo { propia?.fila?.desacomodar(); revisarFila() }
     private val echados: MutableSet<String> = ConcurrentHashMap.newKeySet()
     override fun sacar(invitado: Telefono) { echados += invitado.id; mandar { it.sacarDeFiesta(invitado.id) } }
     override fun destrabar() = enHilo { tocador.enPrincipal { r -> r.fijarModo(ModoRepeticion.HASTA_EL_FINAL) }; revisarFila() }
