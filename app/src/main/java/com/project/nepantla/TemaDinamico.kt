@@ -53,6 +53,9 @@ enum class EstiloColor(val titulo: String, val descripcion: String) {
     EXPRESIVO("HCT · Expresivo", "Gira el tono: acentos que contrastan con la portada")
 }
 
+// La primera viene de fábrica (Andrew, 27 dic 2026)
+enum class LetraApp(val titulo: String) { GOOGLE_SANS("Google Sans"), SISTEMA("Del sistema") }
+
 // Ajustes visuales; el modo se guarda en el teléfono
 object PreferenciasVisuales {
     var estilo by mutableStateOf(EstiloColor.CLASICO)
@@ -70,6 +73,9 @@ object PreferenciasVisuales {
     var origenColor by mutableStateOf(OrigenColor.PORTADA)
         private set
     var animaciones by mutableStateOf(true)
+        private set
+    // Un tema con su propia letra manda sobre esta
+    var letra by mutableStateOf(LetraApp.GOOGLE_SANS)
         private set
     // La mascota
     var ajolote by mutableStateOf(true)
@@ -91,6 +97,7 @@ object PreferenciasVisuales {
         origenColor = OrigenColor.entries.firstOrNull { it.name == p.getString("origen_color", null) } ?: OrigenColor.PORTADA
         animaciones = p.getBoolean("animaciones", true)
         ajolote = p.getBoolean("mostrar_ajolote", true)
+        letra = LetraApp.entries.firstOrNull { it.name == p.getString("letra_app", null) } ?: LetraApp.GOOGLE_SANS
         aceptoAvanzado = p.getBoolean("acepto_avanzado", false)
     }
 
@@ -111,6 +118,11 @@ object PreferenciasVisuales {
     fun aceptarAvanzado(context: Context) {
         aceptoAvanzado = true
         context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE).edit().putBoolean("acepto_avanzado", true).apply()
+    }
+
+    fun cambiarLetra(nueva: LetraApp) {
+        letra = nueva
+        prefs?.edit()?.putString("letra_app", nueva.name)?.apply()
     }
 
     fun cambiarAjolote(si: Boolean) {

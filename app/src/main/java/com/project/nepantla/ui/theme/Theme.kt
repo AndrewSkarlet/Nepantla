@@ -14,6 +14,7 @@ import com.project.nepantla.TemasUsuario
 import com.project.nepantla.conNegro
 import com.project.nepantla.conTema
 import com.project.nepantla.formasDeTema
+import com.project.nepantla.letraDeLaApp
 import com.project.nepantla.letraDeTema
 import com.project.nepantla.temaOscuro
 
@@ -50,7 +51,7 @@ fun NepantlaTheme(
     MaterialTheme(
         colorScheme = conNegro(conTema(colorScheme, darkTheme, tema), darkTheme, negro),
         shapes = formasDeTema(tema, MaterialTheme.shapes),
-        typography = letraDeTema(tema, Typography),
+        typography = letraDeTema(tema, letraDeLaApp()),
         content = content
     )
 }

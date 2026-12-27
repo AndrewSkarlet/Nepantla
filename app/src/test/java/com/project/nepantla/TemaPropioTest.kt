@@ -11,6 +11,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.compose.ui.text.font.FontFamily
+import com.project.nepantla.ui.theme.GoogleSans
 import kotlin.random.Random
 
 // Temas .neptema: lo que se guarda vuelve igual, uno malo se explica y no tira la app, y con cualquier color se puede leer
@@ -104,6 +106,16 @@ class TemaPropioTest {
                 assertTrue("${t.nombre} $oscuro ${hexDe(tono)}", contraste(texto, tono) >= CONTRASTE_TEXTO)
             }
         }
+    }
+
+    @Test
+    fun la_letra_es_google_sans_y_un_tema_la_cambia() {
+        val app = letraDeLaApp() // de fábrica
+        fun familia(t: TemaPropio?) = letraDeTema(t, app).let { l -> listOf(l.displayLarge, l.titleMedium, l.bodyLarge, l.labelSmall).map { it.fontFamily }.distinct().single() }
+        assertEquals(GoogleSans, familia(null))
+        assertEquals(GoogleSans, familia(TemaPropio("Sin letra", tamano = 110)))
+        assertEquals(FontFamily.Default, familia(TemaPropio("Sistema", letra = LetraTema.SISTEMA)))
+        assertEquals(FontFamily.Serif, familia(TemaPropio("Serifa", letra = LetraTema.SERIFA)))
     }
 
     @Test

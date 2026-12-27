@@ -210,7 +210,7 @@ private fun CuadroDePrueba(t: TemaPropio, oscuro: Boolean, modifier: Modifier) {
         conTema(esquemaDeColor(semilla, base, oscuro), oscuro, t, semilla) { esquemaDeColor(it, base, oscuro) }
     }
     val fondo = fondoCompletoDeTema(t, oscuro, c.onSurface, 1f)
-    val letra = letraDeTema(t, MaterialTheme.typography)
+    val letra = letraDeTema(t, letraDeLaApp())
     fun forma(normal: Int) = RoundedCornerShape((normal * (t.esquinas ?: 24) / 24f).dp)
     Column(
         modifier.clip(forma(24)).background(c.background).then(fondo?.let { Modifier.background(it.fondo) } ?: Modifier).border(1.dp, c.outlineVariant, forma(24)).padding(12.dp),
@@ -288,7 +288,9 @@ private fun ControlesDeTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
     GrupoDeFilas(lados = 0.dp) { fila("dia") { superficies(t.dia) { onCambio(t.copy(dia = it)) } } }
 
     Text("Letra", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-    GrupoConectado(LetraTema.entries.map { it.titulo }, (t.letra ?: LetraTema.SISTEMA).ordinal, { onCambio(t.copy(letra = LetraTema.entries[it])) })
+    // En dos: las cinco juntas no caben en un teléfono angosto. Sin escoger, la que tenga la app
+    val letra = t.letra ?: if (PreferenciasVisuales.letra == LetraApp.SISTEMA) LetraTema.SISTEMA else LetraTema.GOOGLE_SANS
+    for (l in listOf(LetraTema.entries.take(2), LetraTema.entries.drop(2))) GrupoConectado(l.map { it.titulo }, l.indexOf(letra), { onCambio(t.copy(letra = l[it])) })
     GrupoDeFilas(lados = 0.dp) {
         fila("fuente") { FuentePropia(t) { onCambio(t.copy(fuente = it)) } }
         fila("tamano") { BarraDeTema("Tamaño", "%", t.tamano ?: 100, TAMANOS_TEMA, 5) { onCambio(t.copy(tamano = it)) } }

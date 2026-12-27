@@ -4,6 +4,7 @@
 {"grupo": "interfaz", "nombre": "AndroidX, Jetpack Compose y Media3", "licencia": "Apache-2.0", "codigo": "https://github.com/androidx/androidx", "texto": "d3d58097d141.txt", "modulos": ["androidx", "org.jetbrains.androidx", "org.jetbrains.compose"]},
 {"grupo": "interfaz", "nombre": "Material Components", "licencia": "Apache-2.0", "codigo": "https://github.com/material-components/material-components-android", "texto": "51ff8db8d4b7.txt", "modulos": ["com.google.android.material"]},
 {"grupo": "interfaz", "nombre": "Iconos de Material Design", "licencia": "Apache-2.0", "codigo": "https://github.com/google/material-design-icons", "texto": "04775cca3b54.txt"},
+{"grupo": "interfaz", "nombre": "Google Sans", "licencia": "OFL-1.1", "codigo": "https://github.com/googlefonts/googlesans", "texto": "a84d6d024570.txt"},
 {"grupo": "interfaz", "nombre": "Haze", "licencia": "Apache-2.0", "codigo": "https://github.com/chrisbanes/haze", "texto": "0c1af68f817b.txt", "modulos": ["dev.chrisbanes.haze"]},
 {"grupo": "interfaz", "nombre": "Bouncy Castle", "licencia": "MIT", "codigo": "https://www.bouncycastle.org", "texto": "0e01f1549c90.txt", "modulos": ["org.bouncycastle"]},
 {"grupo": "interfaz", "nombre": "Guava y Error Prone", "licencia": "Apache-2.0", "codigo": "https://github.com/google/guava", "texto": "c2403b8deeb1.txt", "modulos": ["com.google.guava", "com.google.errorprone"]},

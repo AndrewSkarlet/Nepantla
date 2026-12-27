@@ -34,6 +34,14 @@ mucho», con lo que tiene la app. Y un tema morado, ZoeTheme, arriba de los otro
 **Falta ver en un teléfono:** cada variante, de noche y de día, con portadas claras, oscuras y panorámicas; el reproductor en una pantalla chica; la animación, que
 no se trabe; una fuente de verdad; y restaurar un `.nep` con fuente.
 
+## La letra de la app (interfaz 0.17.0). Sin probar en un teléfono
+
+Andrew, 27 de diciembre de 2026: Google Sans por defecto, la de uso libre, y después la del sistema. Está en Apariencia › Letra; un tema puede pedir cualquiera de las dos.
+
+- La de Google Fonts es OFL 1.1 y sin nombre reservado: se puede recortar y repartir con la app, con su licencia. Está en «Ver licencias».
+- Entera pesa 5 MB. `tools/fuentes/google_sans.py` deja 318 KB: latino (también vietnamita), griego y cirílico, de 400 a 700 de grosor. Lo demás lo pone el teléfono.
+- El recorte quita las uniones que dibujan el logo de Google: la licencia es de las letras, no de la marca.
+
 ## Temas con JavaScript: evaluado, sin hacer
 
 La interfaz es nativa (Compose). No hay una página a la que aplicarle CSS o JavaScript: un programa solo podría cambiar lo que la app le ofrezca.

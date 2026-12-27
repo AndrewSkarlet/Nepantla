@@ -67,6 +67,7 @@ val CREDITOS_INTERFAZ = listOf(
     Credito("Media3 Session", "1.11.1", "Apache 2.0", "Sesión multimedia y notificación"),
     Credito("Material Components", "1.12.0", "Apache 2.0", "Esquemas de color HCT"),
     Credito("Iconos de Material Design", null, "Apache 2.0", "De Google"),
+    Credito("Google Sans", null, "OFL 1.1", "La letra de la app, recortada a los alfabetos latino, griego y cirílico"),
     Credito("Haze, de Chris Banes", "1.7.2", "Apache 2.0", "Efecto de vidrio"),
     Credito("Bouncy Castle", "1.87", "MIT", "Emparejar teléfonos con un código"),
     Credito("ZXing", "3.6.0", "Apache 2.0", "Código QR para emparejar"),
@@ -93,6 +94,7 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Interfaz 0.17.0" to listOf("La letra de la app es Google Sans. En Apariencia puedes volver a la de tu teléfono, y un tema puede escoger cualquiera de las dos."),
     "Nepantla 0.12.0 Beta" to listOf("Todo junto en una sola app: los temas nuevos, las listas con su propio sonido, BitperfectXMixed y la vibración con la música."),
     "Interfaz 0.16.0" to listOf("Junta la página Comportamiento, el editor de listas avanzadas, los temas nuevos y el botón de Audio y salida."),
     "Nepantla 0.11.0 Beta" to listOf(

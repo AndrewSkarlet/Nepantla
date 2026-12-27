@@ -54,7 +54,7 @@ fun leerComponentes(json: String): List<Componente> {
 // «MIT OR Apache-2.0» → «MIT o Apache 2.0»
 fun nombreDeLicencia(spdx: String): String = spdx
     .replace(" WITH LLVM-exception", " con la excepción de LLVM").replace(" OR ", " o ").replace("-or-later", " o posterior")
-    .replace(Regex("(Apache|LGPL|MPL)-"), "$1 ").replace("BSD-3-Clause", "BSD de 3 cláusulas")
+    .replace(Regex("(Apache|LGPL|MPL|OFL)-"), "$1 ").replace("BSD-3-Clause", "BSD de 3 cláusulas")
 
 // Vienen cortados a 80 columnas, y en un teléfono cada renglón se partiría en dos. Se unen los de un mismo párrafo; tras uno corto
 // (un título, un copyright) o antes de una viñeta se respeta el salto. No cambia ninguna palabra

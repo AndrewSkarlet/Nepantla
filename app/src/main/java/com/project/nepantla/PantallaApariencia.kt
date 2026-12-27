@@ -105,6 +105,21 @@ internal fun AjustesApariencia(onTemas: () -> Unit) {
         }
     }
 
+    SeccionDeFilas("Letra") {
+        fila("letra") {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GrupoConectado(LetraApp.entries.map { it.titulo }, visuales.letra.ordinal, { visuales.cambiarLetra(LetraApp.entries[it]) }, fondoSinElegir = colorSobreTarjeta())
+                val deTema = TemasUsuario.elegido?.takeIf { it.letra != null || it.fuente != null }
+                Text(
+                    if (deTema != null) "El tema «${deTema.nombre}» trae su propia letra: esta se verá al quitarlo."
+                    else if (visuales.letra == LetraApp.GOOGLE_SANS) "Los alfabetos que no tiene, como el japonés o el árabe, se ven con la letra de tu teléfono."
+                    else "La letra que tenga tu teléfono.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+
     SeccionDeFilas("Reproductor y movimiento") {
         fila("ligera") {
             FilaInterruptor("Portada ligera", "En el reproductor, una sola imagen con degradados, sin desenfoque. Para teléfonos modestos", AjustesAudio.portadaLigera, icono = R.drawable.ic_speed) {
