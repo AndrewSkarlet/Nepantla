@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 // La de este teléfono. `codigo` y `qr` null = preparándose, o sin Wi-Fi
 data class FiestaPropia(
     val codigo: String? = null, val qr: String? = null,
+    // Quién invita: el nombre del perfil, o el del teléfono si no se ha puesto uno
+    val nombre: String = "",
     val invitados: List<Telefono> = emptyList(), val conectados: Set<String> = emptySet(),
     val sonando: EnFiesta? = null, val suena: Boolean = false,
     val fila: List<EnFiesta> = emptyList(), val porAprobar: List<EnFiesta> = emptyList(),

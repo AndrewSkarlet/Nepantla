@@ -31,7 +31,7 @@ adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input swipe 540 700 54
 tocar "Compartir invitación" && captura "fiesta-7-invitacion"
 tocar "Compartir animada"; sleep 12; captura "fiesta-8-compartir"
 DATOS="/data/data/$PAQUETE/cache/informes"; adb shell ls -la "$DATOS"; adb pull "$DATOS/Fiesta en Nepantla.gif" "$NEPANTLA_FIESTA/invitacion.gif"
-adb shell input keyevent KEYCODE_BACK; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 2
+adb shell input keyevent KEYCODE_BACK; sleep 3; tocar "Atrás"
 adb shell input swipe 540 1900 540 300 200; adb shell input swipe 540 1900 540 300 200; sleep 2
 tocar "Terminar la fiesta" && captura "fiesta-9-terminar" && tocar "Terminar"; captura "fiesta-10-termino"; sesion
 touch "$NEPANTLA_FIESTA/terminada"

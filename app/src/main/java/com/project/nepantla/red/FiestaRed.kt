@@ -95,7 +95,7 @@ class FiestaRed(
         // El que se fue o lo sacaron. Quien solo se desconectó sigue: quizá se le apagó la pantalla
         for (id in p.anfitrion.gente().keys) if (f.datos[id]?.let { Permiso.FIESTA in f.datos.dejoA(it) } != true) p.anfitrion.seFue(id, sacado = echados.remove(id))
         _estado.update {
-            it.copy(propia = (it.propia ?: FiestaPropia()).copy(codigo = f.codigos[Permiso.FIESTA], qr = f.enlaces[Permiso.FIESTA]?.texto(), invitados = invitados(p), conectados = estan, ajustes = p.fila.ajustes))
+            it.copy(propia = (it.propia ?: FiestaPropia()).copy(codigo = f.codigos[Permiso.FIESTA], qr = f.enlaces[Permiso.FIESTA]?.texto(), nombre = nombre(), invitados = invitados(p), conectados = estan, ajustes = p.fila.ajustes))
         }
         revisarFila()
     }

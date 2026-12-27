@@ -140,9 +140,11 @@ fun CapaFiesta() {
         enter = slideInVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) { it }, exit = slideOutVertically(tween(280, easing = FastOutSlowInEasing)) { it }
     ) {
         ProveerRelojAnimacion(activo = true) {
-            val c = MaterialTheme.colorScheme
+            // Con «Fondo con portada» esos colores vienen transparentes, y se veía la pantalla de atrás
+            val arriba = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)
+            val abajo = MaterialTheme.colorScheme.surface.copy(alpha = 1f)
             Box(
-                Modifier.fillMaxSize().background(Brush.verticalGradient(0f to c.primaryContainer, 0.45f to c.surface, 1f to c.surface))
+                Modifier.fillMaxSize().background(Brush.verticalGradient(0f to arriba, 0.45f to abajo, 1f to abajo))
                     // No deja pasar los toques a la pantalla de atrás
                     .pointerInput(Unit) { detectTapGestures { } }
             ) {
@@ -296,7 +298,7 @@ private fun Invitacion(e: FiestaPropia, onAtras: () -> Unit) {
     val ambito = rememberCoroutineScope()
     val pintor = remember { PintorFiesta() }
     val qr = remember(e.qr) { e.qr?.let { runCatching { CuadrosQr.de(it) }.getOrNull() } }
-    val nombre = PerfilUsuario.nombre
+    val nombre = e.nombre
     val reloj = rememberTiempoActivo(true)
     var haciendo by remember { mutableStateOf(false) }
     fun compartir(animada: Boolean) {
