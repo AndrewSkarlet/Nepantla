@@ -140,7 +140,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
         fiesta.alCambiar(f)
         _estado.update { estadoDe(f, it) }
         principal.post { ponerServicio(f) }
-        entorno.oirParaTodos(f.escuchando)
+        entorno.oirParaTodos(f.escuchando && !f.enReposo)
         entorno.vigilar(f.escuchando || mirando) { hacer { it.cambioLaRed() } }
     }
 
@@ -154,8 +154,9 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
 
     private fun debeSeguir(f: FotoRed) = f.datos.activo && f.escuchando
     internal val debeSeguir: Boolean get() = debeSeguir(foto)
+    internal val enReposo: Boolean get() = foto.enReposo
     internal val textoNotificacion: String
-        get() = envios.texto ?: textoDeLaFiesta() ?: foto.conectados.values.map { it.nombre }.ifEmpty { null }?.joinToString(prefix = "Conectado con ") ?: "Esperando al otro teléfono"
+        get() = envios.texto ?: textoDeLaFiesta() ?: foto.conectados.values.map { it.nombre }.ifEmpty { null }?.joinToString(prefix = "Conectado con ") ?: if (foto.enReposo) "En reposo: se conecta si el otro abre Nepantla" else "Esperando al otro teléfono"
 
     private fun textoDeLaFiesta(): String? {
         val f = foto.datos

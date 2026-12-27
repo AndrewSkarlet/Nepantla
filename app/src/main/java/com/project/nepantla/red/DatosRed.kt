@@ -114,4 +114,6 @@ interface Entorno {
     fun puertas(): List<InetAddress> = emptyList()
     fun aQuienPreguntar(): List<InetAddress> = (puertas() + direccionesParaTodos()).distinct()
     fun permitida(a: InetAddress): Boolean = esDeRedLocal(a)
+    // Que el teléfono no se duerma durante ese tiempo. Se suelta solo
+    fun despiertoUnRato(ms: Long) = Unit
 }

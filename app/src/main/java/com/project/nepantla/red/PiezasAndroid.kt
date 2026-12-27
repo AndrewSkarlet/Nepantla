@@ -123,6 +123,10 @@ class EntornoAndroid(private val app: Context) : Entorno {
         ?.createMulticastLock("Nepantla:red")?.apply { setReferenceCounted(false) }
     fun oirParaTodos(si: Boolean) { runCatching { if (si) paraTodos?.acquire() else if (paraTodos?.isHeld == true) paraTodos.release() } }
 
+    private val rato = app.getSystemService(android.os.PowerManager::class.java)
+        ?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "Nepantla:red-rato")?.apply { setReferenceCounted(false) }
+    override fun despiertoUnRato(ms: Long) { runCatching { rato?.acquire(ms) } }
+
     @Synchronized fun vigilar(si: Boolean, alCambiar: () -> Unit) {
         val c = conectividad ?: return
         if (si == (vigia != null)) return

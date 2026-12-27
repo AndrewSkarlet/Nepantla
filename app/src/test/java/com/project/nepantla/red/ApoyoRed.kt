@@ -54,6 +54,8 @@ class TelefonoDePrueba(
     val descubridor = red.UnoDeLaRed(nombre)
     @Volatile var puertas = emptyList<InetAddress>()
     @Volatile var conRed = true
+    @Volatile var otraRed = emptyList<InetAddress>()
+    @Volatile var ratos = 0
     @Volatile var foto = FotoRed()
     // Recibe llamadas, pero no puede hacerlas
     @Volatile var sinSalida = false
@@ -66,9 +68,10 @@ class TelefonoDePrueba(
     }
     private val entorno = object : Entorno {
         override fun nombre() = nombre
-        override fun direcciones() = if (conRed) listOf(LOCAL) else emptyList()
+        override fun direcciones() = if (conRed) listOf(LOCAL) + otraRed else emptyList()
         override fun puertas() = this@TelefonoDePrueba.puertas
         override fun permitida(a: InetAddress) = a.isLoopbackAddress
+        override fun despiertoUnRato(ms: Long) { ratos++ }
         override fun socket(destino: InetAddress) = if (!sinSalida) java.net.Socket() else object : java.net.Socket() {
             override fun connect(d: java.net.SocketAddress?, ms: Int) { intentosDeSalir++; throw java.net.ConnectException("tapado") }
         }
@@ -76,6 +79,9 @@ class TelefonoDePrueba(
     val nodo = Nodo(identidad, entorno, almacen, otro ?: descubridor, { System.nanoTime() / 1_000_000 + adelanto }) { if (foto.conectados.isNotEmpty() && it.conectados.isEmpty()) cortes++; foto = it }.also { it.empezar() }
     val id get() = identidad.id
     fun conectadoA(t: TelefonoDePrueba) = foto.conectados[t.id]?.quiere?.let { true } == true
+    val enReposo get() = foto.enReposo && !descubridor.anunciando && !descubridor.buscando
+    // Pasa el rato sin nadie, y se comprueba que descansa
+    fun dormir() { adelanto += Nodo.SIN_NADIE_MS + 1_000; esperar("$nombre descansa") { enReposo } }
     override fun close() = nodo.cerrar()
 }
 

@@ -200,6 +200,12 @@ A suena y B controla, **sin** compartir la biblioteca.
   canción recién cortada la conexión llama ya.
 - **Al desconectarse seguía buscando sin fin** (27 dic 2026, Andrew), con su notificación. Ahora descansa (`Nodo.SIN_NADIE_MS`). Comprobado en la PC.
 
+- **Modo de reposo** (0.20.0, **experimento sin aprobar**, fuera de la APK única). Andrew, 27 dic 2026: los 5 minutos están bien, y pidió que siga pendiente sin buscar
+  tanto, para conectarse si alguien lo activa. Cómo funciona, en `PROTOCOLO_RED.md` (5). No pide permisos nuevos. Se descartó el Bluetooth de bajo consumo: pide el
+  permiso de dispositivos cercanos para anunciarse y buscar, y Andrew ya lo había quitado; y las revisiones espaciadas: con el teléfono suspendido Android las
+  retrasa, y mientras tanto nadie contesta. La batería no se ha medido.
+- **La misma canción en otro álbum** sale en los dos: «déjalo así por ahora» (Andrew, 27 dic 2026).
+
 - **Tenía el álbum y le salían las del otro teléfono** (27 dic 2026, Andrew). Juntar repetidas existía desde el 24 de diciembre, pero pedía el título, el artista y el
   álbum escritos casi igual, y no veía los discos en un solo archivo. Corregido y comprobado en la PC con datos inventados; no se sabe cuál de los casos era el suyo.
   El registro dice cuántas juntó: `Biblioteca: … repetidas`, con la etiqueta `NepantlaRed`.
@@ -219,7 +225,10 @@ Anotados por Andrew el 24 dic 2026.
 - [ ] **Lo corregido el 27 dic 2026** (0.14.2), en los dos teléfonos:
   - A comparte, con la pantalla apagada 15 minutos o más y sin cargar; desde B, tocar canciones que no estén en la caché.
   - Apagar el Wi-Fi de B unos 30 segundos y encenderlo, con A suspendido: vuelve en segundos.
-  - Desconectar o cerrar la app en B: en A la notificación se va sola a los 5 minutos, y vuelve a buscar al abrir Nepantla.
+- [ ] **Modo de reposo** (0.20.0, experimento), con esta APK en los dos teléfonos:
+  - Cerrar la app en B. A los 5 minutos la notificación de A dice «En reposo». Con A bloqueado 30 minutos o más, abrir Nepantla en B: se conectan solos, sin tocar A.
+  - Lo mismo tras una noche, y tras salir de casa con A y volver.
+  - Ver en los ajustes de batería de Android cuánto gastó Nepantla esa noche.
 - [ ] **Lo corregido el 25 dic 2026**, comprobado en la PC y no en un teléfono:
   - Enviar y recibir entre los dos: recibir archivos lo decide este teléfono, y lo que se deja de compartir se cancela.
   - «Conservar» una canción prestada, y controlar con y sin biblioteca.
@@ -245,7 +254,8 @@ Anotados por Andrew el 24 dic 2026.
 - **Android 10 o posterior**: antes no hay TLS 1.3. En Android 8 y 9 la pantalla lo avisa.
 - **Al reiniciar el teléfono, o si Android cierra la app**, hay que abrirla una vez: desde el fondo no podría hacer sonar nada.
 - **Con alguien conectado, y hasta 5 minutos después**, la CPU no se duerme. Falta medir la batería (Pendientes).
-- **Tras 5 minutos sin nadie, un teléfono deja de contestar**: para que el otro lo encuentre hay que abrir Nepantla en él.
+- **En reposo no se anuncia**: el otro lo llama a su última dirección. Si el router le dio otra mientras B estaba apagado o fuera, puede no encontrarlo hasta
+  abrir Nepantla en él. Tampoco si el router, o el ahorro de batería de la marca, no dejan pasar la llamada con la pantalla apagada.
 - **Un teléfono ya emparejado que se soltó** aparece en la lista: al tocarlo la pantalla pide el código, pero entra con cualquiera,
   porque ya se conoce su llave. Para quitarle el paso está «Olvidar».
 - **Repetidas: salen una vez si son del mismo álbum**, con el mismo título y artista. No cuentan acentos, signos, la edición («Deluxe», «Remaster») ni el
