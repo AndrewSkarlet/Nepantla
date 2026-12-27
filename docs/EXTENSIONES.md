@@ -27,7 +27,44 @@ Una pantalla (`Activity`) que responda a la acción `com.project.nepantla.EXTENS
 
 Lo que Android le permita a tu app, con los permisos que pida la tuya. Nepantla no le presta los suyos, ni le da la biblioteca, el historial o las listas.
 
-**Agregar música:** guarda el archivo en `Music/` con `MediaStore`, y Android se lo enseña a Nepantla como cualquier otra canción.
+**Agregar música:** guarda el archivo con `MediaStore`, en `Music/` o en `Download/`, y Android se lo enseña a Nepantla como cualquier otra canción.
+
+**Agregar su video:** guárdalo junto a la canción y con su mismo nombre, y Nepantla lo muestra en el reproductor mientras suena:
+
+```
+Download/Nepantla/Artista - Título.opus
+Download/Nepantla/Artista - Título.mp4
+```
+
+Vale `.mp4`, `.webm`, `.mkv` o `.m4v`. El sonido del video no se usa, así que puede ir sin él. Van en `Download/` porque Android no deja guardar videos en `Music/`.
+
+## El ejemplo completo
+
+[`extensiones/descargador`](../extensiones/descargador) es una extensión de verdad: baja música con yt-dlp y la deja lista para Nepantla. Es un proyecto aparte, que no usa nada del
+código de Nepantla. Lo que conviene mirar:
+
+| Para saber | Mira |
+|---|---|
+| Cómo se anuncia como extensión | `app/src/main/AndroidManifest.xml` |
+| Cómo se guarda la canción con su video | `Guardar.kt` |
+| Cómo se sigue trabajando al salir de la app | `Servicio.kt` |
+| Cómo se usa Python dentro de una app | `YtDlp.kt` y `app/build.gradle.kts` |
+
+## Hacer la tuya, paso a paso
+
+1. En Android Studio, crea un proyecto vacío, o copia la carpeta del ejemplo.
+2. Pon **tu propio** `applicationId`: Android no deja instalar dos apps con el mismo, y nadie más debe usar `com.project.nepantla`.
+3. Agrega a tu pantalla el `intent-filter` de arriba, con su nombre y su descripción.
+4. Instálala y ábrela desde Nepantla, en Ajustes › Extensiones.
+
+## Empaquetarla
+
+1. **Fírmala siempre con la misma llave.** Android solo actualiza una app si la firma es igual: si la pierdes, hay que desinstalar. Se crea en Android Studio, en
+   Build › Generate Signed App Bundle or APK. Nunca la subas a un repositorio.
+2. Genera una **APK** (no un App Bundle, que solo sirve en Google Play).
+3. Sube `versionCode` en cada versión.
+4. Compila para `arm64-v8a`, que es el procesador que pide Nepantla, y no agregues los demás si tu app lleva código nativo: pesaría el doble.
+5. Di qué permisos pide y para qué, y qué licencia tiene lo que lleva dentro.
 
 ## Qué no hay todavía
 

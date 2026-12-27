@@ -45,6 +45,19 @@ internal fun AjustesExtensiones() {
         Parrafo("En el reproductor, toca los tres puntos y luego «Visualizador». Desliza a los lados para cambiar entre los que tengas encendidos.")
         Parrafo("Solo miran la música: no cambian cómo suena. La pantalla se queda encendida mientras uno está abierto, así que gastan más batería.")
     }
+    val permisoDeVideo = rememberPermisoDeVideo()
+    SeccionDeFilas("Videos musicales") {
+        fila("video") {
+            FilaInterruptor("Video en el reproductor", "Si junto a la canción hay un video con su mismo nombre, se ve mientras suena", PreferenciasVisuales.videoCancion, icono = R.drawable.ic_movie) {
+                PreferenciasVisuales.cambiarVideoCancion(it)
+            }
+        }
+        if (PreferenciasVisuales.videoCancion && permisoDeVideo != null) fila("permisoVideo") {
+            FilaAjuste("Permitir ver los videos", "Android lo pide aparte. Sin él se ven los de las carpetas elegidas", icono = R.drawable.ic_shield, onClick = permisoDeVideo) {
+                Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
     externas?.let { lista ->
         SeccionDeFilas("De otras apps") {
             if (lista.isEmpty()) fila("ninguna") { FilaAjuste("No tienes ninguna instalada", "Son apps aparte. Al instalar una, aparece aquí") }

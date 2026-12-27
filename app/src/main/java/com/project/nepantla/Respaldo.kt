@@ -43,7 +43,7 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
         deTipo(
             TipoAjuste.SI_NO, "audioAvanzado", "volumenVisible", "portadaLigera", "remuestreo_empinado", "limitador_suave", AjustesAudio.CLAVE_AHORRO,
             AjustesAudio.CLAVE_CROSSFADE_LINEAL, AjustesAudio.CLAVE_CROSSFADE_ALBUMES, AjustesAudio.CLAVE_MANTENER_TONO,
-            "negro_amoled", "fondo_con_portada", "animaciones", "mostrar_ajolote", "acepto_avanzado", Vibracion.CLAVE, AjustesAudio.CLAVE_DIRECTO_RECORDAR
+            "negro_amoled", "fondo_con_portada", "animaciones", "mostrar_ajolote", "video_cancion", "acepto_avanzado", Vibracion.CLAVE, AjustesAudio.CLAVE_DIRECTO_RECORDAR
         ) +
         deTipo(TipoAjuste.ENTERO, "remuestreo_longitud_sinc", "frecuencia_salida", AjustesAudio.CLAVE_CROSSFADE, Vibracion.CLAVE_INTENSIDAD, Vibracion.CLAVE_DETALLE) +
         deTipo(TipoAjuste.DECIMAL, "rg_preamp", "rg_referencia", "margen_remuestreo", AjustesAudio.CLAVE_VELOCIDAD, AjustesAudio.CLAVE_SEMITONOS) +

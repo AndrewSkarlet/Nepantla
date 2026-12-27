@@ -44,12 +44,7 @@ internal fun AjustesApariencia(onTemas: () -> Unit) {
     val visuales = PreferenciasVisuales
 
     val context = LocalContext.current
-    var sinPermisoDeVideo by remember(VideosPortada.version) { mutableStateOf(faltaPermisoDeVideo(context)) }
-    val pedirVideo = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        VideosPortada.alAbrir(context)
-        sinPermisoDeVideo = faltaPermisoDeVideo(context)
-        if (sinPermisoDeVideo) Toast.makeText(context, "Sin el permiso se verá la portada normal", Toast.LENGTH_SHORT).show()
-    }
+    val permisoDeVideo = rememberPermisoDeVideo()
 
     VistaPrevia()
 
@@ -136,17 +131,30 @@ internal fun AjustesApariencia(onTemas: () -> Unit) {
             FilaInterruptor("Animaciones", "Apágalas para ahorrar batería", visuales.animaciones, icono = R.drawable.ic_sparkle) { visuales.cambiarAnimaciones(it) }
         }
         // Solo mientras falte el permiso: sin él se ven los de las carpetas elegidas, y en lo demás la portada normal
-        if (visuales.animaciones && sinPermisoDeVideo) fila("video") {
+        if (visuales.animaciones && permisoDeVideo != null) fila("video") {
             FilaAjuste(
                 "Permitir portadas animadas", "Muestra el cover.mp4 que haya junto a tu música. Android pide un permiso para ver los videos",
                 icono = R.drawable.ic_movie,
-                onClick = { pedirVideo.launch(android.Manifest.permission.READ_MEDIA_VIDEO) }
+                onClick = permisoDeVideo
             ) { Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         fila("ajolote") {
             FilaInterruptor("Mostrar al ajolote", "La mascota en Ajustes y Biblioteca", visuales.ajolote, icono = R.drawable.ic_ajolote) { visuales.cambiarAjolote(it) }
         }
     }
+}
+
+// Cómo pedir el permiso de ver videos, o null si ya está
+@Composable
+internal fun rememberPermisoDeVideo(): (() -> Unit)? {
+    val context = LocalContext.current
+    var falta by remember(VideosPortada.version) { mutableStateOf(faltaPermisoDeVideo(context)) }
+    val pedir = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        VideosPortada.alAbrir(context)
+        falta = faltaPermisoDeVideo(context)
+        if (falta) Toast.makeText(context, "Sin el permiso se verá la portada normal", Toast.LENGTH_SHORT).show()
+    }
+    return if (falta) ({ pedir.launch(android.Manifest.permission.READ_MEDIA_VIDEO) }) else null
 }
 
 // Los colores de verdad: cambia al momento con lo que se elige abajo

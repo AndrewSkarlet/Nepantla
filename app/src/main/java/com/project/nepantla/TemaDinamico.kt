@@ -71,6 +71,9 @@ object PreferenciasVisuales {
     // La mascota
     var ajolote by mutableStateOf(true)
         private set
+    // El video de la canción que suena, en el reproductor (VideoCancion.kt)
+    var videoCancion by mutableStateOf(true)
+        private set
 
     private var prefs: SharedPreferences? = null
 
@@ -86,6 +89,7 @@ object PreferenciasVisuales {
         fondoConPortada = p.getBoolean("fondo_con_portada", true)
         animaciones = p.getBoolean("animaciones", true)
         ajolote = p.getBoolean("mostrar_ajolote", true)
+        videoCancion = p.getBoolean("video_cancion", true)
         letra = LetraApp.entries.firstOrNull { it.name == p.getString("letra_app", null) } ?: LetraApp.GOOGLE_SANS
         aceptoAvanzado = p.getBoolean("acepto_avanzado", false)
     }
@@ -124,6 +128,11 @@ object PreferenciasVisuales {
     fun cambiarAjolote(si: Boolean) {
         ajolote = si
         prefs?.edit()?.putBoolean("mostrar_ajolote", si)?.apply()
+    }
+
+    fun cambiarVideoCancion(si: Boolean) {
+        videoCancion = si
+        prefs?.edit()?.putBoolean("video_cancion", si)?.apply()
     }
 
     fun cambiarTema(nuevo: ModoTema) {

@@ -1675,3 +1675,9 @@ La consola no es el reproductor y no pasa por Media3: `ConsolaDj` habla con `Mot
 - El orden: volumen medio izquierdo y derecho (RMS, 1.0 = 0 dBFS), máximo izquierdo y derecho, graves (0 a 1, contra lo más fuerte de los últimos segundos), BPM estimado (`NaN` = no se
   sabe) y 24 bandas de 45 Hz a 16 kHz (0 a 1).
 - `MusicaVisible` le da movimiento a eso: es lo que leen los dibujos.
+
+## El video de la canción (interfaz 0.22.0)
+
+- `rememberVideoDeCancion(estado)`: el video que va junto a la canción que suena, o `null`. `VideoDeCancion(video, estado)` lo dibuja y sigue a la música.
+- No pasa por Core ni abre una salida de audio: solo lee `progreso`, `duracionMs`, `reproduciendo` y `velocidad` de `EstadoReproductor`. Hay un único decodificador de video para toda
+  la app, el de `cover.mp4`.

@@ -18,7 +18,7 @@ on:
       capturas:
         description: 'Además, recorrer la app con música generada y dejar capturas en el registro'
         type: choice
-        options: ['no', temas, visualizadores]
+        options: ['no', temas, visualizadores, video]
         default: 'no'
 
 # En ramas de trabajo, un push nuevo cancela la compilación anterior de esa misma rama (ahorra minutos).
@@ -229,7 +229,7 @@ jobs:
 
       - name: Abrirla
         env:
-          GUION: ${{ inputs.capturas == 'temas' && '.github/scripts/capturas.sh' || inputs.capturas == 'visualizadores' && '.github/scripts/capturas-visualizadores.sh' || '' }}
+          GUION: ${{ inputs.capturas == 'temas' && '.github/scripts/capturas.sh' || inputs.capturas == 'visualizadores' && '.github/scripts/capturas-visualizadores.sh' || inputs.capturas == 'video' && '.github/scripts/capturas-video.sh' || '' }}
         run: bash .github/scripts/abrir-en-emulador.sh "$(find "$RUNNER_TEMP/apk" -name '*.apk' | head -1)" "$GUION"
 
   # Solo a mano (pestaña Actions › Compilar APK › Run workflow)

@@ -94,6 +94,12 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.16.0 Beta" to listOf(
+        "Videos musicales: si junto a la canción hay un video con su mismo nombre, el reproductor lo muestra mientras suena. El sonido sigue siendo el de la canción."
+    ),
+    "Interfaz 0.22.0" to listOf(
+        "Un video vertical llena el reproductor. Tócalo para quitar los controles, y con el botón de arriba vuelves a la portada."
+    ),
     "Nepantla 0.15.0 Beta" to listOf(
         "Extensiones: se encienden en Ajustes › Extensiones, y vienen apagadas.",
         "Tres visualizadores: tu imagen, que se mueve con la música y lleva un VU por canal; un agujero negro que avanza según su velocidad, y las bandas.",

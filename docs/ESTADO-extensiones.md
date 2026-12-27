@@ -30,10 +30,21 @@ sencillo en Android 12 o anterior.
 
 **Límites:** no hay visualizador en la radio, en PlaylistDJ ni al controlar otro teléfono (la música no pasa por este). Van en vertical.
 
-## Descargador: decidido, en curso
+## Descargador (0.1.0, `extensiones/descargador/`). Sin probar en un teléfono ni con YouTube
 
 - Andrew, 27 de diciembre de 2026: una APK aparte y pública, **sin GPL** (la opción que escogió). Prefiere Opus; si no hay, AAC. También videos, que se vean en el
-  reproductor, en vertical.
+  reproductor, en vertical. **Su licencia, sin escoger.**
 - Piezas: yt-dlp (Unlicense) sobre Chaquopy (MIT), y QuickJS (MIT) para YouTube, que desde noviembre de 2025 pide un motor de JavaScript. `youtubedl-android` se
-  descartó: es GPL 3.0.
-- Las condiciones de YouTube prohíben descargar sin permiso: no iría en Google Play.
+  descartó: es GPL 3.0. FFmpeg estaba permitido y no hizo falta: el Opus se pasa de WebM a Ogg, y el AAC recibe sus etiquetas, con código nuestro.
+- El video se baja aparte y sin sonido, con el nombre de su canción, a `Descargas/Nepantla`. Cómo está hecho y cómo se compila: `extensiones/descargador/README.md`.
+- Las condiciones de YouTube prohíben descargar sin permiso: no iría en Google Play. La app avisa de bajar solo lo que se tenga permiso de bajar.
+- Lo prueba `descargador.yml`: el núcleo contra archivos generados (el sonido decodificado es idéntico), y la app en un emulador contra un servidor propio.
+
+## El video de una canción (app 0.16.0, interfaz 0.22.0). Sin probar en un teléfono
+
+- Un `.mp4`, `.webm`, `.mkv` o `.m4v` junto a la canción y con su mismo nombre se ve en el reproductor mientras suena, con cualquier tema. Suena la canción, por Core y
+  sin cambios; del video solo se ven los cuadros (`VideoCancion.kt`). Uno vertical llena la pantalla; uno horizontal va entero, sobre la portada difuminada.
+- Tocar el video quita los controles, y entonces la pantalla no se apaga. El botón de arriba cambia entre video y portada, y se recuerda.
+- De fábrica, encendido: solo hace algo si hay un video. Desde Android 13 pide el permiso de videos, en Ajustes › Extensiones.
+- **Límites:** no se ve al controlar otro teléfono, en las pistas de un `.cue` ni de una ISO. Nepantla Red manda la canción sin su video.
+- **Falta ver en un teléfono:** que vaya a tiempo, también por Bluetooth, y cuánta batería gasta.
