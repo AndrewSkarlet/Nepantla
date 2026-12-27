@@ -15,6 +15,10 @@ on:
         description: 'Solo abrir en el emulador la APK rápida de esta corrida (su número), sin compilar'
         required: false
         default: ''
+      capturas:
+        description: 'Además, recorrer la app con música generada y dejar capturas en el registro'
+        type: boolean
+        default: false
 
 # En ramas de trabajo, un push nuevo cancela la compilación anterior de esa misma rama (ahorra minutos).
 # En main nunca se cancela: cada merge deja su APK.
@@ -222,7 +226,9 @@ jobs:
         run: gh run download "$CORRIDA" -p '*(rapida)' -D "$RUNNER_TEMP/apk"
 
       - name: Abrirla
-        run: bash .github/scripts/abrir-en-emulador.sh "$(find "$RUNNER_TEMP/apk" -name '*.apk' | head -1)"
+        env:
+          GUION: ${{ inputs.capturas && '.github/scripts/capturas.sh' || '' }}
+        run: bash .github/scripts/abrir-en-emulador.sh "$(find "$RUNNER_TEMP/apk" -name '*.apk' | head -1)" "$GUION"
 
   # Solo a mano (pestaña Actions › Compilar APK › Run workflow)
   tablas:
