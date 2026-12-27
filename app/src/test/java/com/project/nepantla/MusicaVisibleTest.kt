@@ -38,12 +38,26 @@ class MusicaVisibleTest {
     }
 
     @Test
-    fun `la luz del pico se queda un momento y solo en su canal`() {
-        val m = MusicaVisible()
-        m.avanzar(numeros(pico = 1f), 0.016f)
-        assertTrue(m.picos[0]); assertFalse(m.picos[1])
-        m.pasar(0.2f, numeros()); assertTrue(m.picos[0])
-        m.pasar(0.5f, numeros()); assertFalse(m.picos[0])
+    fun `el foquito del VU parpadea al pasar de 0, cada canal por su lado y sin ir demasiado rapido`() {
+        // Cuántas veces se enciende en 10 segundos, y qué tan fuerte. Con saltos en el volumen, para que entre y salga de la zona roja
+        fun destellos(nivel: Float, corta: Boolean = false): Pair<Int, Float> {
+            val m = MusicaVisible()
+            var veces = 0; var antes = 0f; var fuerte = 0f
+            repeat(600) { i ->
+                m.avanzar(numeros(if (corta && i / 4 % 2 == 0) 0f else nivel, 0.05f), 1f / 60)
+                if (m.luces[0] > antes) veces++
+                antes = m.luces[0]; fuerte = maxOf(fuerte, antes)
+                assertEquals(0f, m.luces[1], 0f)
+            }
+            return veces to fuerte
+        }
+        val alFinal = 10.0.pow(-6 / 20.0).toFloat()
+        assertEquals(0, destellos(alFinal * 0.69f).first)
+        val (pocas, tenue) = destellos(alFinal * 0.74f)
+        val (muchas, fuerte) = destellos(alFinal)
+        assertTrue("$pocas $muchas", pocas in 14..18 && muchas in 26..31)
+        assertTrue("$tenue $fuerte", fuerte > 0.9f && tenue < 0.6f)
+        assertTrue(destellos(1f, corta = true).first <= 31)
     }
 
     @Test

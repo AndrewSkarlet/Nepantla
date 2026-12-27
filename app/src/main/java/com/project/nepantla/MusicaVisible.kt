@@ -75,7 +75,8 @@ class MusicaVisible {
 
     // Izquierda y derecha, de 0 a 1 (la aguja puede pasarse un poco)
     val agujas = FloatArray(2)
-    val picos = BooleanArray(2)
+    // El foquito de cada VU, de 0 (apagado) a 1. Parpadea al pasar de 0 VU: entre más cerca del final, más seguido y más fuerte
+    val luces = FloatArray(2)
     val bandas = FloatArray(BANDAS_VISUALES)
     val topes = FloatArray(BANDAS_VISUALES)
     var graves = 0f
@@ -105,7 +106,9 @@ class MusicaVisible {
         private set
 
     private val faltaTope = FloatArray(BANDAS_VISUALES)
-    private val faltaPico = FloatArray(2)
+    // Segundos desde que empezó el último destello, y qué tan fuerte fue
+    private val desdeDestello = FloatArray(2) { 10f }
+    private val destello = FloatArray(2)
     private var rapidez = QUIETO
     private val voz = Relativo(4f)
     private val general = Relativo(4f)
@@ -122,8 +125,11 @@ class MusicaVisible {
             val meta = ((n?.get(c) ?: 0f) / MEDIO_AL_FINAL).coerceIn(0f, 1.06f)
             // Una aguja de VU tarda 300 ms en llegar
             agujas[c] += (meta - agujas[c]) * acercar(dt, 0.065f)
-            if ((n?.get(2 + c) ?: 0f) >= 0.99f) faltaPico[c] = 0.4f else faltaPico[c] -= dt
-            picos[c] = faltaPico[c] > 0f
+            desdeDestello[c] += dt
+            val pasado = ((agujas[c] - CERO_EN_VU) / (1f - CERO_EN_VU)).coerceIn(0f, 1f)
+            // Nunca más de 3 destellos por segundo: más rápido puede hacer daño a quien es sensible a ellos
+            if (pasado > 0f && desdeDestello[c] >= 1f / (1.5f + 1.5f * pasado)) { desdeDestello[c] = 0f; destello[c] = 0.35f + 0.65f * pasado }
+            luces[c] = destello[c] * (1f - desdeDestello[c] / 0.26f).coerceIn(0f, 1f)
         }
         for (i in 0 until BANDAS_VISUALES) {
             val meta = n?.get(6 + i) ?: 0f
@@ -160,6 +166,7 @@ class MusicaVisible {
 
     private companion object {
         const val QUIETO = 0.06f
+        val CERO_EN_VU = lugarEnVu(0.0)
         // Qué parte de lo que falta se recorre en `dt`: igual a 60 que a 120 cuadros por segundo
         fun acercar(dt: Float, tarda: Float): Float = 1f - exp(-dt / tarda)
     }

@@ -338,11 +338,12 @@ private fun VuDeAguja(canal: String, musica: MusicaVisible, cual: Int, modifier:
                 drawLine(Color.Black, cola + sombra, punta + sombra, r * 0.04f)
                 drawLine(AGUJA_VU, cola, punta, r * 0.034f, StrokeCap.Round)
             }
-            // La tapa del eje, y la luz de que llegó al máximo
+            // La tapa del eje, y el foquito de que pasó de 0
             drawCircle(Brush.radialGradient(listOf(Color(0xFF5B5B5F), Color(0xFF1B1B1D)), eje - Offset(r * 0.03f, r * 0.03f), r * 0.12f), r * 0.10f, eje)
             val luz = Offset(center.x + r * 0.46f, center.y + r * 0.52f)
-            if (musica.picos[cual]) drawCircle(Brush.radialGradient(listOf(Color(0xAAFF3B2F), Color.Transparent), luz, r * 0.17f), r * 0.17f, luz)
-            drawCircle(if (musica.picos[cual]) Color(0xFFFF3B2F) else Color(0xFF4A1A16), r * 0.06f, luz)
+            val prendida = musica.luces[cual]
+            if (prendida > 0f) drawCircle(Brush.radialGradient(listOf(Color(0xCCFF3B2F), Color.Transparent), luz, r * 0.24f), r * 0.24f, luz, alpha = prendida)
+            drawCircle(lerp(Color(0xFF4A1A16), Color(0xFFFF5244), prendida), r * 0.06f, luz)
         }
     }
 }

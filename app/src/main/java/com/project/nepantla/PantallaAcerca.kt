@@ -94,6 +94,7 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Interfaz 0.27.1" to listOf("El foquito de cada VU parpadea cuando la música pasa de 0, y brilla más cerca del final."),
     "Nepantla 0.22.0 Beta" to listOf("Conectar teléfonos: a los 5 minutos sin nadie queda en reposo. Ya no busca, pero si el otro teléfono abre Nepantla se conectan solos. Su notificación se queda, y desde ahí se apaga."),
     "Nepantla 0.21.0 Beta" to listOf(
         "Las extensiones que son otra app vienen apagadas. Al activar una ves quién la firmó y qué permisos pide, y si después cambia la firma, Nepantla vuelve a preguntarte.",
