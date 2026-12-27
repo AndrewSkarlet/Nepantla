@@ -10,6 +10,15 @@ el candado y ∞, en «A continuación», y las playlists automáticas, en Inici
 | 3 | Playlists automáticas | Lista | Conectada |
 | 4 | Hojas `.cue` e ISO de SACD | Lista | Conectada |
 
+## Listas avanzadas y ecualizador apagado
+
+Pedido de Andrew, 26 de diciembre de 2026: activar los ajustes de las listas avanzadas, y que el ecualizador apagado no se pueda mover. Hecho en Nepantla
+0.10.0 e interfaz 0.14.0. **Sin probar en un teléfono.** Cómo funciona, en `CONTRATO_INTERFAZ.md` («Listas Estándar y Personalizadas»).
+
+- **Elección de Claude, por confirmar:** mover la velocidad en el reproductor mientras suena una lista con la suya cambia la de la lista, no la general.
+- **Falta oír:** entrar y salir de una lista con otra velocidad, mezcla o volumen parejo; editarla mientras suena; y con bit perfect encendido.
+- Favoritas, Más escuchadas y las automáticas no tienen «Avanzada»: usan los generales.
+
 ## Respaldos `.nep`
 
 Pedido de Andrew, 26 de diciembre de 2026: exportar las configuraciones a un archivo `.nep` y poder restablecerlas. Hecho en la interfaz 1.6.1, en

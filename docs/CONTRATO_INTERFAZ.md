@@ -1551,7 +1551,19 @@ tres de muestra (`ejemplo`), que se borran como las demás y no vuelven. `enlace
 
 `Colecciones.avanzadas` guarda cuáles son «Avanzada» (sigue a la lista al renombrarla o borrarla). También cuenta como personalizada la que ya tenía
 ecualizador (`AsignacionesEqSql.playlists()`). Su ecualizador se pone en la pantalla del EQ, con «Establecer a esta lista»; al guardarla como Simple se
-quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volumen parejo por lista aún no existen: avisan «Próximamente».
+quita la asignación, no el perfil.
+
+Velocidad y tono, cambio de canción y volumen parejo propios: `Colecciones.sonido(nombre)` y `fijarSonido` (`SonidoDeLista`; `null` en una parte = usa el
+general). Se guardan al guardar la lista, y como Simple se quitan.
+
+- **Rigen** mientras suena una canción elegida desde esa lista (`playlistOrigen`). `AjustesAudio.sonidoDeLista` y `listaQueSuena` dicen lo que rige ahora;
+  `tempoPedido`, `crossfadeS` y `modoRg` siguen siendo los generales. Con bit perfect no se aplica nada.
+- **Velocidad y tono** en el reproductor muestra `tempoElegido`: si la lista tiene los suyos, `cambiarTempo` cambia los de la lista.
+- **Mezcla:** manda la de la canción que termina. «No mezclar dentro de un álbum» y la curva son siempre los generales.
+- **De una velocidad a otra no se encadena:** si la siguiente de la fila lleva otra velocidad u otro tono, abre su propia sesión, con un silencio breve.
+
+Con el ecualizador apagado (`PerfilEq.activo` en `false`) sus controles, los perfiles, «Importar» y «Restablecer» están bloqueados. Siguen el interruptor, a qué se aplica
+y guardar.
 
 ## Apariencia
 

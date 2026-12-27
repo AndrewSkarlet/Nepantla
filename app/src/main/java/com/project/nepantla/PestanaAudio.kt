@@ -302,7 +302,7 @@ private fun CambioDeCancion(conDetalles: Boolean) {
             segundos == 0 -> "Pasa a la siguiente sin silencios."
             AjustesAudio.bitPerfect -> "No se mezclan mientras esté encendido bit perfect."
             else -> "El final de una canción se mezcla con el inicio de la otra."
-        }
+        } + avisoDeLista(AjustesAudio.sonidoDeLista.crossfadeS != null)
     ) {
         GrupoConectado(listOf("Sin pausas", "Mezclar"), if (segundos == 0) 0 else 1, {
             if (it == 0) AjustesAudio.cambiarCrossfade(segundos = 0) else if (segundos == 0) AjustesAudio.cambiarCrossfade(segundos = MEZCLA_PREDETERMINADA_S)
@@ -320,9 +320,11 @@ private fun CambioDeCancion(conDetalles: Boolean) {
 
 // También en Motor y mezcla. Se aplica al soltarlo: cada paso volvía a preparar la canción siguiente
 @Composable
-internal fun DuracionDeMezcla(titulo: String, detalle: String? = null, minimo: Int = 0) {
+internal fun DuracionDeMezcla(
+    titulo: String, detalle: String? = null, minimo: Int = 0, elegidos: Int = AjustesAudio.crossfadeS, onCambio: (Int) -> Unit = { AjustesAudio.cambiarCrossfade(segundos = it) }
+) {
     var arrastre by remember { mutableStateOf<Float?>(null) }
-    val valor = arrastre ?: AjustesAudio.crossfadeS.toFloat()
+    val valor = arrastre ?: elegidos.toFloat()
     val segundos = Math.round(valor)
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -335,24 +337,28 @@ internal fun DuracionDeMezcla(titulo: String, detalle: String? = null, minimo: I
             onValueChangeFinished = {
                 val s = arrastre?.let { Math.round(it) }
                 arrastre = null
-                if (s != null && s != AjustesAudio.crossfadeS) AjustesAudio.cambiarCrossfade(segundos = s)
+                if (s != null && s != elegidos) onCambio(s)
             },
             valueRange = minimo.toFloat()..CROSSFADE_MAXIMO_S.toFloat(), steps = CROSSFADE_MAXIMO_S - minimo - 1
         )
     }
 }
 
+// Estos ajustes son los generales: si la lista que suena usa los suyos, moverlos no se oye
+private fun avisoDeLista(tieneSuyo: Boolean): String =
+    AjustesAudio.listaQueSuena?.takeIf { tieneSuyo && !AjustesAudio.bitPerfect }?.let { " Ahora suena la lista «${tituloDeLista(it)}», que usa el suyo." }.orEmpty()
+
 private const val SIN_VOLUMEN_PAREJO = "No se usa mientras esté encendido bit perfect."
 
 @Composable
 private fun VolumenParejo(simple: Boolean) {
     val modo = AjustesAudio.modoRg
-    if (simple) TarjetaFuncion("Volumen parejo", if (AjustesAudio.bitPerfect) SIN_VOLUMEN_PAREJO else "Para que unas canciones no suenen mucho más fuerte que otras.") {
+    if (simple) TarjetaFuncion("Volumen parejo", if (AjustesAudio.bitPerfect) SIN_VOLUMEN_PAREJO else "Para que unas canciones no suenen mucho más fuerte que otras." + avisoDeLista(AjustesAudio.sonidoDeLista.modoRg != null)) {
         // Encendido conserva «por álbum» o «por canción» si ya estaba así
         GrupoConectado(listOf("Encendido", "Apagado"), if (modo == ModoRg.APAGADO) 1 else 0, {
             if (it == 1) AjustesAudio.cambiarModoRg(ModoRg.APAGADO) else if (modo == ModoRg.APAGADO) AjustesAudio.cambiarModoRg(ModoRg.AUTOMATICO)
         }, fondoSinElegir = colorSobreTarjeta())
-    } else TarjetaFuncion("Volumen parejo", "${if (AjustesAudio.bitPerfect) "$SIN_VOLUMEN_PAREJO " else ""}${ayudaModoRg(modo)}. ReplayGain no modifica tus archivos.") { OpcionesReplayGain() }
+    } else TarjetaFuncion("Volumen parejo", "${if (AjustesAudio.bitPerfect) "$SIN_VOLUMEN_PAREJO " else ""}${ayudaModoRg(modo)}. ReplayGain no modifica tus archivos.${avisoDeLista(AjustesAudio.sonidoDeLista.modoRg != null)}") { OpcionesReplayGain() }
 }
 
 // También en Motor y mezcla (Avanzado)

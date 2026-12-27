@@ -259,8 +259,27 @@ object AjustesAudio {
     // no se tocan, solo no rigen: al apagarlo vuelven como estaban. No se guarda: va con el USB exclusivo, que siempre empieza apagado
     var bitPerfect by mutableStateOf(false)
         private set
-    // El volumen parejo que rige
-    val modoRgVigente: ModoRg get() = if (bitPerfect) ModoRg.APAGADO else modoRg
+    // El volumen parejo que rige en lo que no viene de una lista con el suyo
+    val modoRgVigente: ModoRg get() = modoRgDe(SonidoDeLista.GENERAL)
+    // Cada canción lleva el suyo en su petición, así que se pregunta por su lista y no por la que suena
+    fun modoRgDe(sonido: SonidoDeLista): ModoRg = if (bitPerfect) ModoRg.APAGADO else sonido.modoRg ?: modoRg
+
+    // ----- El sonido propio de la lista que suena (SonidoDeLista.kt) -----
+    // Lo pone el reproductor al empezar cada canción. No se guarda aquí, y los ajustes generales no se tocan
+    var listaQueSuena by mutableStateOf<String?>(null)
+        private set
+    var sonidoDeLista by mutableStateOf(SonidoDeLista.GENERAL)
+        private set
+    // Velocidad y tono movidos mientras rigen los de una lista: son los de ella (el reproductor los guarda)
+    var alCambiarTempoDeLista: ((lista: String, tempo: AjusteTempo) -> Unit)? = null
+
+    fun fijarSonidoDeLista(lista: String?, sonido: SonidoDeLista) {
+        if (lista == listaQueSuena && sonido == sonidoDeLista) return
+        listaQueSuena = lista
+        sonidoDeLista = sonido
+        aplicarCrossfade()
+        aplicarTempo()
+    }
 
     // Lo llama UsbDac, que después reabre la canción: ahí entran el volumen parejo y el ecualizador de cada una
     fun fijarBitPerfect(valor: Boolean) {
@@ -274,7 +293,7 @@ object AjustesAudio {
     private fun ecualizadorVigente() = if (bitPerfect) "" else perfilEcualizador
 
     // Lo que rige ahora, en ms
-    val crossfadeMs: Int get() = crossfadeVigenteMs(crossfadeS, bitPerfect)
+    val crossfadeMs: Int get() = crossfadeVigenteMs(sonidoDeLista.crossfadeS ?: crossfadeS, bitPerfect)
     // El reproductor vuelve a pedir la siguiente (su crossfade va en la petición)
     var alCambiarCrossfade: (() -> Unit)? = null
 
@@ -309,13 +328,20 @@ object AjustesAudio {
     // ----- Velocidad y tono (0.23.0): la hoja del reproductor (HojaVelocidadTono) -----
     var tempoPedido by mutableStateOf(AjusteTempo())
         private set
+    // El de la lista que suena, si tiene, o el general
+    val tempoElegido: AjusteTempo get() = sonidoDeLista.tempo ?: tempoPedido
     // Lo que rige ahora (con BitPerfect, normal)
-    val tempo: AjusteTempo get() = tempoVigente(tempoPedido, bitPerfect)
+    val tempo: AjusteTempo get() = tempoVigente(tempoElegido, bitPerfect)
+    // El que regirá al sonar una canción con ese sonido
+    fun tempoDe(sonido: SonidoDeLista): AjusteTempo = tempoVigente(sonido.tempo ?: tempoPedido, bitPerfect)
     // El reproductor: velocidad que ve Media3 y, si cambia si la hay o no, el plan de salida
     var alCambiarTempo: ((antes: AjusteTempo, ahora: AjusteTempo) -> Unit)? = null
     private var tempoAplicado = AjusteTempo()
 
     fun cambiarTempo(a: AjusteTempo) {
+        val lista = listaQueSuena
+        // El general no se oiría: manda el de la lista
+        if (lista != null && sonidoDeLista.tempo != null) { alCambiarTempoDeLista?.invoke(lista, a.acotado()); return }
         tempoPedido = a.acotado()
         prefs?.edit()?.putFloat(CLAVE_VELOCIDAD, tempoPedido.velocidad)?.putFloat(CLAVE_SEMITONOS, tempoPedido.semitonos)
             ?.putBoolean(CLAVE_MANTENER_TONO, tempoPedido.mantenerTono)?.apply()

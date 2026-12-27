@@ -487,9 +487,8 @@ internal fun textoVelocidad(v: Float): String {
 @Composable
 fun HojaVelocidadTono(onCerrar: () -> Unit) {
     // El motor cambia al momento, con su propia rampa, y queda guardado (AjustesAudio)
-    val ajuste = AjustesAudio.tempoPedido
+    val ajuste = AjustesAudio.tempoElegido
     val cambiar = AjustesAudio::cambiarTempo
-    val predefinidas = listOf(0.75f, 1f, 1.25f, 1.5f)
     // Mientras se ve, el motor deja menos audio en el búfer: un cambio se oye en ~0.2 s y no en 1 s (el
     // mismo aviso que la pantalla del ecualizador; vale 30 s). En segundo plano, el búfer de siempre
     val ciclo = LocalLifecycleOwner.current.lifecycle
@@ -512,106 +511,120 @@ fun HojaVelocidadTono(onCerrar: () -> Unit) {
                     .padding(horizontal = 18.dp, vertical = 14.dp)
             )
         }
-        Box {
-            Column(Modifier.graphicsLayer { alpha = if (bloqueado) 0.38f else 1f }) {
+        AjustesAudio.listaQueSuena?.takeIf { AjustesAudio.sonidoDeLista.tempo != null }?.let {
+            Text(
+                "Suena la lista «${tituloDeLista(it)}», que tiene su propia velocidad y tono: lo que muevas aquí se guarda en ella.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp)
+            )
+        }
+        ControlesVelocidadTono(ajuste, bloqueado, cambiar)
+    }
+}
 
-                // ----- Velocidad -----
+// También en Editar lista, para la velocidad y el tono de una lista
+@Composable
+internal fun ControlesVelocidadTono(ajuste: AjusteTempo, bloqueado: Boolean, cambiar: (AjusteTempo) -> Unit) {
+    val predefinidas = listOf(0.75f, 1f, 1.25f, 1.5f)
+    Box {
+        Column(Modifier.graphicsLayer { alpha = if (bloqueado) 0.38f else 1f }) {
+
+            // ----- Velocidad -----
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(colorTarjeta())
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Velocidad", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    ValorEnPastilla(textoVelocidad(ajuste.velocidad))
+                }
+                Spacer(Modifier.height(8.dp))
+                Slider(
+                    value = ajuste.velocidad,
+                    onValueChange = {
+                        val v = (it * 20).roundToInt() / 20f
+                        if (v != ajuste.velocidad) cambiar(ajuste.copy(velocidad = v))
+                    },
+                    valueRange = VELOCIDAD_MINIMA..VELOCIDAD_MAXIMA,
+                    steps = 29 // de 0.05 en 0.05
+                )
+                Spacer(Modifier.height(8.dp))
+                GrupoConectado(
+                    opciones = predefinidas.map { textoVelocidad(it) },
+                    seleccion = predefinidas.indexOfFirst { kotlin.math.abs(it - ajuste.velocidad) < 0.01f },
+                    onSeleccion = { cambiar(ajuste.copy(velocidad = predefinidas[it])) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // ----- Mantener tono + Tono (grupo de dos tarjetas) -----
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(formaEnGrupo(0, 2))
+                        .background(colorTarjeta())
+                        .alternable(ajuste.mantenerTono) { cambiar(ajuste.copy(mantenerTono = it)) }
+                        .padding(horizontal = 20.dp, vertical = 18.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Mantener tono", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "Apagado, el tono sigue a la velocidad, como un disco tocado más rápido o más lento",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Interruptor(ajuste.mantenerTono, null)
+                }
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(formaEnGrupo(1, 2))
                         .background(colorTarjeta())
                         .padding(horizontal = 20.dp, vertical = 18.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Velocidad", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                        ValorEnPastilla(textoVelocidad(ajuste.velocidad))
+                        Text("Tono", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        ValorEnPastilla(textoTono(ajuste.semitonos))
                     }
                     Spacer(Modifier.height(8.dp))
                     Slider(
-                        value = ajuste.velocidad,
+                        value = ajuste.semitonos,
                         onValueChange = {
-                            val v = (it * 20).roundToInt() / 20f
-                            if (v != ajuste.velocidad) cambiar(ajuste.copy(velocidad = v))
+                            val s = it.roundToInt().toFloat()
+                            if (s != ajuste.semitonos) cambiar(ajuste.copy(semitonos = s))
                         },
-                        valueRange = VELOCIDAD_MINIMA..VELOCIDAD_MAXIMA,
-                        steps = 29 // de 0.05 en 0.05
+                        valueRange = -SEMITONOS_MAXIMO.toFloat()..SEMITONOS_MAXIMO.toFloat(),
+                        steps = 2 * SEMITONOS_MAXIMO - 1
                     )
-                    Spacer(Modifier.height(8.dp))
-                    GrupoConectado(
-                        opciones = predefinidas.map { textoVelocidad(it) },
-                        seleccion = predefinidas.indexOfFirst { kotlin.math.abs(it - ajuste.velocidad) < 0.01f },
-                        onSeleccion = { cambiar(ajuste.copy(velocidad = predefinidas[it])) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                // ----- Mantener tono + Tono (grupo de dos tarjetas) -----
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(formaEnGrupo(0, 2))
-                            .background(colorTarjeta())
-                            .alternable(ajuste.mantenerTono) { cambiar(ajuste.copy(mantenerTono = it)) }
-                            .padding(horizontal = 20.dp, vertical = 18.dp)
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Mantener tono", style = MaterialTheme.typography.titleLarge)
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                "Apagado, el tono sigue a la velocidad, como un disco tocado más rápido o más lento",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Interruptor(ajuste.mantenerTono, null)
-                    }
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(formaEnGrupo(1, 2))
-                            .background(colorTarjeta())
-                            .padding(horizontal = 20.dp, vertical = 18.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Tono", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                            ValorEnPastilla(textoTono(ajuste.semitonos))
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Slider(
-                            value = ajuste.semitonos,
-                            onValueChange = {
-                                val s = it.roundToInt().toFloat()
-                                if (s != ajuste.semitonos) cambiar(ajuste.copy(semitonos = s))
-                            },
-                            valueRange = -SEMITONOS_MAXIMO.toFloat()..SEMITONOS_MAXIMO.toFloat(),
-                            steps = 2 * SEMITONOS_MAXIMO - 1
-                        )
-                    }
-                }
-
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
-                    TextButton(
-                        enabled = ajuste != AjusteTempo(),
-                        onClick = { cambiar(AjusteTempo()) }
-                    ) {
-                        Icon(painterResource(R.drawable.ic_restablecer), null, Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Restablecer")
-                    }
                 }
             }
-            if (bloqueado) Box(
-                Modifier
-                    .matchParentSize()
-                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
-            )
+
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(
+                    enabled = ajuste != AjusteTempo(),
+                    onClick = { cambiar(AjusteTempo()) }
+                ) {
+                    Icon(painterResource(R.drawable.ic_restablecer), null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Restablecer")
+                }
+            }
         }
+        if (bloqueado) Box(
+            Modifier
+                .matchParentSize()
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+        )
     }
 }
 
