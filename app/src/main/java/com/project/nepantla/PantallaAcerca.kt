@@ -99,7 +99,8 @@ val NOVEDADES = listOf(
         "Sin una imagen tuya usa la portada de cada canción, y puedes volver a ella. La imagen que escoges ya se ve al momento: antes se podía quedar la anterior.",
         "El agujero negro lanza chorros cuando la música sube, y las estrellas se mueven con el ritmo.",
         "Si un visualizador se adelanta a lo que oyes, lo puedes retrasar.",
-        "Con el USB exclusivo ya se ven los videos musicales, y no sale el aviso de que la música suena en otro teléfono."
+        "Con el USB exclusivo ya se ven los videos musicales, y no sale el aviso de que la música suena en otro teléfono.",
+        "Al compartir biblioteca, de un álbum que ya tienes solo aparece lo que te falta, aunque en el otro teléfono las etiquetas estén escritas distinto o el disco sea un solo archivo."
     ),
     "Interfaz 0.24.0" to listOf(
         "VU redondos. Los visualizadores llenan toda la pantalla, y sus botones quedan debajo de la cámara.",
