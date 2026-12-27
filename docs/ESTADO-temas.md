@@ -58,6 +58,7 @@ cambiar con cada variante, como en sus apps.
 
 - `modo: noche` en un tema: se ve oscuro aunque el teléfono esté de día. «Modo claro», en Apariencia y en Temas, lo pone claro; mientras tanto, Día, Noche y
   Automático no responden. Solo lo lleva NepantlaFy.
+- El velo de las tres variantes es de 100 %: el fondo es de un solo color. Con 90 %, la portada lo teñía y NepantlaFy se veía verdoso (visto en el emulador).
 - La parte `album`: NepantlaFy, con un tono de la portada arriba, el título a la izquierda, el botón verde a la derecha y las canciones sin número;
   NepantlaBuz, fondo liso, dos botones, números, duración y líneas; NepantlaMusic, portada grande al centro, dos botones grises y líneas.
 - Las listas cambian igual, y la página de un artista toma el fondo.

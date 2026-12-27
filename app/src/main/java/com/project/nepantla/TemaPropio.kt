@@ -195,7 +195,7 @@ fun leerTema(texto: String): LecturaTema {
 
 val TAMANOS_TEMA = 90..115
 val ESQUINAS_TEMA = 0..32
-val VELOS_TEMA = 40..95
+val VELOS_TEMA = 40..100
 val DESENFOQUES_TEMA = 0..100
 val GROSORES_TEMA = 2..14
 val PORTADAS_ALBUM_TEMA = 40..100
@@ -475,7 +475,7 @@ val VARIANTES: List<TemaPropio> by lazy {
            noche { fondo: #121212; tarjetas: #242424; texto: #FFFFFF }
            dia { acento: #11823B; fondo: #FFFFFF; tarjetas: #EDEDED; texto: #121212 }
            formas { esquinas: 10 }
-           portada { velo: 90% }
+           portada { velo: 100% }
            reproductor {
              barra: linea; indicador: punto; grosor: 4; color-barra: texto;
              controles: sueltos; boton: circulo; color-boton: texto; aleatorio: junto;
@@ -489,7 +489,7 @@ val VARIANTES: List<TemaPropio> by lazy {
            noche { fondo: #0B0B0D; tarjetas: #1B1B1F; texto: #FFFFFF }
            dia { acento: #0B5FBF; fondo: #FFFFFF; tarjetas: #F0F0F2; texto: #0B0B0D }
            formas { esquinas: 6 }
-           portada { velo: 90% }
+           portada { velo: 100% }
            reproductor {
              barra: linea; indicador: punto; grosor: 2; color-barra: texto;
              controles: sueltos; boton: circulo; color-boton: texto; aleatorio: junto;
@@ -503,7 +503,7 @@ val VARIANTES: List<TemaPropio> by lazy {
            noche { fondo: #000000; tarjetas: #1C1C1E; texto: #FFFFFF }
            dia { acento: #E0213F; fondo: #FFFFFF; tarjetas: #F2F2F7; texto: #000000 }
            formas { esquinas: 14 }
-           portada { velo: 90% }
+           portada { velo: 100% }
            reproductor {
              barra: linea; indicador: ninguno; grosor: 8; color-barra: texto;
              controles: sueltos; boton: solo; color-boton: texto; aleatorio: abajo;

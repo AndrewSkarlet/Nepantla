@@ -31,7 +31,7 @@ album       { fondo: degradado; titulo: izquierda; filas: lisas; }
 | | `tamano` | 90 % a 115 % | 100 % |
 | | `fuente` | La huella SHA-256 de su archivo, que viaja con el tema. Se pone con «Fuente propia», en el editor. Manda sobre `tipo` | Ninguna |
 | `formas` | `esquinas` | 0 a 32: las de una tarjeta. Las demás guardan la proporción | 24 |
-| `portada` | `velo` | 40 % a 95 %: qué tan tapada va la portada de fondo | 55 % (75 % antes de Android 12) |
+| `portada` | `velo` | 40 % a 100 %: qué tan tapada va la portada de fondo (100 %, solo el color) | 55 % (75 % antes de Android 12) |
 | | `desenfoque` | 0 a 100 | 60 |
 
 El reproductor, el mini, la barra de abajo y los álbumes. Lo que falta queda como en Nepantla Expresive, el aspecto sin tema: la primera opción de cada una.

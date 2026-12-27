@@ -65,6 +65,8 @@ class TemaPropioTest {
         assertEquals(5, TEMAS_DE_MUESTRA.size)
         assertEquals(listOf("NepantlaFy", "NepantlaBuz", "NepantlaMusic"), VARIANTES.map { it.nombre })
         assertEquals("ZoeTheme", TEMAS_INCLUIDOS.first().nombre)
+        // Su fondo es de un color, como en las apps que recuerdan: el de NepantlaFy se veía verdoso o azulado según la portada
+        assertTrue(VARIANTES.all { it.velo == 100 })
         assertEquals(9, TEMAS_INCLUIDOS.map { it.clave }.toSet().size)
         // Los sencillos no cambian el reproductor
         assertTrue(TEMAS_DE_MUESTRA.all { it.reproductor == ReproductorTema() && it.mini == MiniTema() && it.navegacion == NavegacionTema() })
