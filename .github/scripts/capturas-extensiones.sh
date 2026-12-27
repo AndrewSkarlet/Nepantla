@@ -38,6 +38,7 @@ tocar "Ajustes"; for _ in 1 2; do adb shell input swipe 540 1700 540 500 400; sl
 tocar "Visualizadores y otras apps" || exit 1
 for _ in 1 2 3; do adb shell input swipe 540 1800 540 500 400; sleep 1; done
 hay "Apagada. Tócala" || fallo "La extensión nueva no salió apagada"
+hay "De terceros" || fallo "No dice que es de terceros"
 captura "1-apagada"
 tocar "Extensión de prueba"; captura "2-aviso"
 hay "Ana (Taller de prueba)" || fallo "El aviso no dice quién la firmó"

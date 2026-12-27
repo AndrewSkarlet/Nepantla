@@ -88,6 +88,8 @@ fun FilaAjuste(
     @DrawableRes icono: Int? = null,
     // false: se ve atenuada y no responde
     habilitada: Boolean = true,
+    // Debajo del detalle
+    insignia: (@Composable () -> Unit)? = null,
     final: (@Composable () -> Unit)? = null
 ) {
     // Fila propia y no ListItem: con textos de tres líneas, ListItem deja el icono y el
@@ -109,6 +111,7 @@ fun FilaAjuste(
             detalle?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            insignia?.invoke()
         }
         final?.let {
             Spacer(Modifier.width(12.dp))
@@ -123,10 +126,11 @@ fun FilaInterruptor(
     detalle: String?,
     activo: Boolean,
     @DrawableRes icono: Int? = null,
+    insignia: (@Composable () -> Unit)? = null,
     onCambio: (Boolean) -> Unit
 ) {
     // Toda la fila prende y apaga (como en Filtros de Biblioteca); el interruptor solo lo muestra
-    FilaAjuste(titulo, detalle, icono = icono, onClick = { onCambio(!activo) }) {
+    FilaAjuste(titulo, detalle, icono = icono, insignia = insignia, onClick = { onCambio(!activo) }) {
         Interruptor(activo, null)
     }
 }

@@ -38,7 +38,10 @@ enum class Visualizador(val clave: String, val titulo: String, val detalle: Stri
 }
 
 // `firma` null = no se pudo leer: así no se puede aceptar
-class ExtensionExterna(val nombre: String, val detalle: String?, val componente: ComponentName, val firma: FirmaDeExtension?, val permisos: List<PermisoPedido>)
+// `deNepantla`: lleva la misma firma que esta app. El nombre no cuenta, porque lo escribe cualquiera
+class ExtensionExterna(
+    val nombre: String, val detalle: String?, val componente: ComponentName, val firma: FirmaDeExtension?, val permisos: List<PermisoPedido>, val deNepantla: Boolean
+)
 
 object Extensiones {
     const val CLAVE = "extensiones_encendidas"
@@ -81,16 +84,18 @@ object Extensiones {
     // Las instaladas que se anuncian como extensión. Bloqueante
     fun externas(context: Context): List<ExtensionExterna> {
         val pm = context.packageManager
+        val nuestra = firmaDe(pm, context.packageName)
         return runCatching {
             pm.queryIntentActivities(Intent(ACCION_EXTENSION), PackageManager.GET_META_DATA)
                 // Una pantalla no exportada no se puede abrir desde aquí
                 .filter { it.activityInfo.exported && it.activityInfo.packageName != context.packageName }
                 .map { r ->
                     val a = r.activityInfo
+                    val firma = firmaDe(pm, a.packageName)
                     val detalle = if (a.descriptionRes != 0) pm.getText(a.packageName, a.descriptionRes, a.applicationInfo)?.toString() else null
                     ExtensionExterna(
                         recortar(r.loadLabel(pm).toString(), 60), detalle?.let { recortar(it, 160) }, ComponentName(a.packageName, a.name),
-                        firmaDe(pm, a.packageName), permisosDe(pm, a.packageName)
+                        firma, permisosDe(pm, a.packageName), mismaFirma(firma?.huella, nuestra?.huella)
                     )
                 }.sortedBy { it.nombre.lowercase() }
         }.getOrDefault(emptyList())

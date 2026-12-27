@@ -25,6 +25,9 @@ El aviso no debe quedarse fijo: aparece al entrar, dice cómo salir y se quita.
   idéntico (comprobado con una prueba), y sin un visualizador abierto no se mide nada.
 - **Los VU** leen cada canal por separado al final de la cadena: después del ecualizador, ReplayGain y lo demás, y antes del volumen del teléfono o del DAC. 0 VU son −9 dBFS de
   volumen medio. Con los −18 dBFS de un estudio, la música de hoy dejaría la aguja pegada al final.
+- **Segunda ronda** (Andrew, 27 dic 2026): VU a la mitad de tamaño, negros y con opción para quitarlos (`visual_vu`); el fuego son lenguas con orilla y resplandor (`fuego.agsl`, Android 13;
+  antes, los manchones), y pocas o muchas según `MusicaVisible.subida`, que junta el empuje con la parte fuerte de la canción. Se dibuja en 0.42 megapixeles y se estira. Andrew habló de una herramienta
+  de After Effects sin recordar su nombre: se tomó como formas con brillo.
 - **El adelanto:** un golpe se dibujaba hasta 21 ms antes de oírse, porque se fechaba con el centro de su ventana. Corregido, con prueba. Lo que un DAC o unos audífonos tarden y no digan a
   Android no se puede saber: para eso está «Retrasar el dibujo» (0 a 400 ms).
 - **La voz es aproximada:** 300 a 3000 Hz de la mezcla, como en la vibración.
@@ -48,6 +51,8 @@ sencillo en Android 12 o anterior.
 - `extensiones/descargador/` es la copia de antes de separarlo. Falta que Andrew decida si se quita.
 - **Activarlas** (Andrew, 27 dic 2026; app 0.21.0): apagadas hasta aceptarlas en un aviso con la firma, los permisos y la responsabilidad. Se guarda la huella del certificado, y con otra
   se vuelve a preguntar (`FirmaDeExtension.kt`). No detecta programas maliciosos. No va en el respaldo `.nep`: se acepta en cada teléfono.
+- **«De Nepantla» o «De terceros»** (Andrew, 27 dic 2026): la primera, solo si la firma es la misma que la de la app instalada. Un descargador compilado sin la llave AndrewDev dice
+  «De terceros».
 - Las extensiones son responsabilidad de quien las instala (Andrew, 27 dic 2026): se dice en Ajustes › Extensiones, en la política de privacidad y en `docs/EXTENSIONES.md`
 - Piezas: yt-dlp (Unlicense) sobre Chaquopy (MIT), y QuickJS (MIT) para YouTube, que desde noviembre de 2025 pide un motor de JavaScript. `youtubedl-android` se
   descartó: es GPL 3.0. FFmpeg estaba permitido y no hizo falta: el Opus se pasa de WebM a Ogg, y el AAC recibe sus etiquetas, con código nuestro.

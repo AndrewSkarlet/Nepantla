@@ -26,6 +26,7 @@ object AjustesVisual {
     const val CLAVE_FUENTE = "visual_fuente"
     const val CLAVE_PARTICULAS = "visual_particulas"
     const val CLAVE_LETRA = "visual_letra"
+    const val CLAVE_VU = "visual_vu"
     const val CLAVE_RETRASO = "visual_retraso"
     const val CLAVE_SIEMPRE = "visual_siempre"
     const val CLAVE_ULTIMO = "visual_ultimo"
@@ -35,6 +36,8 @@ object AjustesVisual {
     var particulas by mutableStateOf(TipoParticula.NINGUNA)
         private set
     var letra by mutableStateOf(true)
+        private set
+    var vu by mutableStateOf(true)
         private set
     // Lo que se espera antes de dibujar. Core ya descuenta lo que dice Android, pero unos audífonos o un DAC pueden tardar más y no decirlo
     var retrasoMs by mutableIntStateOf(0)
@@ -56,6 +59,7 @@ object AjustesVisual {
         fuente = FuenteVisual.entries.firstOrNull { it.name == p.getString(CLAVE_FUENTE, null) } ?: FuenteVisual.GRAVES
         particulas = TipoParticula.entries.firstOrNull { it.name == p.getString(CLAVE_PARTICULAS, null) } ?: TipoParticula.NINGUNA
         letra = p.getBoolean(CLAVE_LETRA, true)
+        vu = p.getBoolean(CLAVE_VU, true)
         siempre = p.getBoolean(CLAVE_SIEMPRE, false)
         ultimo = p.getString(CLAVE_ULTIMO, null)
         retrasoMs = p.getInt(CLAVE_RETRASO, 0).coerceIn(RETRASOS_VISUALES)
@@ -64,6 +68,7 @@ object AjustesVisual {
     fun cambiarFuente(f: FuenteVisual) { fuente = f; prefs?.edit()?.putString(CLAVE_FUENTE, f.name)?.apply() }
     fun cambiarParticulas(t: TipoParticula) { particulas = t; prefs?.edit()?.putString(CLAVE_PARTICULAS, t.name)?.apply() }
     fun cambiarLetra(si: Boolean) { letra = si; prefs?.edit()?.putBoolean(CLAVE_LETRA, si)?.apply() }
+    fun cambiarVu(si: Boolean) { vu = si; prefs?.edit()?.putBoolean(CLAVE_VU, si)?.apply() }
     fun cambiarSiempre(si: Boolean) { siempre = si; prefs?.edit()?.putBoolean(CLAVE_SIEMPRE, si)?.apply() }
     fun elegir(v: Visualizador) { if (v.clave != ultimo) { ultimo = v.clave; prefs?.edit()?.putString(CLAVE_ULTIMO, v.clave)?.apply() } }
     fun cambiarRetraso(ms: Int) { retrasoMs = ms.coerceIn(RETRASOS_VISUALES); prefs?.edit()?.putInt(CLAVE_RETRASO, retrasoMs)?.apply() }

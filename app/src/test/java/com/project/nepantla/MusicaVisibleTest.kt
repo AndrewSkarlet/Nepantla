@@ -127,6 +127,14 @@ class MusicaVisibleTest {
     }
 
     @Test
+    fun `pocas llamas en lo tranquilo, muchas en lo fuerte y ninguna en silencio`() {
+        val m = MusicaVisible()
+        m.pasar(4f, numeros(0.3f, 0.3f).apply { this[4] = 0.8f }); assertTrue("${m.subida}", m.subida > 0.8f)
+        m.pasar(4f, numeros(0.12f, 0.12f).apply { this[4] = 0.2f }); assertTrue("${m.subida}", m.subida in 0.05f..0.35f)
+        m.pasar(4f, null); assertTrue(m.subida < 0.01f)
+    }
+
+    @Test
     fun `el retraso entrega lo de hace un momento`() {
         for (hz in listOf(60, 144)) {
             val r = Retardo()
@@ -181,8 +189,8 @@ class MusicaVisibleTest {
     }
 
     @Test
-    fun `cada uniforme que pone la app esta en el programa del agujero`() {
-        val programa = File("src/main/assets/visualizadores/agujero_negro.agsl").readText()
+    fun `cada uniforme que pone la app esta en su programa`() {
+        val programa = listOf("agujero_negro", "fuego").joinToString("\n") { File("src/main/assets/visualizadores/$it.agsl").readText() }
         val declarados = Regex("""uniform float\d? (\w+);""").findAll(programa).map { it.groupValues[1] }.toSet()
         val puestos = Regex("""setFloatUniform\("(\w+)"""").findAll(File("src/main/java/com/project/nepantla/Visualizadores.kt").readText()).map { it.groupValues[1] }.toSet()
         assertEquals(declarados, puestos)

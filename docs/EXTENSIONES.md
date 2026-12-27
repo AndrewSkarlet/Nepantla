@@ -28,6 +28,7 @@ Una pantalla (`Activity`) que responda a la acción `com.project.nepantla.EXTENS
 
 Desde Nepantla 0.21.0: el nombre que lleva tu llave (`CN` y `O` del certificado), su huella, y los permisos que pide tu app, con el nombre que les pone Android. **Pon tu nombre al crear
 la llave**, y no pidas permisos de más. Si un día firmas con otra llave, Nepantla vuelve a preguntar.
+La tuya dirá «De terceros»: «De Nepantla» sale solo en las que llevan la firma de Nepantla.
 
 ## Qué puede hacer
 

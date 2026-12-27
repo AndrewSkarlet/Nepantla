@@ -96,10 +96,13 @@ val CREDITOS_MOTOR = listOf(
 val NOVEDADES = listOf(
     "Nepantla 0.21.0 Beta" to listOf(
         "Las extensiones que son otra app vienen apagadas. Al activar una ves quién la firmó y qué permisos pide, y si después cambia la firma, Nepantla vuelve a preguntarte.",
-        "Las que ya tenías también empiezan apagadas: actívalas en Ajustes › Extensiones."
+        "Las que ya tenías también empiezan apagadas: actívalas en Ajustes › Extensiones.",
+        "Cada extensión dice si es «De Nepantla» o «De terceros». Se comprueba con la firma, no con el nombre.",
+        "«Tu imagen»: el fuego son llamas con forma y brillo (Android 13 en adelante), y las chispas y la nieve se ven mejor. Hay pocas en lo tranquilo de la canción y muchas cuando sube."
     ),
     "Interfaz 0.27.0" to listOf(
         "El aviso al activar una extensión, y un interruptor para cada una.",
+        "Los medidores VU son más pequeños, con el fondo negro, y se pueden quitar en las opciones de «Tu imagen».",
         "«Novedades» se explica con palabras más sencillas, y ya cuenta lo que faltaba.",
         "La política de privacidad habla de las extensiones y de los videos. Las extensiones que son otra app son responsabilidad de quien las instala, y se dice también en Ajustes › Extensiones."
     ),

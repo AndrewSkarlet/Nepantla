@@ -23,6 +23,9 @@ class ExtensionesTest {
         assertEquals(Confianza.OTRA_FIRMA, confianzaEn(aceptadas["org.ejemplo.a"], null))
         assertEquals(Confianza.NUEVA, confianzaEn(aceptadas["org.ejemplo.b"], "AA11"))
         assertEquals(Confianza.NUEVA, confianzaEn(null, null))
+        // La insignia pide la misma firma, y sin poder leerlas no se pone
+        assertTrue(mismaFirma("AA11", "AA11"))
+        assertTrue(!mismaFirma("AA11", "BB22") && !mismaFirma(null, null))
     }
 
     @Test

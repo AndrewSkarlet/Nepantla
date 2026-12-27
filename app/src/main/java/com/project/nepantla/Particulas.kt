@@ -31,12 +31,12 @@ class Particulas(semilla: Int = 11) {
 
     private fun entre(a: Float, b: Float) = a + (b - a) * azar.nextFloat()
 
-    // `empuje`: cuánto sube la música ahora, de 0 a 1. `golpe`: qué tan de repente. En silencio no sale ninguna, y las que hay terminan
+    // `empuje`: cuánto sube la música, de 0 a 1. `golpe`: qué tan de repente. En silencio no sale ninguna, y las que hay terminan
     fun avanzar(tipo: TipoParticula, dt: Float, empuje: Float, golpe: Float, suena: Boolean, alto: Float) {
         if (tipo != this.tipo) { this.tipo = tipo; vivas = 0; debe = 0f }
         if (tipo == TipoParticula.NINGUNA || dt <= 0f || alto <= 0f) return
         tiempo = (tiempo + dt) % 1000f
-        if (suena) debe += dt * (porSegundo(tipo) * (0.25f + 1.6f * empuje.pow(1.5f) + 1.4f * golpe))
+        if (suena) debe += dt * (porSegundo(tipo) * (0.10f + 2.2f * empuje.pow(1.6f) + 1.0f * golpe))
         while (debe >= 1f) { debe -= 1f; if (vivas < PARTICULAS_MAX) nacer(vivas++, empuje, alto) }
         var i = 0
         while (i < vivas) {

@@ -7,7 +7,9 @@ Todas son betas de diciembre de 2026.
 ## 0.21.0
 
 - Las extensiones que son otra app vienen apagadas. Al activar una ves quién la firmó y qué permisos pide, y si cambia la firma, Nepantla vuelve a preguntarte.
+- Cada una dice si es «De Nepantla» o «De terceros», comprobado con su firma.
 - La política de privacidad y Ajustes › Extensiones explican quién responde por las que instalas.
+- «Tu imagen»: llamas con forma y brillo, pocas en lo tranquilo y muchas cuando sube la música. Los medidores son más pequeños, negros, y se pueden quitar.
 
 ## 0.20.0
 

@@ -27,6 +27,9 @@ fun confianzaEn(aceptada: String?, actual: String?): Confianza = when (aceptada)
     else -> Confianza.OTRA_FIRMA
 }
 
+// Sin poder leer alguna de las dos, no
+internal fun mismaFirma(una: String?, otra: String?): Boolean = una != null && una == otra
+
 internal fun leerAceptadas(guardadas: Set<String>): Map<String, String> =
     guardadas.filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
 
