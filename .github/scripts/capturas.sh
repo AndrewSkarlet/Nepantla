@@ -4,7 +4,7 @@
 set -uo pipefail
 PAQUETE=com.project.nepantla
 SALIDA="${SALIDA:-${RUNNER_TEMP:-/tmp}/capturas}"; mkdir -p "$SALIDA"
-TEMAS="${TEMAS:-ninguno nepantlafy nepantlabuz nepantlamusic}"
+TEMAS="${TEMAS:-nepantlafy nepantlabuz nepantlamusic ninguno}"
 MUSICA=$(mktemp -d)
 # Si el emulador se cae, adb espera para siempre: con tope se termina y se dice
 adb() { timeout 60 adb "$@"; }
@@ -67,17 +67,6 @@ abrir_con() { # tema, claro (true o false)
   adb shell am start -W -n "$PAQUETE/.MainActivity" > /dev/null; sleep 10
 }
 
-for tema in $TEMAS; do
-  abrir_con "$tema" false
-  captura "$tema-1-inicio"
-  tocar "Biblioteca" && tocar "Canciones" && captura "$tema-2-canciones"
-  tocar "Canción número 3" && captura "$tema-3-canciones-sonando"
-  tocar "Álbumes" && tocar "Tierra roja" && captura "$tema-4-album"
-  tocar "Canción número 7" && captura "$tema-5-album-sonando"
-  adb shell input swipe 540 1800 540 700 400; sleep 2; captura "$tema-6-album-abajo"
-done
-case " $TEMAS " in *" nepantlafy "*) abrir_con nepantlafy true; captura "nepantlafy-7-claro" ;; esac
-
 # «Fin de la canción» con la pantalla apagada: ahí la pantalla suelta su control del reproductor, y nunca pausaba
 sesion() { adb shell dumpsys media_session | grep -A 25 "package=$PAQUETE" | grep -m 2 -E "state=PlaybackState|description=" | cut -c 1-170; }
 abrir_con ninguno false
@@ -91,6 +80,17 @@ if tocar "Más opciones" && tocar "Temporizador" && tocar "Fin de la canción"; 
   adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 3; captura "temporizador-3-despues"
 fi
 [ -z "${FALLO_TEMPORIZADOR:-}" ] || { echo "::error::El temporizador no pausó con la pantalla apagada"; exit 1; }
+
+for tema in $TEMAS; do
+  abrir_con "$tema" false
+  captura "$tema-1-inicio"
+  tocar "Biblioteca" && tocar "Canciones" && captura "$tema-2-canciones"
+  tocar "Canción número 3" && captura "$tema-3-canciones-sonando"
+  tocar "Álbumes" && tocar "Tierra roja" && captura "$tema-4-album"
+  tocar "Canción número 7" && captura "$tema-5-album-sonando"
+  adb shell input swipe 540 1800 540 700 400; sleep 2; captura "$tema-6-album-abajo"
+done
+case " $TEMAS " in *" nepantlafy "*) abrir_con nepantlafy true; captura "nepantlafy-7-claro" ;; esac
 if [ -z "$(adb shell pidof $PAQUETE)" ] || [ -n "$(adb logcat -d -b crash | grep -E "Process: $PAQUETE|>>> $PAQUETE")" ]; then
   echo "::error::La app se cerró durante el recorrido"; adb logcat -d -b crash | tail -80; exit 1
 fi
