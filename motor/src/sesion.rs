@@ -1714,7 +1714,7 @@ impl Vigia {
                     Some(c) => {
                         let dato = |x: Option<u32>| x.map_or("no se sabe".to_string(), |n| n.to_string());
                         format!("El DAC se quedó sin música ({nuevos} {}): Nepantla tardó {} ms en mandarle más, y tenía para {}. Milisegundos sin turno de CPU: {}. Lecturas de memoria: {}",
-                            if nuevos == 1 { "vez" } else { "veces" }, c.espera_ms, crate::usb::exclusivo::BUFER_MS, dato(c.sin_turno_ms), dato(c.lecturas_de_memoria))
+                            if nuevos == 1 { "vez" } else { "veces" }, c.espera_ms, c.tenia_ms, dato(c.sin_turno_ms), dato(c.lecturas_de_memoria))
                     }
                     None => format!("{quien} reporta {nuevos} subdesbordamientos nuevos"),
                 };
@@ -3355,6 +3355,11 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
     s.mezclador_sesion.store(mezclador.unwrap_or(0), Relaxed);
     let pista = configurar_pista(&s, token0, abierto, mezclador);
     s.volver_actual(&pista);
+    // Le pidieron parar mientras abría el archivo: la salida puede ser ya de otra canción, y abrirla aquí le cambiaría la frecuencia al DAC
+    if s.parar.load(Relaxed) {
+        s.con_datos(|d| { if d.motivo.is_none() { d.motivo = Some(FinDecodificacion::Detenido.codigo().to_string()); } });
+        return terminar_detenida(&s);
+    }
     let (mut pista, mut salida) = match abrir_para_pista(&s, pista, mezclador, abrir_salida) {
         Ok(o) => o,
         Err(e) => {
@@ -3519,6 +3524,10 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             drenar(&s, &mut salida, &mut vigia, Duration::from_secs(3));
             // Una ráfaga para que el último bloque alcance a sonar
             std::thread::sleep(Duration::from_millis(40));
+            // Como al empezar: si ya le pidieron parar, no abre otra salida
+            if s.parar.load(Relaxed) {
+                break FinDecodificacion::Detenido;
+            }
             vigia.revisar_ya(&s, Some(salida.flujo.as_ref()), 0);
             let t_cierre = Instant::now();
             let frecuencia_anterior = salida.frecuencia;
@@ -3586,11 +3595,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
     s.con_datos(|d| { if d.motivo.is_none() { d.motivo = Some(motivo.to_string()); } });
     let detenido = s.parar.load(Relaxed) || fin == FinDecodificacion::Detenido;
     match fin {
-        _ if detenido => {
-            s.pasar_a(EstadoPipeline::Deteniendo);
-            s.pasar_a(EstadoPipeline::Detenido);
-            s.evento(Modulo::Motor, Nivel::Info, codigo::REPRODUCCION_DETENIDA, "Reproducción detenida", None);
-        }
+        _ if detenido => terminar_detenida(&s),
         FinDecodificacion::FinNormal | FinDecodificacion::ArchivoIncompleto { .. } => {
             s.pasar_a(EstadoPipeline::Completado);
             s.evento(Modulo::Motor, Nivel::Info, codigo::REPRODUCCION_COMPLETADA, "Reproducción completada",
@@ -3603,6 +3608,12 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             s.evento(Modulo::Motor, Nivel::Error, codigo::ERROR_FATAL, "La sesión terminó por un error", Some(json!({"motivo": motivo})));
         }
     }
+}
+
+fn terminar_detenida(s: &Sesion) {
+    s.pasar_a(EstadoPipeline::Deteniendo);
+    s.pasar_a(EstadoPipeline::Detenido);
+    s.evento(Modulo::Motor, Nivel::Info, codigo::REPRODUCCION_DETENIDA, "Reproducción detenida", None);
 }
 
 /// Corre la sesión en Android
@@ -3929,7 +3940,7 @@ mod pruebas {
         struct Flujo(i32);
         impl crate::salida::FlujoActivo for Flujo {
             fn subdesbordamientos_backend(&self) -> Option<i32> { Some(self.0) }
-            fn ultimo_corte(&self) -> Option<crate::salida::Corte> { Some(crate::salida::Corte { espera_ms: 263, sin_turno_ms: Some(240), lecturas_de_memoria: None }) }
+            fn ultimo_corte(&self) -> Option<crate::salida::Corte> { Some(crate::salida::Corte { espera_ms: 263, tenia_ms: 55, sin_turno_ms: Some(240), lecturas_de_memoria: None }) }
         }
         let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
         s.fijar_plan(Some(PlanSalida { frecuencias_dac: vec![48_000], ..Default::default() }));
@@ -3937,7 +3948,7 @@ mod pruebas {
         let mut v = Vigia::nuevo();
         for cortes in [2, 2, 0, 1] { v.revisar_ya(&s, Some(&Flujo(cortes)), 0); }
         let textos: Vec<_> = registro().de_sesion(s.id).iter().filter(|e| e.codigo == codigo::SUBDESBORDAMIENTO_SISTEMA).map(|e| e.descripcion.clone()).collect();
-        assert_eq!(textos, ["2 veces", "1 vez"].map(|n| format!("El DAC se quedó sin música ({n}): Nepantla tardó 263 ms en mandarle más, y tenía para 200. Milisegundos sin turno de CPU: 240. Lecturas de memoria: no se sabe")));
+        assert_eq!(textos, ["2 veces", "1 vez"].map(|n| format!("El DAC se quedó sin música ({n}): Nepantla tardó 263 ms en mandarle más, y tenía para 55. Milisegundos sin turno de CPU: 240. Lecturas de memoria: no se sabe")));
         let f = s.foto();
         assert_eq!((f["backend"].as_str(), s.ruta_salida()["ruta"].as_str()), (Some("USB_EXCLUSIVO"), Some("USB_EXCLUSIVO")));
         assert!(!f["metricas"].to_string().contains("AAudio"), "{}", f["metricas"]);

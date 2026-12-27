@@ -421,20 +421,27 @@ pub fn abrir(e: Arc<Exclusivo>, peticion: Peticion, mut lector: Lector, comparti
     let cortes_antes = e.vaciados.load(Relaxed);
     let hilo = std::thread::Builder::new().name("nepantla-usb".into()).spawn(move || {
         if let Some(p) = prioridad_de_audio() { e.prioridad.store(p, Relaxed); }
-        let _uno = e.uno.lock().unwrap_or_else(|x| x.into_inner());
-        // Entra desde el silencio
-        lector.callar();
-        // Otro flujo pudo cambiarla antes de que este empezara: mandar a una distinta sonaría a otra velocidad
-        let r = if e.hz.load(Relaxed) == hz { bombear(&e, &salida, hz, e.puerto.flujo(&salida.extremo).as_mut(), &mut lector, &compartido, &p, &q) } else { Ok(()) };
-        if let Err(Perdido(motivo)) = r {
-            log::warn!("El DAC USB se perdió: {motivo}");
-            e.perdido.store(true, Relaxed);
-            compartido.metricas.errores_salida.fetch_add(1, Relaxed);
-            // 1 = desconectado
-            compartido.error_backend.store(1, Relaxed);
-        }
+        sonar_en(&e, &salida, hz, &mut lector, &compartido, &p, &q);
     }).map_err(|x| ErrorMotor::fatal("USB_SIN_HILO", x.to_string()))?;
     Ok((Box::new(FlujoUsb { exclusivo: e2, cortes_antes, parar, quieto, hilo: Some(hilo) }), info))
+}
+
+/// Lo que hace el hilo del flujo: toma el turno, deja el DAC en su frecuencia y manda la música hasta que le pidan parar
+fn sonar_en(e: &Exclusivo, salida: &Salida, hz: u32, lector: &mut Lector, compartido: &Compartido, parar: &AtomicBool, quieto: &AtomicBool) {
+    let _uno = e.uno.lock().unwrap_or_else(|x| x.into_inner());
+    if parar.load(Relaxed) || !e.vivo.load(Relaxed) { return; }
+    // Entra desde el silencio
+    lector.callar();
+    let falla = |tipo: u64| { compartido.metricas.errores_salida.fetch_add(1, Relaxed); compartido.error_backend.store(tipo, Relaxed); };
+    // Otro flujo pudo cambiarla antes de que este empezara. Con el turno ya no suena nadie más: se pone otra vez, y si no se puede, se dice.
+    // 2 = la app vuelve a abrir la salida
+    if let Err(m) = e.poner_frecuencia(hz) { log::warn!("El DAC no volvió a {hz} Hz: {m}"); return falla(2); }
+    if let Err(Perdido(motivo)) = bombear(e, salida, hz, e.puerto.flujo(&salida.extremo).as_mut(), lector, compartido, parar, quieto) {
+        log::warn!("El DAC USB se perdió: {motivo}");
+        e.perdido.store(true, Relaxed);
+        // 1 = desconectado
+        falla(1);
+    }
 }
 
 /// Como la de las pistas de audio de Android. Devuelve la que quedó: el sistema puede no darla
@@ -482,11 +489,11 @@ impl Testigo {
     }
 
     /// Cuenta desde la última lectura: hasta medio segundo antes del corte
-    fn corte(&mut self, espera_ms: u32) -> Corte {
+    fn corte(&mut self, espera_ms: u32, tenia_ms: u32) -> Corte {
         let (antes, ahora) = (self.antes, self.leer());
         (self.antes, self.envios) = (ahora, 0);
         let mas = |a: Option<u64>, b: Option<u64>| Some(b?.saturating_sub(a?).min(u32::MAX as u64) as u32);
-        Corte { espera_ms, sin_turno_ms: mas(antes.0, ahora.0), lecturas_de_memoria: mas(antes.1, ahora.1) }
+        Corte { espera_ms, tenia_ms, sin_turno_ms: mas(antes.0, ahora.0), lecturas_de_memoria: mas(antes.1, ahora.1) }
     }
 }
 
@@ -515,7 +522,8 @@ fn bombear(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, lect
     let (mut en_camino, mut callados) = (0, 0);
     // Los últimos envíos que fueron puro silencio
     let mut en_silencio = 0;
-    let mut ultimo = None::<Instant>;
+    // Cuándo salió el último envío, y para cuántos ms había en camino con él
+    let mut ultimo = None::<(Instant, u32)>;
     let mut testigo = Testigo::nuevo();
     loop {
         let termina = parar.load(Relaxed) || !e.vivo.load(Relaxed);
@@ -539,18 +547,21 @@ fn bombear(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, lect
             if roto { compartido.metricas.errores_salida.fetch_add(1, Relaxed); compartido.error_backend.store(crate::salida::ERROR_BACKEND_PANICO, Relaxed); }
             // SAFETY: los `suyos` bytes caben en `datos`, y cualquier i32 se puede leer como bytes
             let bytes = unsafe { std::slice::from_raw_parts(datos.as_ptr().cast::<u8>(), suyos) };
+            // Antes de mandar: lo que se trabe ahí dentro también cuenta
+            let ahora = Instant::now();
             if anchos.is_empty() { iso.enviar(&largos, bytes)?; } else {
                 ensanchar(bytes, &mut anchos[..muestras * 4]);
                 iso.enviar(&largos, &anchos[..muestras * 4])?;
             }
             en_camino += 1;
-            // Con todos en camino hay `BUFER_MS`: si pasó más desde el envío anterior, el DAC se quedó sin nada. Si lo anterior era silencio, no se oyó
-            let antes = ultimo.replace(Instant::now()).filter(|_| en_silencio == 0);
+            // Si pasó más de lo que había en camino con el envío anterior, el DAC se quedó sin nada. Al empezar la música aún no hay `BUFER_MS`.
+            // Si lo anterior era silencio, no se oyó
+            let antes = ultimo.replace((ahora, en_camino as u32 * ENVIO_MS)).filter(|_| en_silencio == 0);
             en_silencio = if bytes.iter().all(|b| *b == 0) { en_silencio + 1 } else { 0 };
-            if let Some(espera) = antes.map(|u| u.elapsed().as_millis() as u32) {
+            if let Some((espera, tenia)) = antes.map(|(u, tenia)| (ahora.duration_since(u).as_millis() as u32, tenia)) {
                 e.peor_espera_ms.fetch_max(espera, Relaxed);
                 // Antes que la cuenta: quien la ve subir lee este
-                if espera > BUFER_MS { *e.corte.lock().unwrap_or_else(|p| p.into_inner()) = Some(testigo.corte(espera)); e.vaciados.fetch_add(1, Release); }
+                if espera > tenia { *e.corte.lock().unwrap_or_else(|p| p.into_inner()) = Some(testigo.corte(espera, tenia)); e.vaciados.fetch_add(1, Release); }
             }
             testigo.pasar();
         }

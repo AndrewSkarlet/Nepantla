@@ -1,6 +1,6 @@
-# Estado de USB exclusivo (motor 0.38.1)
+# Estado de USB exclusivo (motor 0.40.2)
 
-Al **26 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Va en la RC, apagado de fábrica y sin ser prioridad: decisión de Andrew (26 dic 2026), que cambia la del 25. Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
+Al **27 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Va en la RC, apagado de fábrica y sin ser prioridad: decisión de Andrew (26 dic 2026), que cambia la del 25. Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
 
 | # | Bloque | Estado |
 |---|---|---|
@@ -127,7 +127,11 @@ En Ajustes › Audio y salida. **Sin probar en un teléfono.**
 - **Frecuencia**: la de cada canción, si el DAC la tiene (`la_del_dac`, en `salida/plan.rs`). Si no: un múltiplo suyo; si no, la siguiente más alta; y si el DAC no llega, la que la
   divide exacto o la más alta. Entre canciones de la misma frecuencia sigue el gapless; al cambiar de frecuencia hay un corte corto, porque el DAC se calla para cambiar el reloj.
 - **Bits**: siempre los mismos en un DAC, los que tengan más frecuencias (`descriptores::modos`). Una canción de 16 bits cabe exacta en 24.
+- **Si otra canción le cambia la frecuencia al DAC antes de que esta empiece** (motor 0.40.2, 27 dic 2026), la vuelve a poner; si no puede, lo dice y la app reabre la salida. Antes se
+  quedaba quieta 8 s, sin error, hasta que se saltaba. Además, una sesión a la que ya le pidieron parar no abre la salida. Probado con un DAC simulado, no en un teléfono.
 - Tras cambiar la frecuencia se pone otra vez el volumen, antes de mandar nada: un DAC puede volver a su máximo. Si no obedece, no suena.
+- **Qué es un corte** (motor 0.40.2, 27 dic 2026): que Nepantla tarde más de lo que había en camino con el envío anterior. Antes se comparaba siempre con 200 ms, y al empezar la música
+  solo van 50: una traba ahí no se contaba. Solo cambia la cuenta, no el sonido. Probado con un DAC simulado.
 - **En pausa larga** no se manda nada.
 - **Registro**, en Nepantla Depuración y en su reporte: formato, búfer, paquetes perdidos, veces que el DAC se quedó sin música y lo más que tardó un envío.
 - **Si la app se cierra de golpe con el modo encendido** (Andrew, 26 dic 2026, en el Motorola): al abrirla y volver a activarlo, sí suena. Cuadra con lo de arriba: el directo no pasa por
