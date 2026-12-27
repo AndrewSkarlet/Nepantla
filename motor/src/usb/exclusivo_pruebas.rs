@@ -314,6 +314,37 @@ fn en_pausa_larga_descansa() {
     esperar_a(&|| cuantos() > n);
 }
 
+/// En pausa, corta o larga, se puede elegir otra canción de otra frecuencia: al soltar la anterior, el DAC queda libre enseguida
+#[test]
+fn en_pausa_se_puede_elegir_otra() {
+    for larga in [false, true] {
+        let (p, visto) = falso(true, usize::MAX);
+        let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+        let (mut escritor, l) = bufer::crear(96_000, FRECUENCIA);
+        escritor.escribir(&vec![0.5; 96_000], false);
+        let c = Arc::new(Compartido::nuevo(Default::default()));
+        c.listo.store(true, Relaxed);
+        let (flujo, _) = abrir(e.clone(), PETICION, l, c.clone()).unwrap();
+        let ini = Instant::now();
+        while c.posicion_frames.load(Relaxed) < 5_000 { assert!(ini.elapsed().as_secs() < 5); std::thread::sleep(Duration::from_millis(1)); }
+        c.pausa.store(true, Relaxed);
+        if larga { flujo.pausar_salida().unwrap(); }
+        std::thread::sleep(Duration::from_millis(100));
+
+        let peticion = Peticion { frecuencia: 96_000, ..PETICION };
+        let (mut escritor, l) = bufer::crear(96_000, 96_000);
+        escritor.escribir(&vec![0.5; 40_000], false);
+        let c = Arc::new(Compartido::nuevo(Default::default()));
+        c.listo.store(true, Relaxed);
+        let ini = Instant::now();
+        drop(flujo);
+        let (_flujo, _) = abrir(e, peticion, l, c.clone()).unwrap();
+        assert!(ini.elapsed().as_millis() < 500, "larga: {larga}, tardó {:?}", ini.elapsed());
+        while c.posicion_frames.load(Relaxed) < 10_000 { assert!(ini.elapsed().as_secs() < 5, "no sonó, larga: {larga}"); std::thread::sleep(Duration::from_millis(1)); }
+        assert_eq!((c.error_backend.load(Relaxed), visto.lock().unwrap().paquetes.last().copied()), (0, Some(96 * 6)));
+    }
+}
+
 #[test]
 fn el_volumen_baja_antes_de_que_suene_nada() {
     let (p, visto) = falso(true, usize::MAX);
