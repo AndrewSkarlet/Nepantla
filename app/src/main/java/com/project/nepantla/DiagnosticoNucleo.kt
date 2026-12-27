@@ -422,7 +422,7 @@ object InformeReproduccion {
         fun v(clave: String, unidad: String = "") = if (d.isNull(clave)) "No disponible" else "${d.opt(clave)}$unidad"
         return "dsd: ${v("tasa")} · ${v("frecuencia_dsd", " Hz")} → ${v("frecuencia_salida", " Hz")} · modo ${v("modo")} · ${v("precision")} · " +
             "tiempo real ${v("factor_tiempo_real_promedio", "×")} (mín ${v("factor_tiempo_real_min", "×")}) · " +
-            "subdesbordamientos: motor ${v("subdesbordamientos_motor")}, AAudio ${v("subdesbordamientos_backend")}"
+            "subdesbordamientos: motor ${v("subdesbordamientos_motor")}, salida ${v("subdesbordamientos_backend")}"
     }
 
     // Texto legible del informe

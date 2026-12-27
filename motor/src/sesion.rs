@@ -766,7 +766,7 @@ impl Sesion {
         match plan {
             None => json!({"ruta": "SIN_PLAN", "frecuencia": frecuencia, "formato": formato, "rendimiento": rendimiento}),
             Some(p) => json!({
-                "ruta": "MEZCLADOR",
+                "ruta": if p.es_usb() { "USB_EXCLUSIVO" } else { "MEZCLADOR" },
                 "nombre": p.nombre(),
                 "frecuencia": frecuencia,
                 "formato": formato,
@@ -1394,6 +1394,7 @@ impl Sesion {
             (false, _) => CapacidadBackend::Ninguno,
             (true, Backend::AAudio) => CapacidadBackend::AAudio,
             (true, Backend::AudioTrack) => CapacidadBackend::AudioTrack,
+            (true, Backend::Usb) => CapacidadBackend::Usb,
         }
     }
 
@@ -1678,10 +1679,17 @@ impl Vigia {
         }
         if let Some(x) = flujo.and_then(|f| f.subdesbordamientos_backend()) {
             m.subdesbordamientos_backend.store(x.max(0) as i64, Relaxed);
+            // La cuenta es del flujo: al reabrir la salida empieza otra vez
+            if x < self.xruns { self.xruns = 0; }
             if x > self.xruns {
-                s.evento(Modulo::Salida, Nivel::Advertencia, codigo::SUBDESBORDAMIENTO_SISTEMA,
-                    format!("{} reporta {} subdesbordamientos nuevos", if s.backend() == Backend::AudioTrack { "AudioTrack" } else { "AAudio" }, x - self.xruns),
-                    Some(json!({"total": x, "fuente": if s.backend() == Backend::AudioTrack { "AudioTrack.getUnderrunCount" } else { "AAudioStream_getXRunCount" }})));
+                let (quien, fuente) = s.backend().contador();
+                let nuevos = x - self.xruns;
+                let espera = flujo.and_then(|f| f.espera_del_corte_ms());
+                let texto = match espera {
+                    Some(ms) => format!("El DAC se quedó sin música ({nuevos} {}): Nepantla tardó {ms} ms en mandarle más, y tenía para {}", if nuevos == 1 { "vez" } else { "veces" }, crate::usb::exclusivo::BUFER_MS),
+                    None => format!("{quien} reporta {nuevos} subdesbordamientos nuevos"),
+                };
+                s.evento(Modulo::Salida, Nivel::Advertencia, codigo::SUBDESBORDAMIENTO_SISTEMA, texto, Some(json!({"total": x, "fuente": fuente, "espera_ms": espera})));
                 self.xruns = x;
                 if let Some(b) = flujo.and_then(|f| f.agrandar_bufer()) {
                     let hz = s.frecuencia_salida.load(Relaxed);
@@ -2177,7 +2185,8 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
     let plan = s.plan();
     s.evento(Modulo::Salida, Nivel::Info, codigo::DISPOSITIVO_SALIDA_ELEGIDO,
         match &plan {
-            Some(p) => format!("Ruta {} a {destino} Hz con {}", p.nombre().to_lowercase(), s.backend().nombre()),
+            Some(p) if p.es_usb() => format!("USB directo al DAC a {destino} Hz, sin AAudio ni el mezclador de Android"),
+            Some(p) => format!("{} a {destino} Hz con {}", p.en_evento(), s.backend().nombre()),
             None => format!("Salida predeterminada de Android con {}", s.backend().nombre()),
         },
         Some(json!({"frecuencia_mezclador_sondeo": mezclador, "plan": plan,
@@ -3706,7 +3715,7 @@ fn remuestreo_del_plan(
     info.salida_hz = destino;
     if destino == frecuencia {
         info.estado = "NO_NECESARIO";
-        info.nota = Some(format!("El archivo ya está a {destino} Hz, la frecuencia de la ruta {}", plan.nombre().to_lowercase()));
+        info.nota = Some(format!("El archivo ya está a {destino} Hz, la frecuencia {}", if plan.es_usb() { "a la que va el DAC" } else { "de la ruta mezclador" }));
         s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_NO_NECESARIO", info.nota.clone().unwrap_or_default(), None);
         return (destino, None, info);
     }
@@ -3716,7 +3725,7 @@ fn remuestreo_del_plan(
             info.motor = Some(c.motor());
             info.retardo_frames = c.retardo_frames();
             s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_ACTIVO",
-                format!("Ruta {}: el motor convierte {frecuencia} → {destino} Hz con {}", plan.nombre().to_lowercase(), r.descripcion()),
+                format!("{}: el motor convierte {frecuencia} → {destino} Hz con {}", plan.en_evento(), r.descripcion()),
                 serde_json::to_value(&info).ok());
             (destino, Some(c), info)
         }
@@ -3879,6 +3888,26 @@ mod pruebas {
         assert_eq!(s.foto()["salida"]["latencia_estimada_ms"], 8.0);
         let n = registro().de_sesion(s.id).iter().filter(|e| e.codigo == codigo::BUFER_SALIDA_AGRANDADO).count();
         assert_eq!(n, 2);
+    }
+
+    /// La cuenta es de cada flujo: un corte después de reabrir también se dice, y en USB no se le echa la culpa a AAudio
+    #[test]
+    fn los_cortes_del_usb_se_dicen_como_son() {
+        struct Flujo(i32);
+        impl crate::salida::FlujoActivo for Flujo {
+            fn subdesbordamientos_backend(&self) -> Option<i32> { Some(self.0) }
+            fn espera_del_corte_ms(&self) -> Option<u32> { Some(263) }
+        }
+        let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
+        s.fijar_plan(Some(PlanSalida { frecuencias_dac: vec![48_000], ..Default::default() }));
+        s.con_datos(|d| d.salida = Some(InfoSalida::default()));
+        let mut v = Vigia::nuevo();
+        for cortes in [2, 2, 0, 1] { v.revisar_ya(&s, Some(&Flujo(cortes)), 0); }
+        let textos: Vec<_> = registro().de_sesion(s.id).iter().filter(|e| e.codigo == codigo::SUBDESBORDAMIENTO_SISTEMA).map(|e| e.descripcion.clone()).collect();
+        assert_eq!(textos, ["El DAC se quedó sin música (2 veces): Nepantla tardó 263 ms en mandarle más, y tenía para 200", "El DAC se quedó sin música (1 vez): Nepantla tardó 263 ms en mandarle más, y tenía para 200"]);
+        let f = s.foto();
+        assert_eq!((f["backend"].as_str(), s.ruta_salida()["ruta"].as_str()), (Some("USB_EXCLUSIVO"), Some("USB_EXCLUSIVO")));
+        assert!(!f["metricas"].to_string().contains("AAudio"), "{}", f["metricas"]);
     }
 
     /// 0.28.0: cuándo se espera el análisis de la biblioteca

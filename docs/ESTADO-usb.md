@@ -1,4 +1,4 @@
-# Estado de USB exclusivo (motor 0.35.3)
+# Estado de USB exclusivo (motor 0.37.1)
 
 Al **26 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Fuera de la RC, por decisión de Andrew (25 dic 2026). Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
 
@@ -81,13 +81,29 @@ Leídos con el bloque 1:
 - **Reconectar ya solo se pide en los teléfonos con MediaTek** (Andrew pidió quitarlo el 26 dic 2026, para probar en el G8). Se reconocen por el fabricante del procesador (`quedaMudoAlSalir`).
 - Si Android mata la app con el modo encendido, el volumen no se devuelve: hay que reconectar el DAC.
 
+## Probado por Andrew con la APK única (26 dic 2026)
+
+Motorola con el KT, Nepantla 0.8.0 Beta y motor 0.37.0:
+
+- «En general va bien». De 96 a 48 kHz se oye bien; de 48 a 44.1, un corte minúsculo: el registro dice 76 y 77 ms sin audio, por el cambio de reloj.
+- El registro y la pantalla de Audio decían «mezclador» y «AAudio» aunque la música iba directo al DAC. **Era solo el texto**: corregido en el motor 0.37.1 y la interfaz 0.12.1.
+- Tres cortes (20:07:19, 20:08:45 y 20:10:48), que Andrew relaciona con cambiar de aplicación o regresar a Nepantla. **La cuenta es de Nepantla, no de AAudio**: pasaron más de 50 ms
+  entre dos envíos, que era todo lo que había en camino, así que el DAC sí se quedó sin música. El búfer del motor (1 s) no se vació: se atrasó el hilo que manda al USB. Lo más
+  probable es que Android lo dejara sin turno en ese momento; no se ha medido.
+- **Corregido en la 0.37.1, sin probar en un teléfono**: van 200 ms en camino, y 50 mientras hay silencio, para que la canción siguiente no espere más. A cambio, la pausa tarda hasta
+  200 ms en oírse, y el volumen también si lo baja Nepantla (si lo baja el DAC, no). El registro anota cuánto tardó cada corte, la prioridad que Android le dejó al hilo y
+  cuándo Nepantla entra y sale de la pantalla (`APP_AL_FRENTE`, `APP_ATRAS`).
+- **Ecualizador encendido y plano**: el motor lo salta y la música sale exacta, comprobado de punta a punta con una salida de mentira (`por_usb_un_ecualizador_encendido_y_plano_no_toca_nada`). Un preamp
+  manual distinto de 0 dB sí la cambia. También la cambian el volumen parejo, el crossfeed, el crossfade, la velocidad, el tono, y remuestrear si el DAC no tiene la frecuencia.
+- Un corte se repetía en el registro de la canción siguiente si se abría otra sesión, como si fuera nuevo. Corregido en la 0.37.1.
+
 ## Cómo suena (bloque 2)
 
 - `motor/src/usb/exclusivo.rs`: entrar, mandar el audio y el volumen. `usbfs.rs`: hablar con Linux. `UsbDac.kt`: el permiso, tomar el DAC y soltarlo.
 - La cadena no cambia: el USB entra donde se abre la salida (`salida::abrir`). Con el modo encendido, es el DAC o nada.
 - **Volumen**: antes de abrir la salida se pone el del DAC en −40 dB y se lee otra vez. Si no obedeció, lo baja Nepantla. Sube 25 dB por segundo como mucho y baja enseguida. Va de
   mudo a 0 dB en pasos de 2 dB, y lo mueven las teclas, la barra del reproductor y Nepantla Depuración. Si lo baja el DAC, la música sale exacta.
-- **Envíos** de 5 ms, con 50 ms en camino.
+- **Envíos** de 5 ms, con 200 ms en camino (50 en silencio).
 - **Frecuencia**: la de cada canción, si el DAC la tiene (`la_del_dac`, en `salida/plan.rs`). Si no: un múltiplo suyo; si no, la siguiente más alta; y si el DAC no llega, la que la
   divide exacto o la más alta. Entre canciones de la misma frecuencia sigue el gapless; al cambiar de frecuencia hay un corte corto, porque el DAC se calla para cambiar el reloj.
 - **Bits**: siempre los mismos en un DAC, los que tengan más frecuencias (`descriptores::modos`). Una canción de 16 bits cabe exacta en 24.

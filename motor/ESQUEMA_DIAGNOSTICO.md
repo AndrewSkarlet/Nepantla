@@ -110,6 +110,9 @@ Dejan de aparecer los eventos `RUTA_ALTERNA` y `ESPERA_LIBERACION_SALIDA`, y las
 espera de liberación y los reintentos por `AAUDIO_ERROR_INVALID_STATE`. Lo de arriba sobre la ruta directa y
 `calidad_directa` queda como historia.
 
+Desde la 0.37.1, en USB exclusivo `backend` es `USB_EXCLUSIVO` (antes decía `AAUDIO_NATIVO`), y `ruta_salida.ruta` y `volumen` también. `SUBDESBORDAMIENTO_SISTEMA` lleva `espera_ms`: lo que
+tardó Nepantla en mandarle más música al DAC (null con AAudio y AudioTrack, que no lo dicen).
+
 ## Motor 0.20.0: ajustes DSD en el diagnóstico
 
 - **`DSD_ABIERTO`** agrega `modo` (`normal` o `ligero`: la etapa C diezma ×2 y la salida queda a

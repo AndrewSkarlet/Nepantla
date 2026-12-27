@@ -14,6 +14,8 @@ struct Visto {
     /// El volumen que había al llegar cada muestra (el más alto de los dos)
     con_db: Vec<i16>,
     paquetes: Vec<u32>,
+    /// Cuántos envíos había en camino después de cada uno
+    en_camino: Vec<usize>,
 }
 struct Falso { visto: Arc<Mutex<Visto>>, obedece: bool, se_va_tras: usize, uac2: bool, reloj: AtomicU32 }
 struct Tubo { visto: Arc<Mutex<Visto>>, fuera: VecDeque<()>, se_va_tras: usize, ancho: usize }
@@ -72,6 +74,7 @@ impl Isocrono for Tubo {
             v.con_db.push(db);
         }
         self.fuera.push_back(());
+        v.en_camino.push(self.fuera.len());
         Ok(())
     }
     fn esperar(&mut self, _: u32) -> Result<Option<u32>, Perdido> { std::thread::sleep(Duration::from_micros(300)); Ok(self.fuera.pop_front().map(|_| 0)) }
@@ -169,6 +172,50 @@ fn un_reloj_que_no_contesta_vuelve_a_48() {
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
     e.devolver();
     assert_eq!(p.reloj.load(Relaxed), 48_000);
+}
+
+/// La música va con 200 ms por delante, para que cambiar de aplicación no la corte. El silencio, con 50: la canción que sigue no espera más
+#[test]
+fn la_musica_va_mas_adelantada_que_el_silencio() {
+    let (p, visto) = falso(true, usize::MAX);
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+    let (mut escritor, l) = bufer::crear(96_000, FRECUENCIA);
+    let c = Arc::new(Compartido::nuevo(Default::default()));
+    let (flujo, _) = abrir(e, PETICION, l, c.clone()).unwrap();
+    let mayor = || visto.lock().unwrap().en_camino.iter().max().copied().unwrap_or(0);
+    let esperar_a = |que: &dyn Fn() -> bool| { let ini = std::time::Instant::now(); while !que() { assert!(ini.elapsed().as_secs() < 5); std::thread::sleep(Duration::from_millis(1)); } };
+    esperar_a(&|| visto.lock().unwrap().en_camino.len() > 50);
+    assert_eq!(mayor(), EN_CAMINO_CALLADO);
+    escritor.escribir(&vec![0.5; 48_000], false);
+    c.listo.store(true, Relaxed);
+    esperar_a(&|| c.posicion_frames.load(Relaxed) >= 24_000);
+    assert_eq!((mayor(), BUFER_MS), (EN_CAMINO, 200));
+    drop(flujo);
+}
+
+/// 100 ms sin turno ya no son un corte, y más de 200 sí. En pausa no se cuenta: no había nada que cortar
+#[test]
+fn solo_es_un_corte_si_se_acaba_lo_que_iba_en_camino() {
+    struct Lento(usize, u64);
+    impl Isocrono for Lento {
+        fn enviar(&mut self, _: &[u32], _: &[u8]) -> Result<(), Perdido> { Ok(()) }
+        fn esperar(&mut self, _: u32) -> Result<Option<u32>, Perdido> { self.0 += 1; if self.0 == 5 { std::thread::sleep(Duration::from_millis(self.1)); } Ok(Some(0)) }
+    }
+    for (tarda, con_musica, cortes) in [(100, true, 0), (260, true, 1), (260, false, 0)] {
+        let (p, _) = falso(true, usize::MAX);
+        let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
+        let (mut escritor, mut l) = bufer::crear(96_000, FRECUENCIA);
+        escritor.escribir(&vec![0.5; 48_000], false);
+        let c = Compartido::nuevo(Default::default());
+        c.listo.store(con_musica, Relaxed);
+        let (parar, quieto) = (AtomicBool::new(false), AtomicBool::new(false));
+        std::thread::scope(|h| {
+            h.spawn(|| bombear(&e, e.salida_de(FRECUENCIA).unwrap(), FRECUENCIA, &mut Lento(0, tarda), &mut l, &c, &parar, &quieto));
+            std::thread::sleep(Duration::from_millis(tarda + 50));
+            parar.store(true, Relaxed);
+        });
+        assert_eq!(e.vaciados.load(Relaxed), cortes, "{tarda} ms, con música: {con_musica}");
+    }
 }
 
 #[test]

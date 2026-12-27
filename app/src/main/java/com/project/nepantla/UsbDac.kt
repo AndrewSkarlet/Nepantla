@@ -320,6 +320,7 @@ fun textoAhoraDac(e: JSONObject): String = buildList {
     val (vacios, fallidos) = e.optLong("vaciados") to e.optLong("fallidos")
     add(if (vacios == 0L && fallidos == 0L) "sin cortes" else "cortes: $vacios por tardar, $fallidos paquetes perdidos de ${e.optLong("paquetes")}")
     add("lo más que tardó un envío: ${e.optInt("peor_espera_ms")} ms")
+    e.largoONulo("prioridad")?.let { add("prioridad $it") }
     add(if (e.optBoolean("volumen_del_dac")) "el volumen lo baja el DAC" else "el volumen lo baja Nepantla")
 }.joinToString(" · ")
 

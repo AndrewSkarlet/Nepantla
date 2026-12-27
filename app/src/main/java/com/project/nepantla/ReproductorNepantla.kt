@@ -339,7 +339,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // Nombre crudo de Android y tipo, además del nombre que se muestra
         PropiedadesAudio.enCache<DetectorSalida.Deteccion>("deteccion")?.dispositivo?.let { datos.put("dispositivo_android", it) }
         DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "PLAN_SALIDA",
-            "Ruta mezclador: ${plan.motivo}", OrigenDiag.AUTOMATICO, datos)
+            if (plan.frecuenciasDac.isEmpty()) "Ruta mezclador: ${plan.motivo}" else plan.motivo, OrigenDiag.AUTOMATICO, datos)
     }
 
     // Cada vez que cambia el dispositivo de salida: nombre crudo, tipo y nombre mostrado

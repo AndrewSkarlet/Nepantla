@@ -146,8 +146,11 @@ impl PlanSalida {
         RENDIMIENTO_BAJA_LATENCIA
     }
 
+    /// Directo al DAC: solo ese plan trae sus frecuencias
+    pub fn es_usb(&self) -> bool { !self.frecuencias_dac.is_empty() }
+
     pub fn backend(&self) -> super::Backend {
-        if self.audiotrack { super::Backend::AudioTrack } else { super::Backend::AAudio }
+        if self.es_usb() { super::Backend::Usb } else if self.audiotrack { super::Backend::AudioTrack } else { super::Backend::AAudio }
     }
 
     /// 16 bits si el plan lo pide; si no, 24; si no, float; y si no pide nada, entero de 32 bits
@@ -155,13 +158,18 @@ impl PlanSalida {
         if self.bits_16 { FORMATO_I16 } else if self.bits_24 { FORMATO_I24 } else if self.flotante { FORMATO_FLOTANTE } else { FORMATO_I32 }
     }
 
-    /// El volumen lo aplica Android en el mezclador; Core no aplica volumen digital
+    /// El volumen lo aplica Android en el mezclador; Core no aplica volumen digital. En USB exclusivo, el DAC o Nepantla
     pub fn volumen(&self) -> &'static str {
-        "SISTEMA_EN_EL_MEZCLADOR"
+        if self.es_usb() { "USB_EXCLUSIVO" } else { "SISTEMA_EN_EL_MEZCLADOR" }
     }
 
     pub fn nombre(&self) -> &'static str {
-        "Mezclador"
+        if self.es_usb() { "USB directo" } else { "Mezclador" }
+    }
+
+    /// Para los eventos, a media frase: «Ruta mezclador» o «USB directo»
+    pub fn en_evento(&self) -> &'static str {
+        if self.es_usb() { "USB directo" } else { "Ruta mezclador" }
     }
 }
 
@@ -190,6 +198,7 @@ mod pruebas {
         let plan = |t: &str| serde_json::from_str::<PlanSalida>(t).unwrap().backend();
         assert_eq!(plan(r#"{"flotante": true}"#), Backend::AAudio);
         assert_eq!(plan(r#"{"flotante": true, "audiotrack": true}"#), Backend::AudioTrack);
+        assert_eq!(plan(r#"{"flotante": false, "bits_24": true, "frecuencias_dac": [48000]}"#), Backend::Usb);
     }
 
     #[test]

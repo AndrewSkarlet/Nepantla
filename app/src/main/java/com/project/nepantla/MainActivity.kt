@@ -29,6 +29,9 @@ const val EXTRA_PLAYLIST = "nepantla.playlist"
 class MainActivity : ComponentActivity() {
 
     companion object {
+        // La pantalla se está rehaciendo (girar el teléfono): no es entrar ni salir
+        private var girando = false
+
         // Acción del intent de la notificación: abrir el reproductor principal
         const val ACCION_ABRIR_REPRODUCTOR = "com.project.nepantla.ABRIR_REPRODUCTOR"
     }
@@ -185,6 +188,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Para saber si un corte de la música coincide con cambiar de aplicación. Girar el teléfono no cuenta
+        if (!girando) DiagnosticoReproduccion.registrar("APP", NivelDiag.INFO, "APP_AL_FRENTE", "Nepantla está en pantalla")
+        girando = false
         EscalaAnimaciones.leerSistema(this)
         VideosPortada.alAbrir(this)
         AnalizadorBiblioteca.alAbrir(this) // si se pidió y falta algo, sigue
@@ -206,6 +212,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        girando = isChangingConfigurations
+        if (!girando) DiagnosticoReproduccion.registrar("APP", NivelDiag.INFO, "APP_ATRAS", "Nepantla ya no está en pantalla: otra aplicación, o la pantalla apagada")
         // Solo en depuración (P0): resumen de la instrumentación de portadas en logcat
         if (BuildConfig.DEBUG) DiagnosticoPortadas.resumen("app_en_segundo_plano")
         Telefonos.red?.alCerrar()

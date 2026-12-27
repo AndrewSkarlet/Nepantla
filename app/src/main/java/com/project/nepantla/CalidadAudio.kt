@@ -173,6 +173,7 @@ fun textoRuta(ruta: org.json.JSONObject?, dispositivo: String? = ruta?.textoONul
     val nombre = when (ruta.optString("ruta")) {
         "DIRECTA" -> "Directa"
         "MEZCLADOR" -> "Mezclador"
+        "USB_EXCLUSIVO" -> "USB directo"
         else -> return null
     }
     val hz = ruta.optInt("frecuencia")

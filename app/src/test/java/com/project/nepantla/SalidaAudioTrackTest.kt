@@ -66,5 +66,11 @@ class SalidaAudioTrackTest {
         val nativa = panelSalida(cadena("AAUDIO_NATIVO"), 48_000, false, null)
         assertEquals("AAudio", por(nativa))
         assertTrue(nativa.avisos.single().contains("Android reconvierte"))
+        // Directo al DAC: el mezclador de Android no convierte nada
+        val usb = panelSalida(cadena("USB_EXCLUSIVO"), 48_000, true, "KT (USB exclusivo)")
+        assertEquals("USB directo", por(usb))
+        assertTrue(usb.avisos.isEmpty())
+        assertEquals("44.1 kHz", usb.filas.first { it.etiqueta == "Frecuencia" }.salida?.texto)
+        assertEquals("USB directo 96 kHz · KT", textoRuta(JSONObject().put("ruta", "USB_EXCLUSIVO").put("frecuencia", 96_000).put("dispositivo", "KT")))
     }
 }

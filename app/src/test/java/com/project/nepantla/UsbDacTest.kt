@@ -94,8 +94,9 @@ class UsbDacTest {
     }
 
     @Test fun `lo que mide mientras suena`() {
-        fun estado(extra: String) = JSONObject("""{"bits":24,"frecuencia":44100,"bufer_ms":50,"paquetes":9000,"peor_espera_ms":7,"volumen_del_dac":true,$extra}""")
-        assertEquals("24 bits a 44.1 kHz · búfer de 50 ms · sin cortes · lo más que tardó un envío: 7 ms · el volumen lo baja el DAC", textoAhoraDac(estado(""""vaciados":0,"fallidos":0""")))
+        fun estado(extra: String) = JSONObject("""{"bits":24,"frecuencia":44100,"bufer_ms":200,"paquetes":9000,"peor_espera_ms":7,"volumen_del_dac":true,$extra}""")
+        assertEquals("24 bits a 44.1 kHz · búfer de 200 ms · sin cortes · lo más que tardó un envío: 7 ms · el volumen lo baja el DAC", textoAhoraDac(estado(""""vaciados":0,"fallidos":0""")))
+        assertTrue("7 ms · prioridad -19 · " in textoAhoraDac(estado(""""vaciados":0,"prioridad":-19""")))
         assertTrue("cortes: 2 por tardar, 3 paquetes perdidos de 9000" in textoAhoraDac(estado(""""vaciados":2,"fallidos":3""")))
     }
 

@@ -26,9 +26,13 @@ const PISO: i32 = -8_000;
 /// Cada cuánto se mueve el volumen, y cuánto puede subir de una vez (25 dB por segundo)
 const PASO_VOLUMEN: Duration = Duration::from_millis(40);
 const SUBIDA_MAXIMA: i32 = 100;
-/// Lo que va en cada envío, y cuántos hay en camino (50 ms: aguanta un tropiezo con la pantalla apagada)
+/// Lo que va en cada envío, y cuántos hay en camino. Con 10 (50 ms) hubo cortes en un Motorola al cambiar de aplicación: el teléfono deja al hilo sin turno un momento
 const ENVIO_MS: u32 = 5;
-const EN_CAMINO: usize = 10;
+const EN_CAMINO: usize = 40;
+/// Con puro silencio, menos: la canción que sigue tendría que esperar a que pase
+const EN_CAMINO_CALLADO: usize = 10;
+/// Lo que hay en el DAC y en camino: si Nepantla tarda más, se queda sin música
+pub const BUFER_MS: u32 = ENVIO_MS * EN_CAMINO as u32;
 
 /// El DAC, ya tomado por la app. Se usa desde varios hilos
 pub trait Puerto: Send + Sync {
@@ -196,6 +200,10 @@ pub struct Exclusivo {
     /// Veces que el DAC se quedó sin música porque el teléfono tardó en mandarla, y lo más que tardó
     pub vaciados: AtomicU32,
     pub peor_espera_ms: AtomicU32,
+    /// Lo que tardó el envío del último corte
+    espera_del_corte_ms: AtomicU32,
+    /// La que Android le dejó al hilo que manda la música (de −20, la más alta, a 19). i32::MIN: no se sabe
+    prioridad: AtomicI32,
     /// Un solo flujo a la vez
     uno: Mutex<()>,
 }
@@ -225,7 +233,7 @@ impl Exclusivo {
         let e = Self {
             puerto: puerto.clone(), dac: d, bits, modos, hz: AtomicU32::new(0), por_segundo: AtomicU32::new(0), turno_volumen: Mutex::new(()), originales, perilla,
             objetivo: AtomicI32::new(VOLUMEN_INICIAL), actual: AtomicI32::new(VOLUMEN_INICIAL), propio: AtomicU64::new(propio.to_bits()), perdido: AtomicBool::new(false),
-            vivo: AtomicBool::new(true), enviados: AtomicU64::new(0), fallidos: AtomicU64::new(0), vaciados: AtomicU32::new(0), peor_espera_ms: AtomicU32::new(0), uno: Mutex::new(()),
+            vivo: AtomicBool::new(true), enviados: AtomicU64::new(0), fallidos: AtomicU64::new(0), vaciados: AtomicU32::new(0), peor_espera_ms: AtomicU32::new(0), espera_del_corte_ms: AtomicU32::new(0), prioridad: AtomicI32::new(i32::MIN), uno: Mutex::new(()),
         };
         if let Err(m) = e.poner_frecuencia(primero.hz) { e.devolver(); return Err(m); }
         // El silencio, al final: con el volumen ya bajo
@@ -318,9 +326,10 @@ impl Exclusivo {
         serde_json::json!({
             "interfaz": salida.map(|s| s.interfaz), "alterno": salida.map(|s| s.alterno), "frecuencia": (hz > 0).then_some(hz), "bits": self.bits,
             "bytes_por_muestra": salida.map(|s| s.bytes_por_muestra), "frecuencias": self.modos.iter().map(|m| m.hz).collect::<Vec<_>>(),
-            "paquetes_por_segundo": self.por_segundo.load(Relaxed), "bufer_ms": ENVIO_MS as usize * EN_CAMINO,
+            "paquetes_por_segundo": self.por_segundo.load(Relaxed), "bufer_ms": BUFER_MS,
             "volumen_db": cdb(self.actual.load(Relaxed)), "volumen_del_dac": self.perilla.is_some(), "perdido": self.perdido.load(Relaxed),
             "paquetes": self.enviados.load(Relaxed), "fallidos": self.fallidos.load(Relaxed), "vaciados": self.vaciados.load(Relaxed), "peor_espera_ms": self.peor_espera_ms.load(Relaxed),
+            "prioridad": Some(self.prioridad.load(Relaxed)).filter(|p| *p != i32::MIN),
         })
     }
 }
@@ -347,9 +356,11 @@ pub fn salir() -> String {
 // ---------- El flujo ----------
 
 /// `quieto`: pausa larga; no se manda ni silencio
-struct FlujoUsb { exclusivo: Arc<Exclusivo>, parar: Arc<AtomicBool>, quieto: Arc<AtomicBool>, hilo: Option<std::thread::JoinHandle<()>> }
+/// `cortes_antes`: los que ya había al abrirlo, que son de otras canciones
+struct FlujoUsb { exclusivo: Arc<Exclusivo>, cortes_antes: u32, parar: Arc<AtomicBool>, quieto: Arc<AtomicBool>, hilo: Option<std::thread::JoinHandle<()>> }
 impl FlujoActivo for FlujoUsb {
-    fn subdesbordamientos_backend(&self) -> Option<i32> { Some(self.exclusivo.vaciados.load(Relaxed).min(i32::MAX as u32) as i32) }
+    fn subdesbordamientos_backend(&self) -> Option<i32> { Some(self.exclusivo.vaciados.load(Relaxed).saturating_sub(self.cortes_antes).min(i32::MAX as u32) as i32) }
+    fn espera_del_corte_ms(&self) -> Option<u32> { Some(self.exclusivo.espera_del_corte_ms.load(Relaxed)) }
     fn pausar_salida(&self) -> Result<(), String> { self.quieto.store(true, Relaxed); Ok(()) }
     fn reanudar_salida(&self) -> Result<(), String> { self.quieto.store(false, Relaxed); Ok(()) }
 }
@@ -383,12 +394,13 @@ pub fn abrir(e: Arc<Exclusivo>, peticion: Peticion, mut lector: Lector, comparti
     let info = InfoSalida {
         backend: "USB exclusivo".into(), frecuencia_solicitada: Some(hz), frecuencia_aceptada: Some(hz), canales_solicitados: Some(2), canales_aceptados: Some(2),
         formato_solicitado: Some(codigos::texto_formato(formato)), formato_aceptado: Some(codigos::texto_formato(formato)),
-        modo_compartido: Some("EXCLUSIVO".into()), frames_por_rafaga: Some((hz * ENVIO_MS / 1000) as i32), latencia_estimada_ms: Some((ENVIO_MS as usize * EN_CAMINO) as f64),
+        modo_compartido: Some("EXCLUSIVO".into()), frames_por_rafaga: Some((hz * ENVIO_MS / 1000) as i32), latencia_estimada_ms: Some(BUFER_MS as f64),
         notas: vec!["Directo al DAC por USB, sin el mezclador de Android".into()], ..InfoSalida::default()
     };
     let (e2, p, q) = (e.clone(), parar.clone(), quieto.clone());
+    let cortes_antes = e.vaciados.load(Relaxed);
     let hilo = std::thread::Builder::new().name("nepantla-usb".into()).spawn(move || {
-        prioridad_de_audio();
+        if let Some(p) = prioridad_de_audio() { e.prioridad.store(p, Relaxed); }
         let _uno = e.uno.lock().unwrap_or_else(|x| x.into_inner());
         // Entra desde el silencio
         lector.callar();
@@ -402,14 +414,19 @@ pub fn abrir(e: Arc<Exclusivo>, peticion: Peticion, mut lector: Lector, comparti
             compartido.error_backend.store(1, Relaxed);
         }
     }).map_err(|x| ErrorMotor::fatal("USB_SIN_HILO", x.to_string()))?;
-    Ok((Box::new(FlujoUsb { exclusivo: e2, parar, quieto, hilo: Some(hilo) }), info))
+    Ok((Box::new(FlujoUsb { exclusivo: e2, cortes_antes, parar, quieto, hilo: Some(hilo) }), info))
 }
 
-/// Como la de las pistas de audio de Android
-fn prioridad_de_audio() {
+/// Como la de las pistas de audio de Android. Devuelve la que quedó: el sistema puede no darla
+fn prioridad_de_audio() -> Option<i32> {
     #[cfg(target_os = "android")]
-    // SAFETY: solo cambia la prioridad de este hilo
-    unsafe { libc::setpriority(libc::PRIO_PROCESS as _, 0, -19); }
+    // SAFETY: solo cambia y lee la prioridad de este hilo
+    return unsafe {
+        libc::setpriority(libc::PRIO_PROCESS as _, 0, -19);
+        Some(libc::getpriority(libc::PRIO_PROCESS as _, 0))
+    };
+    #[cfg(not(target_os = "android"))]
+    None
 }
 
 /// De 3 a 4 bytes por muestra: los 24 bits van arriba (USB Audio Data Formats, 2.3.1.7.1) y el de abajo, en cero
@@ -429,6 +446,8 @@ fn bombear(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, lect
     let mut datos = vec![0i32; mayor];
     let mut anchos = vec![0u8; if e.bits == 24 && ancho == 4 { mayor * 4 } else { 0 }];
     let (mut en_camino, mut callados) = (0, 0);
+    // Los últimos envíos que fueron puro silencio
+    let mut en_silencio = 0;
     let mut ultimo = None::<Instant>;
     loop {
         let termina = parar.load(Relaxed) || !e.vivo.load(Relaxed);
@@ -439,7 +458,7 @@ fn bombear(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, lect
             std::thread::sleep(Duration::from_millis(20));
             continue;
         }
-        while en_camino < EN_CAMINO && !termina && !descansa {
+        while en_camino < (if en_silencio > 0 { EN_CAMINO_CALLADO } else { EN_CAMINO }) && !termina && !descansa {
             let mut muestras = 0;
             for l in &mut largos { let n = ritmo.siguiente() as usize * 2; muestras += n; *l = (n * ancho) as u32; }
             let suyos = muestras * if e.bits == 24 { 3 } else { ancho };
@@ -457,14 +476,17 @@ fn bombear(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, lect
                 iso.enviar(&largos, &anchos[..muestras * 4])?;
             }
             en_camino += 1;
-            // Con todos en camino hay 50 ms: si pasó más desde el envío anterior, el DAC se quedó sin nada
-            if let Some(espera) = ultimo.replace(Instant::now()).map(|u| u.elapsed().as_millis() as u32) {
+            // Con todos en camino hay `BUFER_MS`: si pasó más desde el envío anterior, el DAC se quedó sin nada. Si lo anterior era silencio, no se oyó
+            let antes = ultimo.replace(Instant::now()).filter(|_| en_silencio == 0);
+            en_silencio = if bytes.iter().all(|b| *b == 0) { en_silencio + 1 } else { 0 };
+            if let Some(espera) = antes.map(|u| u.elapsed().as_millis() as u32) {
                 e.peor_espera_ms.fetch_max(espera, Relaxed);
-                if espera > ENVIO_MS * EN_CAMINO as u32 { e.vaciados.fetch_add(1, Relaxed); }
+                // Antes que la cuenta: quien la ve subir lee este
+                if espera > BUFER_MS { e.espera_del_corte_ms.store(espera, Relaxed); e.vaciados.fetch_add(1, Release); }
             }
         }
-        // Lo que ya va en camino termina de sonar: 50 ms
-        if termina && en_camino == 0 { return Ok(()); }
+        // La música que ya va en camino termina de sonar. El silencio que quede detrás se cancela: retrasaría la canción que sigue
+        if termina && en_camino <= en_silencio { return Ok(()); }
         match iso.esperar(200)? {
             Some(fallidos) => {
                 en_camino -= 1;

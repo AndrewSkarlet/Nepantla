@@ -98,6 +98,8 @@ val NOVEDADES = listOf(
         "Volumen parejo tiene un modo Automático, que viene puesto: por álbum cuando oyes un disco en su orden, y por canción cuando vas mezclando.",
         "El volumen de la canción que suena se mide sin esperar a que termine el análisis de tu música."
     ),
+    "Interfaz 0.12.1" to listOf("Con el USB exclusivo encendido, Audio y el reproductor dicen «USB directo», y ya no avisan que Android convierte la música.",
+        "El registro anota cuándo entras y sales de Nepantla."),
     "Interfaz 0.12.0" to listOf("«Volumen parejo» explica cada modo, y se puede desactivar."),
     "Interfaz 0.11.1" to listOf("Al corregir el BPM de una canción, «÷2» y «×2» lo cambian a la mitad o al doble con un toque."),
     "Interfaz 0.11.0" to listOf("«Exportar reporte» dice también qué DAC está conectado y cómo va el modo USB exclusivo."),
@@ -189,6 +191,8 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.37.1" to listOf("En USB exclusivo, la música va cuatro veces más adelantada (200 ms) para que no se corte al cambiar de aplicación.",
+        "En USB exclusivo, el registro dice «USB directo» y no AAudio ni mezclador, y si el DAC se queda sin música dice cuánto tardó."),
     "Motor 0.37.0" to listOf("Junta el USB exclusivo (0.35), la segunda opción de BPM (0.34.7) y los formatos nuevos (0.36.0)."),
     "Motor 0.36.0" to listOf(
         "Un disco en un solo FLAC con su hoja .cue por dentro sale separado en sus canciones.",

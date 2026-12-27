@@ -116,14 +116,14 @@ private fun Ajolote(simple: Boolean, avanzado: Boolean, salida: SalidaDetectada)
     val info by produceState<InfoAudio?>(null, estado?.idActual) { value = estado?.idActual?.let { infoDeAudio(contexto, it) } }
     val nombre = salida.nombre ?: RutaSalidaActual.dispositivo
     val pedida = AjustesAudio.frecuenciaSalida
-    val doble = avanzado && conversionDoble(pedida, RutaSalidaActual.cadena?.frecuenciaEntregada, salida.mezcladorHz)
+    val doble = avanzado && UsbDac.exclusivo == null && conversionDoble(pedida, RutaSalidaActual.cadena?.frecuenciaEntregada, salida.mezcladorHz)
     when {
         estado?.reproduciendo != true -> TarjetaAjolote(AJOLOTE_DORMIDO, "Zzz… pon una canción", "Así veo qué está sonando.", enFila = !simple, anchoDibujo = if (simple) 182.dp else 84.dp)
         doble -> TarjetaAjolote(
             AJOLOTE_SORPRENDIDO, "¡Ojo! Se va a convertir dos veces", "Pediste ${textoKhz(pedida)} y la salida usa ${textoKhz(salida.mezcladorHz ?: 0)}.",
             enFila = true, anchoDibujo = 84.dp
         )
-        avanzado -> TarjetaAjolote(AJOLOTE_DE_VACACIONES, "¡Tienes el control completo! ¡Buena suerte!", listOfNotNull(nombre, "por ${AjustesAudio.backendSalida.titulo}").joinToString(" · "), anchoDibujo = 228.dp)
+        avanzado -> TarjetaAjolote(AJOLOTE_DE_VACACIONES, "¡Tienes el control completo! ¡Buena suerte!", listOfNotNull(nombre, "por ${if (UsbDac.exclusivo != null) "USB directo" else AjustesAudio.backendSalida.titulo}").joinToString(" · "), anchoDibujo = 228.dp)
         simple -> TarjetaAjolote(
             AJOLOTE_FELIZ, "Estoy optimizando el audio para aprovechar al máximo la salida",
             listOfNotNull(textoCalidadSimple(info), nombre).joinToString(" · ").ifEmpty { null }, anchoDibujo = 182.dp

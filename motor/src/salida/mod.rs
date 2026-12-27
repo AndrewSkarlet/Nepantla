@@ -34,6 +34,8 @@ pub enum Backend {
     #[serde(rename = "AAUDIO_NATIVO")] AAudio,
     /// 0.34.6: la salida clásica de Android, si se elige en Ajustes
     #[serde(rename = "AUDIOTRACK")] AudioTrack,
+    /// 0.37.1: directo al DAC (usb/exclusivo.rs)
+    #[serde(rename = "USB_EXCLUSIVO")] Usb,
 }
 
 impl Backend {
@@ -41,6 +43,16 @@ impl Backend {
         match self {
             Self::AAudio => "AAudio nativo",
             Self::AudioTrack => "AudioTrack",
+            Self::Usb => "USB exclusivo",
+        }
+    }
+
+    /// Quién dijo que se quedó sin audio, y cómo se llama ese contador
+    pub fn contador(self) -> (&'static str, &'static str) {
+        match self {
+            Self::AAudio => ("AAudio", "AAudioStream_getXRunCount"),
+            Self::AudioTrack => ("AudioTrack", "AudioTrack.getUnderrunCount"),
+            Self::Usb => ("El USB", "envíos de Nepantla al DAC"),
         }
     }
 }
@@ -391,6 +403,8 @@ impl<T> Retirados<T> {
 pub trait FlujoActivo {
     /// Subdesbordamientos que reporta el sistema (AAudio). None si no se puede consultar.
     fn subdesbordamientos_backend(&self) -> Option<i32>;
+    /// Cuánto tardó el audio en el último corte, si se midió. Solo en USB exclusivo
+    fn espera_del_corte_ms(&self) -> Option<u32> { None }
     /// Hubo cortes del lado de Android: agranda el búfer de AAudio una ráfaga. None si ya no cabe más
     /// o no se puede. Lo llama solo el hilo de la sesión.
     fn agrandar_bufer(&self) -> Option<BuferAgrandado> { None }
@@ -410,7 +424,8 @@ pub fn abrir(
     // En USB exclusivo, el DAC o nada: nunca pasa a la bocina
     if let Some(e) = crate::usb::exclusivo::activo() { return crate::usb::exclusivo::abrir(e, peticion, consumidor, compartido); }
     match peticion.backend {
-        Backend::AAudio => aaudio::abrir(peticion, consumidor, compartido),
+        // Con el plan de un DAC que ya se soltó no debería llegarse aquí. Si pasa, se abre como siempre
+        Backend::AAudio | Backend::Usb => aaudio::abrir(peticion, consumidor, compartido),
         Backend::AudioTrack => audiotrack::abrir(peticion, consumidor, compartido),
     }
 }

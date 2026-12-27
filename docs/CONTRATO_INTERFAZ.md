@@ -472,7 +472,7 @@ Rubato convierten).
 | AudioTrack | ✓ desde la 0.34.6. Vale en todos los modos, y «Restablecer a automático» vuelve a AAudio |
 
 Al cambiarla, la canción que suena se reabre en la misma posición. Si AudioTrack no abre, el motor sale por AAudio: por dónde sale de
-verdad lo dice `cadena.backend` (`AAUDIO_NATIVO`, `AUDIOTRACK` o null), y `cadena.mezclador_hz`, a qué va el mezclador que le tocó.
+verdad lo dice `cadena.backend` (`AAUDIO_NATIVO`, `AUDIOTRACK`, `USB_EXCLUSIVO` desde la 0.37.1, o null), y `cadena.mezclador_hz`, a qué va el mezclador que le tocó.
 
 ### Remuestreador
 
