@@ -20,7 +20,7 @@ adb shell settings put system screen_off_timeout 1800000
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell am force-stop $PAQUETE; adb shell am start -W -n "$PAQUETE/.MainActivity" > /dev/null; sleep 10
 
-tocar "Ajustes" && adb shell input swipe 540 1700 540 500 400; sleep 2
+tocar "Ajustes"; for _ in 1 2; do adb shell input swipe 540 1700 540 500 400; sleep 2; done
 tocar "Visualizadores y otras apps" || exit 1
 for v in "Tu imagen" "Agujero negro" "Bandas"; do tocar "$v"; done
 captura "extensiones"
