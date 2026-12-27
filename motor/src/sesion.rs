@@ -1686,6 +1686,10 @@ impl Vigia {
             return;
         }
         self.ultimo = Instant::now();
+        // En pausa la salida entrega silencio, y con eso no se puede medir
+        if s.compartido.vibracion.activa() && s.compartido.listo.load(Relaxed) && !s.compartido.pausa.load(Relaxed) {
+            if let Some(ms) = flujo.and_then(|f| f.retraso_ms()) { s.compartido.vibracion.medir_retraso(ms); }
+        }
         let m = &s.metricas;
         // Muestra de ocupación a intervalo fijo, solo mientras suena de verdad
         if s.compartido.listo.load(Relaxed) && !s.compartido.pausa.load(Relaxed) && !s.compartido.sin_mas_audio.load(Relaxed) {
@@ -2292,6 +2296,7 @@ fn intentar_abrir(s: &Sesion, destino: u32, formato: i32, formatos: &[i32], inte
                             Some(json!({"pedido": pedido, "entregado": entregado, "frecuencia": destino, "rechazos": rechazos})));
                     }
                     s.compartido.fundido_frames.store(destino / 1000 * FUNDIDO_BUSQUEDA_MS, Relaxed);
+                    s.compartido.vibracion.abrir(destino, info_salida.latencia_estimada_ms);
                     registrar_salida_abierta(s, destino, mezclador, info_salida);
                     let eq = crate::ecualizador::Ecualizador::nuevo(destino, 2, s.ecualizador.clone());
                     return Ok(SalidaAbierta { flujo, productor, frecuencia: destino, formato: fmt, eq, crossfeed: Crossfeed::nuevo(destino), historial: cruce::Historial::nuevo(s.final_escrito(), destino), tempo: None, sonaba: false });
@@ -3789,7 +3794,9 @@ fn empujar(
         // Lo que el callback se va a saltar no cuenta: ya hay una versión nueva detrás
         let viejos = sesion.compartido.corte_frames.load(Relaxed) as usize * 2;
         let libre = objetivo.saturating_sub(productor.occupied_len().saturating_sub(viejos)).min(productor.vacant_len()) & !1;
+        let en = productor.escritas();
         let n = productor.escribir(&resto[..resto.len().min(libre)], trozo.dither);
+        sesion.compartido.vibracion.escrito(&resto[..n], en);
         resto = &resto[n..];
         sesion.metricas.frames_escritos_bufer.fetch_add((n / 2) as u64, Relaxed);
         let ocupado = productor.occupied_len().saturating_sub(viejos);

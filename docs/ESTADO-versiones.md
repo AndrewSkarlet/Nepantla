@@ -7,9 +7,9 @@ Decisión de Andrew, 26 de diciembre de 2026: la app, el motor y la interfaz lle
 
 | Parte | Hoy | Sube cuando cambia | Dónde se escribe |
 |---|---|---|---|
-| Nepantla (la app) | 0.9.0 Beta | Algo nuevo de la app: una función | `versionName`, en `app/build.gradle.kts` |
-| Motor (Nepantla Core) | 0.38.0 | El sonido: formatos, salida, procesamiento y análisis | `version`, en `motor/Cargo.toml` (y `Cargo.lock`) |
-| Interfaz | 0.13.0 | Las pantallas | `VERSION_INTERFAZ`, en `app/build.gradle.kts` |
+| Nepantla (la app) | 0.10.0 Beta | Algo nuevo de la app: una función | `versionName`, en `app/build.gradle.kts` |
+| Motor (Nepantla Core) | 0.39.0 | El sonido: formatos, salida, procesamiento y análisis | `version`, en `motor/Cargo.toml` (y `Cargo.lock`) |
+| Interfaz | 0.14.0 | Las pantallas | `VERSION_INTERFAZ`, en `app/build.gradle.kts` |
 | Nepantla Codecs | 0.2.0 | Su propio repositorio | `VERSION_CODECS`, en `PantallaAcerca.kt` |
 | Nepantla Cuiclatl | 0.4.0 | Su propio repositorio | `VERSION_CUICLATL`, en `PantallaAcerca.kt` |
 
@@ -18,7 +18,7 @@ Decisión de Andrew, 26 de diciembre de 2026: la app, el motor y la interfaz lle
 - Codecs y Cuiclatl dicen la versión que lleva el motor, no la última de su repositorio.
 - Lo que sube se cuenta en `NOVEDADES` (`PantallaAcerca.kt`), en el mismo commit. `AcercaTest` falla si un número y las novedades, o lo que se
   compila, no coinciden.
-- **`versionCode` nunca baja**: sube uno cada vez que sube la versión de la app. Con uno menor, Android no instala la APK encima. Va en 6.
+- **`versionCode` nunca baja**: sube uno cada vez que sube la versión de la app. Con uno menor, Android no instala la APK encima. Va en 7.
 - La interfaz 0.9.0 es la de la rama del USB exclusivo; por eso los temas llevan la 0.10.0.
 
 ## El cambio de numeración

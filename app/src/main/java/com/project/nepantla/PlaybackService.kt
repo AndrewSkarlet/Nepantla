@@ -77,12 +77,14 @@ class PlaybackService : MediaSessionService() {
         ponerReproductor()
         conectarDiagnostico(player)
         player.addListener(Historial.oyente(this, player))
+        player.addListener(object : Player.Listener { override fun onIsPlayingChanged(isPlaying: Boolean) = Vibracion.suenaMusica(isPlaying) })
         restaurarCola(player)
     }
 
     @OptIn(UnstableApi::class)
     private fun revisarRadio() {
         val ahora = RadioNucleo.ahora.value
+        Vibracion.suenaRadio(ahora.estado == EstadoRadio.EN_VIVO)
         if (ahora.estado.activa || ahora.enPausa) {
             val sesion = sesionRadio ?: MediaSession.Builder(this, ReproductorDeRadio()).setId(ID_RADIO)
                 .setSessionActivity(android.app.PendingIntent.getActivity(
@@ -199,6 +201,8 @@ class PlaybackService : MediaSessionService() {
         RadioNucleo.alCambiar = null
         RadioNucleo.detener()
         quitarRadio()
+        Vibracion.suenaMusica(false)
+        Vibracion.suenaRadio(false)
         if (vivo === this) vivo = null
         DiagnosticoReproduccion.reproductor = null
         // El de este teléfono; el que refleja a otro (Nepantla Red) sigue hasta que se deja de controlar

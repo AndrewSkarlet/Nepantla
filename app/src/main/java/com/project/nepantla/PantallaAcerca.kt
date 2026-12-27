@@ -93,12 +93,14 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.10.0 Beta" to listOf("El teléfono puede vibrar con los golpes graves de la música, en Ajustes › Comportamiento. Apagado de fábrica."),
     "Nepantla 0.9.0 Beta" to listOf("Botón «Bit perfect»: con un DAC USB, la música le llega directo y sin cambios, y si una canción no llega intacta te dice por qué."),
     "Nepantla 0.8.0 Beta" to listOf(
         "Todo junto en una sola app: el modo USB exclusivo (prototipo, en Nepantla Depuración), los temas, el reporte completo y los arreglos del motor.",
         "Volumen parejo tiene un modo Automático, que viene puesto: por álbum cuando oyes un disco en su orden, y por canción cuando vas mezclando.",
         "El volumen de la canción que suena se mide sin esperar a que termine el análisis de tu música."
     ),
+    "Interfaz 0.14.0" to listOf("Página nueva en Ajustes: Comportamiento."),
     "Interfaz 0.13.0" to listOf(
         "El botón «Bit perfect», en Audio y salida. Al apagarlo, tus ajustes vuelven como los tenías.",
         "Se quita «Regla de BitPerfect (prueba)» de Motor y mezcla: la reemplaza el botón."
@@ -196,6 +198,7 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.39.0" to listOf("Encuentra los golpes graves de lo que suena y dice cuándo se oyen, para vibrar con ellos. El sonido no cambia."),
     "Motor 0.38.0" to listOf("Dice, canción por canción, si llega intacta al DAC y, si no, todo lo que la cambia."),
     "Motor 0.37.1" to listOf("En USB exclusivo, la música va cuatro veces más adelantada (200 ms) para que no se corte al cambiar de aplicación.",
         "En USB exclusivo, el registro dice «USB directo» y no AAudio ni mezclador, y si el DAC se queda sin música dice cuánto tardó."),

@@ -83,6 +83,8 @@ pub struct Compartido {
     /// (corte_en primero) y lo baja el callback.
     pub corte_en: AtomicU64,
     pub corte_frames: AtomicU64,
+    /// 0.39.0: los golpes graves, para vibrar con ellos
+    pub vibracion: crate::vibracion::Vibracion,
 }
 
 impl Compartido {
@@ -105,6 +107,7 @@ impl Compartido {
             rampa_entrada: AtomicU32::new(0),
             corte_en: AtomicU64::new(0),
             corte_frames: AtomicU64::new(0),
+            vibracion: crate::vibracion::Vibracion::nueva(),
         }
     }
 }
@@ -228,6 +231,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
         c.listo.store(false, Relaxed);
         m.registrar_callback(solicitados, fundidos as u64);
         c.posicion_frames.fetch_add(fundidos as u64, Relaxed);
+        c.vibracion.entregado(consumidor.leidas(), true);
         // Lo último: quien espera a que se tire el búfer ya ve la posición con el fundido contado
         c.descartar.store(false, Release);
         return;
@@ -236,6 +240,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
         // En pausa o llenando: silencio, sin consumir y sin avanzar la posición
         destino.fill(T::SILENCIO);
         m.registrar_callback(solicitados, 0);
+        c.vibracion.entregado(consumidor.leidas(), true);
         return;
     }
     // Fundido de entrada tras una búsqueda: los primeros frames de este callback
@@ -264,6 +269,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
             consumidor.cruzar(&mut destino[antes..antes + cruzar * 2], corte * 2, |i| entrada(faltan + i));
             antes += cruzar * 2;
             c.corte_frames.store(0, Release);
+            c.vibracion.entregado(consumidor.leidas(), true);
         }
     }
     // Solo frames completos (nunca dejar un canal a medias)
@@ -281,6 +287,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
     }
     m.registrar_callback(solicitados, (leidos / 2) as u64);
     c.posicion_frames.fetch_add((leidos / 2) as u64, Relaxed);
+    c.vibracion.entregado(consumidor.leidas(), false);
 }
 
 /// Petición de salida
@@ -405,6 +412,8 @@ pub trait FlujoActivo {
     fn subdesbordamientos_backend(&self) -> Option<i32>;
     /// Cuánto tardó el audio en el último corte, si se midió. Solo en USB exclusivo
     fn espera_del_corte_ms(&self) -> Option<u32> { None }
+    /// Cuánto falta para oír lo último que se entregó. None si la salida no lo dice
+    fn retraso_ms(&self) -> Option<f64> { None }
     /// Hubo cortes del lado de Android: agranda el búfer de AAudio una ráfaga. None si ya no cabe más
     /// o no se puede. Lo llama solo el hilo de la sesión.
     fn agrandar_bufer(&self) -> Option<BuferAgrandado> { None }

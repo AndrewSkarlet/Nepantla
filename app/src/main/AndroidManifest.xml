@@ -30,6 +30,8 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <!-- Core retiene la CPU solo mientras suena (pantalla apagada) -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Vibrar con la música (Vibracion), apagado de fábrica -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- usesCleartextTraffic: muchas estaciones de radio solo emiten en http, y el enlace lo pone la persona. Lo demás de la app
          que sale a internet usa https -->

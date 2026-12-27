@@ -84,6 +84,9 @@ struct FlujoAudioTrack {
 
 impl FlujoActivo for FlujoAudioTrack {
     fn subdesbordamientos_backend(&self) -> Option<i32> { self.control.cortes() }
+    fn retraso_ms(&self) -> Option<f64> {
+        con_java(|env| env.call_method(&*self.objeto, jni_str!("retraso"), jni_sig!("()I"), &[])?.i()).ok().filter(|ms| *ms >= 0).map(f64::from)
+    }
     fn pausar_salida(&self) -> Result<(), String> {
         // Primero el aviso: al pausar, Android suelta la escritura a medias y el hilo no debe insistir
         self.control.pausar(true);
