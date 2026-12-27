@@ -181,6 +181,17 @@ class FiestaTest {
     private fun TelefonoDePrueba.entraA(t: TelefonoDePrueba) =
         nodo.emparejar(Destino.Qr(t.foto.enlaces.getValue(Permiso.FIESTA)), Permiso.FIESTA, t.foto.enlaces.getValue(Permiso.FIESTA).secreto)
 
+    // Con el teléfono lento, la foto que lo dice puede llegar después de su saludo: quien pregunta por él pregunta al Nodo
+    @Test fun elQueSaludaYaEstaEnLaFiestaAunqueLaFotoSeRetrase() {
+        val sala = telefono("Sala"); val ana = telefono("Ana")
+        sala.nodo.empezarFiesta(); esperar("invitación") { Permiso.FIESTA in sala.foto.enlaces }
+        var alSaludar: Set<Permiso>? = null
+        sala.nodo.alPedir = { id, _, _, _ -> alSaludar = sala.nodo.leDejo(id); JSONObject() }
+        assertEquals(Resultado.Listo("Sala"), ana.entraA(sala))
+        ClienteFiesta { que, d -> ana.nodo.pedir(sala.id, que, d) }.hola("Ana")
+        assertEquals(setOf(Permiso.FIESTA), alSaludar)
+    }
+
     @Test fun variosEntranConLaMismaInvitacionYAlTerminarSeOlvidan() {
         val sala = telefono("Sala"); val ana = telefono("Ana"); val luis = telefono("Luis")
         sala.nodo.empezarFiesta()

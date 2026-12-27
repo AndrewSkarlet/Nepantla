@@ -32,7 +32,8 @@ tocar "Compartir invitación" && captura "fiesta-7-invitacion"
 tocar "Compartir animada"; sleep 12; captura "fiesta-8-compartir"
 DATOS="/data/data/$PAQUETE/cache/informes"; adb shell ls -la "$DATOS"; adb pull "$DATOS/Fiesta en Nepantla.gif" "$NEPANTLA_FIESTA/invitacion.gif"
 adb shell input keyevent KEYCODE_BACK; sleep 3; tocar "Atrás"
-adb shell input swipe 540 1900 540 300 200; adb shell input swipe 540 1900 540 300 200; sleep 2
+# Por la orilla y despacio: empezando sobre un botón, el emulador lento lo tomaba como un toque
+for _ in 1 2 3; do adb shell input swipe 25 1800 25 500 500; done; sleep 2; captura "fiesta-8b-abajo"
 tocar "Terminar la fiesta" && captura "fiesta-9-terminar" && tocar "Terminar"; captura "fiesta-10-termino"; sesion
 touch "$NEPANTLA_FIESTA/terminada"
 espera olvidados 40
