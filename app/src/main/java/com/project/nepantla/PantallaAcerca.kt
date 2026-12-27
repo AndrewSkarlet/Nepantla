@@ -100,6 +100,7 @@ val NOVEDADES = listOf(
         "El aspecto de la app sin tema se llama «$SIN_TEMA».",
         "En el reproductor, un título largo se achica para caber, y NepantlaBuz ya no lleva el sello de calidad."
     ),
+    "Interfaz 0.17.1" to listOf("La burbuja del reproductor dice por dónde sale el audio y su calidad, sin el formato. Si va directo al DAC, dice BitPerfect o BitperfectXMixed."),
     "Nepantla 0.12.1 Beta" to listOf("La app queda limpia: ya no convierte ajustes, colas, ecualizadores ni informes de versiones anteriores."),
     "Interfaz 0.17.0" to listOf("La letra de la app es Google Sans. En Apariencia puedes volver a la de tu teléfono, y un tema puede escoger cualquiera de las dos."),
     "Nepantla 0.12.0 Beta" to listOf("Todo junto en una sola app: los temas nuevos, las listas con su propio sonido, BitperfectXMixed y la vibración con la música."),

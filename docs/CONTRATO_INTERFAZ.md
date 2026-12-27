@@ -396,6 +396,8 @@ de salida en el reproductor».
   con `UsbDac.salir()`. `estadoXMixed(cadena, dac)` afirma que solo lo procesa Nepantla únicamente si `cadena.backend` es `USB_EXCLUSIVO`.
 - `AjustesAudio.bitPerfect`: encendido, no rigen el ecualizador (ni el de cada canción), el volumen parejo (`modoRgVigente`), el crossfade, el crossfeed, la velocidad ni el tono. **Los
   ajustes guardados no se tocan**, así que al apagarlo, o si la app se cierra, siguen como estaban. No se guarda: empieza apagado, y se apaga si se va el DAC.
+- La burbuja del reproductor (0.17.1): `textoPildora(info)`. «EarPods · 24-bit · 48 kHz», sin el formato del archivo. Directo al DAC, `modoDirecto` y la calidad del archivo: «BitPerfect · 24-bit · 48 kHz» solo si
+  `cadena.cambios` está vacía, o «BitperfectXMixed · …». Si la canción no llega intacta, el nombre del DAC.
 - `cadena.cambios` (`CadenaCore.cambios`): todo lo que cambia la canción que suena antes de llegar al DAC. `[]` = llega intacta; null = no se sabe. Claves: `REMUESTREO`, `FORMATO` (no cabe exacta
   en los bits de la salida), `VOLUMEN_PAREJO`, `CANALES`, `ECUALIZADOR`, `CROSSFEED`, `MEZCLA`, `VELOCIDAD_Y_TONO`, `ANDROID` (no va directo por USB) y `VOLUMEN` (lo baja Nepantla y no el DAC).
 - `estadoBitPerfect(cadena, dac)` lo pone en palabras. Es lo que Core entrega: que el DAC no le haga nada después no se puede saber.

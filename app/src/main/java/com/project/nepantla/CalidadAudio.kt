@@ -186,7 +186,7 @@ fun textoRuta(ruta: org.json.JSONObject?, dispositivo: String? = ruta?.textoONul
 //
 // La píldora del reproductor muestra la ruta real de Nepantla Core (RutaSalidaActual).
 object AjustesAudio {
-    // La píldora del reproductor muestra la ruta de salida en vez del formato del archivo.
+    // La píldora del reproductor muestra la ruta de salida completa, con el mezclador, y no solo el dispositivo.
     // (0.15.0 #5: antes `modoAvanzado`; chocaba con el modo de salida Avanzado. Misma preferencia.)
     var pildoraMuestraRuta by mutableStateOf(false)
         private set
@@ -608,15 +608,27 @@ object AjustesAudio {
 
     // Texto de la píldora central del reproductor
     fun textoPildora(info: InfoAudio): String {
-        val inicio = if (pildoraMuestraRuta) {
-            // La ruta real de Nepantla Core (antes de la primera foto del motor, el formato)
-            RutaSalidaActual.texto ?: info.formato.orEmpty()
-        } else listOfNotNull(info.formato, RutaSalidaActual.dispositivo).filter { it.isNotEmpty() }.joinToString(" · ")
-        return unirPildora(inicio, info.detalle, RutaSalidaActual.replayGain)
+        val ruta = RutaSalidaActual
+        val salida = if (pildoraMuestraRuta) ruta.texto ?: ruta.dispositivo else ruta.dispositivo
+        return textoPildora(info, modoDirecto(ruta.cadena, UsbDac.exclusivo != null, bitPerfect), salida, ruta.replayGain)
     }
 }
 
-// «BitPerfect · 24 bits / 96 kHz · RG»: «RG» solo con ReplayGain aplicado
+// Cómo va directo al DAC. Lo dice Core de la canción que suena, no el botón: con bit perfect encendido, una que no llega intacta no lleva el nombre. null = ninguno
+fun modoDirecto(cadena: CadenaCore?, exclusivo: Boolean, bitPerfect: Boolean): String? = when {
+    !exclusivo || cadena == null || cadena.backend != BACKEND_USB -> null
+    !bitPerfect -> "BitperfectXMixed"
+    cadena.cambios?.isEmpty() == true -> "BitPerfect"
+    else -> null
+}
+
+// Como la pidió Andrew (26 dic 2026): por dónde sale y los números del archivo, sin su formato. Directo al DAC, solo el modo y la calidad
+fun textoPildora(info: InfoAudio, modo: String?, salida: String?, replayGain: Boolean): String =
+    (if (modo != null) unirPildora(modo, info.detalle, false) else unirPildora(salida.orEmpty(), info.detalle, replayGain))
+        // Sin nada que decir quedaría vacía
+        .ifEmpty { info.formato }
+
+// «EarPods · 24-bit · 96 kHz · RG»: «RG» solo con ReplayGain aplicado
 fun unirPildora(inicio: String, detalle: String, replayGain: Boolean): String =
     listOf(inicio, detalle, if (replayGain) "RG" else "").filter { it.isNotEmpty() }.joinToString(" · ")
 

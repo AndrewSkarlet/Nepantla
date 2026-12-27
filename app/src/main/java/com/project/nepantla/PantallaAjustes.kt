@@ -304,7 +304,7 @@ internal fun AjustesSalidas() {
         fila("pildora") {
             FilaInterruptor(
                 "Ver la salida en el reproductor",
-                "Muestra por dónde suena en vez del formato",
+                "Agrega el mezclador de Android y su frecuencia",
                 AjustesAudio.pildoraMuestraRuta, icono = R.drawable.ic_info
             ) { AjustesAudio.cambiarPildoraMuestraRuta(it) }
         }
