@@ -210,7 +210,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // `yaSonaba`: se reabre la misma canción (otra salida, un ajuste). En Automático conserva su modo aunque la fila haya
     // cambiado: el volumen no salta a la mitad.
     private fun ganancia(el: Elemento, yaSonaba: Boolean = false): String {
-        val modo = AjustesAudio.modoRgVigente.let { m ->
+        val modo = AjustesAudio.modoRgDe(sonidoDe(el.item)).let { m ->
             if (m != ModoRg.AUTOMATICO) m
             else el.modoRg?.takeIf { yaSonaba } ?: modoAutomatico(aleatorio, lista.size, lista.indexOf(el)) { lista[it].item.lugarEnAlbum }.also { el.modoRg = it }
         }
@@ -218,6 +218,30 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             Sonoridad.peticion(el.item.mediaId.toLongOrNull()?.let(UrisCanciones::archivoDe), el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM), modo), el.item.tramoCue
         )
     }
+
+    // ----- El sonido propio de cada lista (SonidoDeLista.kt) -----
+    private val oyenteSonido: () -> Unit = { principal.post { if (!liberado) cambioElSonidoDeLista() } }
+
+    private fun sonidoDe(item: MediaItem?): SonidoDeLista = item?.playlistOrigen?.let { Colecciones.de(context).sonido(it) } ?: SonidoDeLista.GENERAL
+
+    // Cada vez que cambia la canción actual: rige lo de su lista, o lo general si no viene de una
+    private fun aplicarSonidoDeLista() {
+        val item = lista.getOrNull(indice)?.item
+        AjustesAudio.fijarSonidoDeLista(item?.playlistOrigen, sonidoDe(item))
+    }
+
+    // Se editó una lista, o la que suena cambió de nombre o se borró
+    private fun cambioElSonidoDeLista() {
+        val antes = AjustesAudio.modoRgDe(AjustesAudio.sonidoDeLista)
+        aplicarSonidoDeLista()
+        // El volumen parejo va en la petición de la canción: hay que reabrirla
+        if (AjustesAudio.modoRgDe(AjustesAudio.sonidoDeLista) != antes) reaplicarConfiguracion("VOLUMEN_DE_LISTA")
+        repedirSiguiente()
+    }
+
+    // La velocidad y el tono son del motor entero, no de cada pista: encadenada sin cortes, la siguiente empezaría con los de esta.
+    // Entonces no se encadena: esta termina y la otra abre su sesión, ya con los suyos
+    private fun cambiaElTempo(el: Elemento): Boolean = !mismoTempo(AjustesAudio.tempoDe(sonidoDe(el.item)), AjustesAudio.tempo)
 
     // ----- EQ por canción (0.16.0 #4D) -----
     // El perfil efectivo de cada canción (playlist de origen > canción > álbum > global > ninguno)
@@ -309,6 +333,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             // La actual y la siguiente con su origen nuevo (si el EQ de la playlist se movió con
             // ella, el hash es el mismo y Core no cambia nada)
             recalcularEqEnVivo()
+            cambioElSonidoDeLista()
         }
     }
 
@@ -524,6 +549,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // 0.23.0: el motor ya cambió; aquí, la velocidad que ve Media3. Si «Seguir pista» deja de valer (o
         // vuelve), la salida es otra: se reabre
         AjustesAudio.alCambiarTempo = { antes, ahora -> principal.post { if (!liberado) alCambiarTempo(antes, ahora) } }
+        Colecciones.de(context).alCambiarSonido = oyenteSonido
+        AjustesAudio.alCambiarTempoDeLista = { nombre, tempo -> Colecciones.de(context).let { it.fijarSonido(nombre, it.sonido(nombre).copy(tempo = tempo)) } }
         activo = java.lang.ref.WeakReference(this)
     }
 
@@ -680,6 +707,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             ?.let { (motivo, codigo) -> DiagnosticoReproduccion.marcarTransicionInterna(motivo, codigo) }
         indice = i
         terminado = false
+        aplicarSonidoDeLista()
         registrarEqAplicado(token, "FRONTERA")
     }
 
@@ -792,6 +820,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val n = siguienteSinFallar() ?: return detenerCola(indice)
         DiagnosticoReproduccion.marcarTransicionInterna("UNA_Y_PARAR", "CAMBIO_PISTA_AUTOMATICO")
         indice = n
+        aplicarSonidoDeLista()
         posicionMs = 0
         sincronizador.olvidar()
         terminado = false
@@ -809,7 +838,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (sesionPropia < 0 || terminado || !preparado || lista.isEmpty() || saltoPendiente != 0L) return
         revisarContinuacion()
         // Con «Una y parar» no se prepara ninguna: el motor termina con esta
-        val esperado = if (modo == ModoRepeticion.UNA_Y_PARAR) null else siguienteSinFallar()?.let { lista[it] }
+        val esperado = if (modo == ModoRepeticion.UNA_Y_PARAR) null else siguienteSinFallar()?.let { lista[it] }?.takeUnless(::cambiaElTempo)
         val pedido = siguientePedido
         if (pedido != null && pedido.second === esperado) return
         if (pedido != null) {
@@ -878,8 +907,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (estadoMotor != "REPRODUCIENDO" && saltoPendiente == 0L) return false
         val el = lista.getOrNull(destino) ?: return false
         if (el.item.localConfiguration?.uri == null) return false
+        // A una lista con otra velocidad, o que no mezcla, se pasa con sesión nueva
+        if (cambiaElTempo(el) || (sonidoDe(el.item).crossfadeS ?: AjustesAudio.crossfadeS) == 0) return false
         haciaAtras = esOrdenAnterior(seekCommand)
         indice = destino
+        aplicarSonidoDeLista()
         posicionMs = 0
         sincronizador.olvidar()
         // Si es la que ya se preparaba, no se abre otra vez
@@ -1298,6 +1330,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (!MotorNepantla.disponible) { sinMotor(); return }
         val el = lista.getOrNull(indice) ?: return
         val uri = uriPara(el) ?: return
+        // Antes del plan de salida, que depende de la velocidad
+        aplicarSonidoDeLista()
         terminado = false
         siguientePedido = null
         tokenSiguienteVigente = 0
@@ -1591,6 +1625,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         infinita = r.infinita
         mezcla.restaurar(lista, r.ordenOriginal?.mapNotNull { elementos.getOrNull(it) })
         candado.cerrar(lista, indice, r.bloqueadas)
+        aplicarSonidoDeLista()
         terminado = false
         invalidateState()
         return true
@@ -1633,7 +1668,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             indice = mezcla.alFijar(lista, indice, bloqueadas)
             posicionMs = if (startPositionMs == C.TIME_UNSET) 0 else startPositionMs
             terminado = false
-            if (preparado && lista.isNotEmpty()) arrancar(posicionMs)
+            if (preparado && lista.isNotEmpty()) arrancar(posicionMs) else aplicarSonidoDeLista()
             Futures.immediateVoidFuture()
         }
     }
@@ -1673,10 +1708,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         repeat(toIndex - fromIndex) { lista.removeAt(fromIndex) }
         if (lista.isEmpty()) {
             cerrarSesion("COLA_VACIA"); indice = 0
+            aplicarSonidoDeLista()
         } else if (quitaActual) {
             indice = fromIndex.coerceAtMost(lista.size - 1)
             posicionMs = 0
-            if (preparado) arrancar(0)
+            if (preparado) arrancar(0) else aplicarSonidoDeLista()
         } else {
             actual?.let { indice = lista.indexOf(it).coerceAtLeast(0) }
             alCambiarCola()
@@ -1743,7 +1779,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 haciaAtras = esOrdenAnterior(seekCommand)
                 indice = mediaItemIndex.coerceIn(0, (lista.size - 1).coerceAtLeast(0))
                 posicionMs = destino
-                if (preparado) arrancar(destino)
+                if (preparado) arrancar(destino) else aplicarSonidoDeLista()
             }
             Futures.immediateVoidFuture()
         }
@@ -1790,6 +1826,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AjustesAudio.alCambiarCrossfade = null
         Temporizador.alCambiarFinal = null
         AjustesAudio.alCambiarTempo = null
+        AjustesAudio.alCambiarTempoDeLista = null
+        Colecciones.de(context).let { if (it.alCambiarSonido === oyenteSonido) it.alCambiarSonido = null }
+        AjustesAudio.fijarSonidoDeLista(null, SonidoDeLista.GENERAL)
         AlmacenEq.quitarOyente(oyenteEq)
         principal.removeCallbacks(recalculoEq)
         if (activo?.get() === this) activo = null

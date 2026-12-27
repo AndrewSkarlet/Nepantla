@@ -27,7 +27,7 @@ class RespaldoTest {
 
     private val ajustes: AjustesGuardados = mapOf(
         "nepantla_ajustes" to mapOf("tema" to "OSCURO", "rg_preamp" to -3.5f, "crossfade_s" to 4, "limitador_suave" to false),
-        COLECCIONES_NEP to mapOf("favoritos" to setOf("1", "2"), "listas" to """{"Mía":[2,1,3]}""", "listas_avanzadas" to setOf("Mía")),
+        COLECCIONES_NEP to mapOf("favoritos" to setOf("1", "2"), "listas" to """{"Mía":[2,1,3]}""", "listas_avanzadas" to setOf("Mía"), "sonido_listas" to """{"Mía":{"mezcla_s":4}}"""),
         HISTORIAL_NEP to mapOf("recientes" to "2,1", "veces_1" to 3, "veces_2" to 4, "mes_2026-12" to "1:3:90;2:4:80"),
         CORRECCIONES_NEP to mapOf("1" to "128.0;"),
         AUDIOLIBROS_NEP to mapOf("marcados" to setOf("3"))

@@ -98,6 +98,11 @@ val NOVEDADES = listOf(
         "Un tema puede llevar su propia fuente. Se revisa antes de usarla.",
         "Temas nuevos: ZoeTheme, NepantlaFy, NepantlaBuz y NepantlaMusic."
     ),
+    "Nepantla 0.10.0 Beta" to listOf("Cada lista «Avanzada» puede tener su propia velocidad y tono, cambio de canción y volumen parejo. Al salir de ella vuelve lo general."),
+    "Interfaz 0.14.0" to listOf(
+        "En Editar lista › Avanzada, los cuatro ajustes ya funcionan: en cada uno eliges «Usar el general» o uno propio de la lista.",
+        "Con el ecualizador apagado, sus controles se bloquean hasta que lo enciendes."
+    ),
     "Nepantla 0.9.0 Beta" to listOf("Botón «Bit perfect»: con un DAC USB, la música le llega directo y sin cambios, y si una canción no llega intacta te dice por qué."),
     "Nepantla 0.8.0 Beta" to listOf(
         "Todo junto en una sola app: el modo USB exclusivo (prototipo, en Nepantla Depuración), los temas, el reporte completo y los arreglos del motor.",

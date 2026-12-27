@@ -46,6 +46,23 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
         prefs.edit().putStringSet("listas_avanzadas", nuevas).apply()
     }
 
+    // Velocidad, cambio de canción y volumen parejo propios. Las que no aparecen usan los generales
+    var sonidos by mutableStateOf(leerSonidos(prefs.getString("sonido_listas", null)))
+        private set
+
+    // El reproductor lo aplica a la lista que suena
+    var alCambiarSonido: (() -> Unit)? = null
+
+    fun sonido(nombre: String): SonidoDeLista = sonidos[nombre] ?: SonidoDeLista.GENERAL
+
+    fun fijarSonido(nombre: String, sonido: SonidoDeLista) {
+        val nuevos = if (sonido == SonidoDeLista.GENERAL) sonidos - nombre else sonidos + (nombre to sonido)
+        if (nuevos == sonidos) return
+        sonidos = nuevos
+        prefs.edit().putString("sonido_listas", escribirSonidos(nuevos)).apply()
+        alCambiarSonido?.invoke()
+    }
+
     fun orden(nombre: String): CriterioOrden = ordenes[nombre] ?: CriterioOrden.PERSONALIZADO
 
     fun fijarOrden(nombre: String, criterio: CriterioOrden) {
@@ -87,6 +104,7 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
         guardarListas()
         fijarOrden(nombre, CriterioOrden.PERSONALIZADO)
         fijarAvanzada(nombre, false)
+        fijarSonido(nombre, SonidoDeLista.GENERAL)
     }
 
     // Cambia el nombre conservando su sitio entre las listas
@@ -99,6 +117,11 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
         fijarOrden(viejo, CriterioOrden.PERSONALIZADO)
         fijarOrden(limpio, orden)
         if (viejo in avanzadas) { fijarAvanzada(viejo, false); fijarAvanzada(limpio, true) }
+        if (limpio != viejo) {
+            val sonido = sonido(viejo)
+            fijarSonido(viejo, SonidoDeLista.GENERAL)
+            fijarSonido(limpio, sonido)
+        }
         return true
     }
 

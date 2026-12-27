@@ -59,7 +59,7 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
     "nepantla_carpetas" to deTipo(TipoAjuste.SI_NO, "omitir_grabaciones"),
     "nepantla_analisis" to deTipo(TipoAjuste.SI_NO, "solo_cargando"),
     "nepantla_radio" to deTipo(TipoAjuste.TEXTO, "estaciones"),
-    COLECCIONES_NEP to deTipo(TipoAjuste.CONJUNTO, "favoritos", "listas_avanzadas") + deTipo(TipoAjuste.TEXTO, "listas", "ordenes"),
+    COLECCIONES_NEP to deTipo(TipoAjuste.CONJUNTO, "favoritos", "listas_avanzadas") + deTipo(TipoAjuste.TEXTO, "listas", "ordenes", "sonido_listas"),
     // Las claves que acaban en «*» llevan detrás un id o un mes
     HISTORIAL_NEP to deTipo(TipoAjuste.TEXTO, "recientes", "mes_*") + deTipo(TipoAjuste.ENTERO, "veces_*"),
     CORRECCIONES_NEP to deTipo(TipoAjuste.TEXTO, "*"),
