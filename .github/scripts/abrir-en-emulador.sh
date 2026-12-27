@@ -20,7 +20,9 @@ set +o pipefail
 yes 2>/dev/null | sdkmanager --install emulator platform-tools "$IMAGEN" > /dev/null
 echo no | avdmanager create avd --force -n prueba -k "$IMAGEN" -d pixel_6 > /dev/null
 set -o pipefail
-emulator -avd prueba -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > "${RUNNER_TEMP:-/tmp}/emulador.txt" 2>&1 &
+emulator -help-gpu 2>&1 | grep -v "^INFO" | head -40 || true
+# Con «swiftshader_indirect» el emulador se caía (Segmentation fault, siempre él y no la app) en el álbum sin tema al empezar una canción
+emulator -avd prueba -no-window -no-audio -no-boot-anim -no-snapshot -gpu "${GPU:-swangle}" -memory 4096 > "${RUNNER_TEMP:-/tmp}/emulador.txt" 2>&1 &
 trap 'adb emu kill > /dev/null 2>&1 || true' EXIT
 timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 echo "Emulador listo: Android $(adb shell getprop ro.build.version.release), $(adb shell getprop ro.product.cpu.abilist)"
