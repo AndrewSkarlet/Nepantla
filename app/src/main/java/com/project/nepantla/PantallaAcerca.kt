@@ -93,11 +93,20 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.10.0 Beta" to listOf(
+        "Los temas pueden cambiar también el reproductor: su barra, sus controles, la portada y el fondo. Y el mini reproductor y la barra de abajo.",
+        "Un tema puede llevar su propia fuente. Se revisa antes de usarla.",
+        "Temas nuevos: ZoeTheme, NepantlaFy, NepantlaBuz y NepantlaMusic."
+    ),
     "Nepantla 0.9.0 Beta" to listOf("Botón «Bit perfect»: con un DAC USB, la música le llega directo y sin cambios, y si una canción no llega intacta te dice por qué."),
     "Nepantla 0.8.0 Beta" to listOf(
         "Todo junto en una sola app: el modo USB exclusivo (prototipo, en Nepantla Depuración), los temas, el reporte completo y los arreglos del motor.",
         "Volumen parejo tiene un modo Automático, que viene puesto: por álbum cuando oyes un disco en su orden, y por canción cuando vas mezclando.",
         "El volumen de la canción que suena se mide sin esperar a que termine el análisis de tu música."
+    ),
+    "Interfaz 0.14.0" to listOf(
+        "Cambiar de tema tiene su animación.",
+        "Las barras del editor de temas son como las de «Velocidad y tono»."
     ),
     "Interfaz 0.13.1" to listOf("«Bit perfect» se pone en dorado al encenderlo.", "«BitperfectXMixed» y «Nativo» salen como «Próximamente», para teléfonos con un DAC interno dedicado."),
     "Interfaz 0.13.0" to listOf(

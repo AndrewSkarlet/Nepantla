@@ -158,6 +158,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(PreferenciasVisuales.tema, PreferenciasVisuales.amoled, TemasUsuario.elegido) { prepararVentana(this@MainActivity) }
             NepantlaTheme {
                 NepantlaApp(estado, acciones)
+                CapaCambioDeTema()
             }
         }
         // Abierta desde la notificación (solo la primera vez: no al girar la pantalla)
@@ -172,6 +173,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    // Desde ahí se abre el círculo al cambiar de tema
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) CambioDeTema.toque = androidx.compose.ui.geometry.Offset(ev.x, ev.y)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onNewIntent(intent: android.content.Intent) {

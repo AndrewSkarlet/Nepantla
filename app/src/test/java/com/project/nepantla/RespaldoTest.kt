@@ -246,7 +246,7 @@ class RespaldoTest {
     fun una_imagen_no_se_escribe_fuera_de_su_carpeta() {
         val json = respaldo().aJson().toByteArray()
         val vistas = ArrayList<String>()
-        val malas = listOf("imagenes/../../x.jpg", "imagenes/listas/../a.jpg", "/imagenes/perfil.jpg", "imagenes/otra/a.jpg", "imagenes/listas/a.sh")
+        val malas = listOf("imagenes/../../x.jpg", "imagenes/listas/../a.jpg", "/imagenes/perfil.jpg", "imagenes/otra/a.jpg", "imagenes/listas/a.sh", "fuentes/a.ttf", "fuentes/../${"ab".repeat(32)}.ttf")
         val l = leerNep(zip("respaldo.json" to json, *malas.map { it to ByteArray(3) }.toTypedArray(), "imagenes/perfil.jpg" to ByteArray(3), "fin" to ByteArray(0)).inputStream()) { vistas += it; ByteArrayOutputStream() }
         assertTrue(l is LecturaNep.Bien)
         assertEquals(listOf("imagenes/perfil.jpg"), vistas)

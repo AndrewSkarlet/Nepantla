@@ -17,7 +17,12 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
@@ -129,6 +134,9 @@ fun PantallaReproductor(
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
     var verLetras by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var altoControles by remember { mutableIntStateOf(0) }
+    // Lo que cambia el tema puesto. Vacío: como viene Nepantla
+    val delTema = TemasUsuario.elegido?.reproductor ?: ReproductorTema()
+    val enTarjeta = delTema.portada == PortadaTema.TARJETA
 
     // Esquema del reproductor: el color de la portada en la versión del tema actual.
     // Oscuro: igual que siempre. Claro: superficies blancas teñidas, textos oscuros.
@@ -157,9 +165,9 @@ fun PantallaReproductor(
     val superficieClara = remember(semilla, primarioTema) {
         lerp(Color.White, semilla ?: primarioTema, 0.13f)
     }
-    // Con las letras en modo claro el encabezado es oscuro: también los íconos del sistema
-    DisposableEffect(verLetras, temaOscuro) {
-        EstadoUI.reproductorIconosOscuros = verLetras && !temaOscuro
+    // Sin la portada detrás, el encabezado va del color del texto: también los íconos del sistema
+    DisposableEffect(verLetras, temaOscuro, enTarjeta) {
+        EstadoUI.reproductorIconosOscuros = (verLetras || enTarjeta) && !temaOscuro
         onDispose { EstadoUI.reproductorIconosOscuros = false }
     }
     MaterialTheme(colorScheme = esquema) {
@@ -169,7 +177,11 @@ fun PantallaReproductor(
     // (al abrir), lo que asoma es la misma superficie y no la pantalla de atrás.
     val conPortada = PreferenciasVisuales.fondoConPortada
     val negro = fondoNegroPuro(temaOscuro, PreferenciasVisuales.amoled, conPortada)
+    // El fondo liso o degradado de un tema. null: la portada, como siempre
+    val liso = if ((delTema.fondo ?: FondoReproductorTema.PORTADA) == FondoReproductorTema.PORTADA) null
+        else if (negro) Color.Black else (fondoDeTema(temaOscuro) ?: esquema.surface).copy(alpha = 1f)
     val fondoInferior = when {
+        liso != null -> liso
         !temaOscuro -> superficieClara
         negro -> Color.Black
         AjustesAudio.portadaLigera -> lerp(semilla ?: primarioTema, Color.Black, 0.72f)
@@ -185,14 +197,14 @@ fun PantallaReproductor(
         val saleLetra = fadeOut(tween(220)) + slideOutVertically(tween(260)) { it / 14 }
         val entraPortada = fadeIn(tween(420, delayMillis = 90)) + scaleIn(tween(480, delayMillis = 90), initialScale = 0.96f)
         val salePortada = fadeOut(tween(260)) + scaleOut(tween(300), targetScale = 0.96f)
-        if (AjustesAudio.portadaLigera) {
+        if (AjustesAudio.portadaLigera && !enTarjeta) {
             // ----- Fondo liso (una sola capa de imagen en toda la pantalla) -----
             // El color de abajo sale del borde inferior de la portada, oscurecido; así la
             // portada se funde con el fondo sin costuras. En modo claro: blanco teñido.
             val tonos by produceState<TonosPortada?>(initialValue = null, idPortada) {
                 value = idPortada?.let { tonosDePortada(context, it) }
             }
-            val fondoReproductor = if (negro) Color.Black else if (temaOscuro) {
+            val fondoReproductor = liso ?: if (negro) Color.Black else if (temaOscuro) {
                 lerp(tonos?.inferior ?: (semilla ?: primarioTema), Color.Black, 0.72f)
             } else superficieClara
             // Tono del encabezado: el borde superior de la portada, oscurecido (texto blanco legible)
@@ -215,6 +227,8 @@ fun PantallaReproductor(
                 )
             }
         } else {
+            if (liso != null) FondoDeTema(idPortada, liso, delTema.fondo == FondoReproductorTema.DEGRADADO, temaOscuro)
+            else {
             // ----- Base opaca: si la canción no tiene portada, el desenfoque no dibuja
             // nada y sin esta capa se vería la biblioteca a través del reproductor -----
             Box(
@@ -223,12 +237,14 @@ fun PantallaReproductor(
                     .background(if (negro) Color.Black else if (temaOscuro) lerp(semilla ?: primarioTema, Color.Black, 0.82f) else superficieClara)
             )
             // ----- Fondo: portada diminuta muy borrosa + velo (oscuro o claro) -----
-            if (conPortada) PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador, conMovimiento = video != null)
+            if (conPortada && !AjustesAudio.portadaLigera) PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador, conMovimiento = video != null)
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(
-                        if (temaOscuro) {
+                        // Con la portada en una tarjeta, el encabezado va directo sobre esto: tiene que leerse ahí también
+                        if (enTarjeta) SolidColor(if (temaOscuro) Color.Black.copy(alpha = 0.58f) else superficieClara.copy(alpha = 0.66f))
+                        else if (temaOscuro) {
                             Brush.verticalGradient(
                                 0f to Color.Black.copy(alpha = 0.25f),
                                 0.6f to Color.Black.copy(alpha = 0.45f),
@@ -246,9 +262,22 @@ fun PantallaReproductor(
                     )
             )
 
+            }
+
+            if (enTarjeta) {
+                // ----- Portada en una tarjeta, entre la barra superior y los controles -----
+                AnimatedVisibility(visible = !verLetras && altoControles > 0, enter = entraPortada, exit = salePortada) {
+                    PortadaEnTarjeta(
+                        idPortada, marcador, video, encogida = delTema.pausa == PausaTema.ENCOGE && !estado.reproduciendo,
+                        modifier = Modifier.fillMaxSize().statusBarsPadding()
+                            .padding(top = 62.dp, bottom = with(androidx.compose.ui.platform.LocalDensity.current) { altoControles.toDp() })
+                            .padding(horizontal = 24.dp, vertical = 14.dp)
+                    )
+                }
+            } else {
             // ----- Portada de borde a borde que se desvanece hacia abajo -----
             // Sin la portada nítida: un velo parejo para que la letra se lea
-            AnimatedVisibility(visible = verLetras, enter = fadeIn(tween(420)), exit = fadeOut(tween(420))) {
+            AnimatedVisibility(visible = verLetras && liso == null, enter = fadeIn(tween(420)), exit = fadeOut(tween(420))) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -279,6 +308,7 @@ fun PantallaReproductor(
                     )
             )
             }
+            }
         }
 
         // ----- Doble toque en la portada: favorita / quitar de favoritas -----
@@ -288,9 +318,8 @@ fun PantallaReproductor(
         if (!verLetras) ZonaFavoritoPortada(
             id = id,
             colecciones = colecciones,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(0.80f)
+            modifier = (if (enTarjeta) Modifier.fillMaxSize().padding(bottom = with(androidx.compose.ui.platform.LocalDensity.current) { altoControles.toDp() })
+                else Modifier.fillMaxWidth().aspectRatio(0.80f))
                 .align(Alignment.TopCenter)
         )
 
@@ -323,7 +352,7 @@ fun PantallaReproductor(
         // ----- Barra superior: título centrado a la mitad exacta de la pantalla -----
         // (blanca sobre la portada; con las letras toma el color de texto del tema)
         val colorBarra by androidx.compose.animation.animateColorAsState(
-            if (verLetras) MaterialTheme.colorScheme.onSurface else Color.White, tween(420), label = "colorBarra"
+            if (verLetras || enTarjeta) MaterialTheme.colorScheme.onSurface else Color.White, tween(420), label = "colorBarra"
         )
         Box(
             Modifier
@@ -391,7 +420,11 @@ fun PantallaReproductor(
                 )
             }
             // Al cambiar de canción solo se desvanece lo que cambia (la portada se queda)
+            val centrado = delTema.titulo == TituloTema.CENTRO
+            val conInsignia = delTema.insignia != false
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
+                // Lo mismo que ocupa la insignia del otro lado, para que el título quede en el centro de verdad
+                if (centrado && conInsignia && info?.categoria != null) Spacer(Modifier.width(70.dp))
                 // Al cambiar de canción el texto nuevo sube mientras el anterior se va
                 AnimatedContent(
                     targetState = Triple(cancionActual, estado.titulo ?: "", estado.artista ?: ""),
@@ -403,7 +436,7 @@ fun PantallaReproductor(
                     label = "tituloCancion",
                     modifier = Modifier.weight(1f)
                 ) { (cancion, titulo, artista) ->
-                    Column {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (centrado) Alignment.CenterHorizontally else Alignment.Start) {
                         TituloConExplicito(
                             cancion = cancion,
                             titulo = titulo,
@@ -421,7 +454,7 @@ fun PantallaReproductor(
                         )
                     }
                 }
-                Crossfade(targetState = info?.categoria, animationSpec = tween(220), label = "insigniaCalidad") { categoria ->
+                Crossfade(targetState = info?.categoria?.takeIf { conInsignia }, animationSpec = tween(220), label = "insigniaCalidad") { categoria ->
                     if (categoria != null) {
                         Row {
                             Spacer(Modifier.width(12.dp))
@@ -482,6 +515,10 @@ fun PantallaReproductor(
 
             Spacer(Modifier.height(22.dp))
 
+            val sueltos = delTema.controles == ControlesTema.SUELTOS
+            val juntos = sueltos && delTema.aleatorio == AleatorioTema.JUNTO
+            if (sueltos) ControlesSueltos(estado, acciones, delTema, juntos, onMantenerRepetir = { eligiendoRepeticion = true })
+            else {
             // Controles: anterior · play/pausa · siguiente. Grupo conectado Expressive:
             // el botón presionado crece con rebote y los vecinos le ceden espacio.
             val toqueAnterior = remember { MutableInteractionSource() }
@@ -524,6 +561,7 @@ fun PantallaReproductor(
                     interaccion = toqueSiguiente, modifier = Modifier.weight(pesoSiguiente)
                 )
             }
+            }
 
             Spacer(Modifier.height(20.dp))
             AnimatedVisibility(visible = AjustesAudio.volumenVisible) {
@@ -534,7 +572,15 @@ fun PantallaReproductor(
             }
 
             // Fila inferior: letras · [mezclar | repetir] · salida de audio
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            if (sueltos) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                BotonSuelto(R.drawable.ic_lyrics, "Letras", verLetras) { verLetras = !verLetras }
+                if (!juntos) {
+                    BotonAleatorio(estado, acciones)
+                    BotonRepetir(estado, acciones) { eligiendoRepeticion = true }
+                }
+                BotonSuelto(R.drawable.ic_speaker, "Salida de audio", false) { salidaAbierta = true }
+            }
+            else Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 BotonCuadro(R.drawable.ic_lyrics, "Letras", activo = verLetras) {
                     verLetras = !verLetras
                 }
@@ -995,9 +1041,10 @@ private fun BarraVolumen(volumen: Float, arrastrando: Boolean, onFijar: (Float) 
                 progreso = volumen,
                 animar = false,
                 suavizar = !arrastrando,
-                colorActivo = MaterialTheme.colorScheme.primary,
+                colorActivo = tintaDelTema(TemasUsuario.elegido?.reproductor?.colorBarra),
                 colorFondo = colorTramoRestante(),
-                grosor = 4.dp,
+                grosor = grosorDelTema(4.dp, chica = false),
+                indicador = TemasUsuario.elegido?.reproductor?.indicador ?: IndicadorTema.RAYA,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(22.dp)
@@ -1008,6 +1055,92 @@ private fun BarraVolumen(volumen: Float, arrastrando: Boolean, onFijar: (Float) 
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(end = 6.dp).size(22.dp)
         )
+    }
+}
+
+// ---------- Lo que solo se ve con un tema (`reproductor` de un .neptema) ----------
+
+// Liso, o con un tono de la portada arriba que baja hasta el liso. El tono se ajusta hasta que el encabezado se lea
+@Composable
+private fun FondoDeTema(id: Long?, liso: Color, degradado: Boolean, oscuro: Boolean) {
+    val context = LocalContext.current
+    val tonos by produceState<TonosPortada?>(null, id, degradado) { value = if (degradado) id?.let { tonosDePortada(context, it) } else null }
+    val texto = MaterialTheme.colorScheme.onSurface.toArgb()
+    val tono by animateColorAsState(
+        tonos?.let { Color(tonoConTexto(lerp(it.superior, if (oscuro) Color.Black else Color.White, 0.25f).toArgb(), liso.toArgb(), texto)) } ?: liso, tween(500), label = "tonoDePortada"
+    )
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(Brush.verticalGradient(0f to tono, 0.72f to liso, 1f to liso)) })
+}
+
+@Composable
+private fun PortadaEnTarjeta(id: Long?, respaldo: ImageBitmap?, video: android.net.Uri?, encogida: Boolean, modifier: Modifier) {
+    val context = LocalContext.current
+    val imagen by produceState<ImageBitmap?>(null, id, Caratulas.version) {
+        if (id == null) { value = null; return@produceState }
+        if (value == null) value = Caratulas.cargarMiniatura(context, id)
+        value = Caratulas.cargarGrande(context, id) ?: Caratulas.cargarMiniatura(context, id)
+    }
+    val vista = imagen ?: respaldo
+    // Una muy ancha o muy alta se recorta un poco, en vez de quedar como una tira
+    val proporcion = (vista?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 1f).coerceIn(0.75f, 1.8f)
+    val escala by animateFloatAsState(if (encogida) 0.80f else 1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow), label = "portadaEnPausa")
+    val forma = RoundedCornerShape(esquina(20))
+    var videoCubre by remember { mutableStateOf(false) }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.aspectRatio(proporcion).graphicsLayer { scaleX = escala; scaleY = escala }
+                .shadow(18.dp, forma).clip(forma).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        ) {
+            Crossfade(vista, Modifier.fillMaxSize().salvo { videoCubre }, tween(350), label = "portadaEnTarjeta") { img ->
+                if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            video?.let { VideoDePortada(it, Modifier.fillMaxSize()) { cubre -> videoCubre = cubre } }
+        }
+    }
+}
+
+@Composable
+private fun ControlesSueltos(estado: EstadoReproductor, acciones: AccionesReproductor, delTema: ReproductorTema, juntos: Boolean, onMantenerRepetir: () -> Unit) {
+    val colores = MaterialTheme.colorScheme
+    val fuerte = tintaDelTema(delTema.colorBoton)
+    val icono = if (estado.reproduciendo) R.drawable.ic_pause else R.drawable.ic_play
+    val descripcion = if (estado.reproduciendo) "Pausa" else "Reproducir"
+    Row(Modifier.fillMaxWidth().height(80.dp), if (juntos) Arrangement.SpaceBetween else Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+        if (juntos) BotonAleatorio(estado, acciones)
+        IconButton(acciones.anterior, Modifier.size(64.dp)) { Icon(painterResource(R.drawable.ic_previous), "Anterior", Modifier.size(42.dp), tint = colores.onSurface) }
+        if (delTema.boton == BotonTema.SOLO) IconButton(acciones.alternar, Modifier.size(80.dp)) { Icon(painterResource(icono), descripcion, Modifier.size(62.dp), tint = fuerte) }
+        else FilledIconButton(
+            acciones.alternar, Modifier.size(74.dp), shape = CircleShape,
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = fuerte, contentColor = Color(textoSobre(fuerte.copy(alpha = 1f).toArgb())))
+        ) { Icon(painterResource(icono), descripcion, Modifier.size(38.dp)) }
+        IconButton(acciones.siguiente, Modifier.size(64.dp)) { Icon(painterResource(R.drawable.ic_next), "Siguiente", Modifier.size(42.dp), tint = colores.onSurface) }
+        if (juntos) BotonRepetir(estado, acciones, onMantenerRepetir)
+    }
+}
+
+@Composable
+private fun BotonAleatorio(estado: EstadoReproductor, acciones: AccionesReproductor) =
+    BotonSuelto(R.drawable.ic_shuffle, "Reproducción mixta", estado.aleatorio, onClick = acciones.alternarAleatorio)
+
+@Composable
+private fun BotonRepetir(estado: EstadoReproductor, acciones: AccionesReproductor, onMantener: () -> Unit) {
+    val context = LocalContext.current
+    BotonSuelto(estado.repeticion.icono, "Repetición: ${estado.repeticion.titulo}", estado.repeticion != ModoRepeticion.HASTA_EL_FINAL, onMantener) { pasarRepeticion(context, estado, acciones) }
+}
+
+// Solo el ícono. Encendido lleva además un punto debajo: el acento de un tema puede parecerse al texto
+@Composable
+private fun BotonSuelto(@DrawableRes icono: Int, descripcion: String, activo: Boolean, onMantener: (() -> Unit)? = null, onClick: () -> Unit) {
+    val colores = MaterialTheme.colorScheme
+    val tinta by animateColorAsState(if (activo) colores.primary else colores.onSurface, label = "tintaSuelto")
+    Box(
+        Modifier.size(52.dp).clip(CircleShape).combinedClickable(
+            role = Role.Button, onLongClickLabel = if (onMantener != null) "Elegir" else null, onLongClick = onMantener, onClick = onClick
+        ).semantics { selected = activo },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(painterResource(icono), descripcion, Modifier.size(28.dp), tint = tinta)
+        if (activo) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(4.dp).background(tinta, CircleShape))
     }
 }
 

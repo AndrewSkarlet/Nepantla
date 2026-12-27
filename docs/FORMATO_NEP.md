@@ -7,6 +7,7 @@ Un `.nep` es un ZIP. Sus entradas, en este orden:
 | `respaldo.json` | Todo menos las imágenes. Va primero: si no, no es un respaldo |
 | `imagenes/perfil.jpg` | La foto de perfil |
 | `imagenes/listas/<nombre>.jpg`, `imagenes/artistas/<id>.jpg` | Las imágenes elegidas. El nombre va en Base64 para direcciones, como en el teléfono |
+| `fuentes/<sha256>.ttf` | Las fuentes de tus temas. Al restaurar se revisan otra vez |
 | `fin` | Vacía. Si falta, el archivo está cortado |
 
 ## `respaldo.json`

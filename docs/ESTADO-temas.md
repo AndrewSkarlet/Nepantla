@@ -17,6 +17,23 @@ el editor con el teclado abierto; y abrir un tema que llegó por mensaje.
 **Límites:** «Esquinas» cambia las tarjetas, los botones en grupo, los menús y los diálogos; las portadas y algunas piezas sueltas conservan las suyas. El
 reproductor sigue pintando su fondo con la portada o con el acento del tema. Los colores que significan algo (Hi-Res, errores, avisos) no cambian.
 
+## Segunda parte (app 0.10.0, interfaz 0.14.0). Sin probar en un teléfono
+
+Andrew, 27 de diciembre de 2026: le gustan los temas y quiere que hagan más. Pidió que cambien la barra de reproducción «y eso», una animación al cambiar, fuente
+propia, las variantes, y las barritas como las de «Velocidad y tono». Los cinco sencillos se quedan como están. Las variantes, «sin copiar, solo que se parezcan
+mucho», con lo que tiene la app. Y un tema morado, ZoeTheme, arriba de los otros.
+
+- Un tema cambia el reproductor, el mini reproductor y la barra de abajo (partes `reproductor`, `mini` y `navegacion`), sin programas: es el nivel 2 de abajo.
+- **ZoeTheme**, morado, el primero de la lista.
+- **NepantlaFy, NepantlaBuz y NepantlaMusic**: los colores y el acomodo recuerdan a Spotify, Qobuz y Apple Music. No llevan sus logos, íconos ni tipografías. Se
+  hicieron de memoria y con notas de prensa, sin las apps delante: **falta que Andrew diga qué tanto se parecen**. NepantlaMusic lleva el acento rosa de
+  siempre; la Apple Music 7.0 de Android (octubre de 2026) lo tiene azul.
+- Fuente propia: `.ttf` u `.otf`, hasta 5 MB. Se revisa y se arma de nuevo antes de guardarla. Va en el `.neptema` y en el respaldo `.nep`.
+- La animación: un círculo que crece desde donde se tocó. Con las animaciones apagadas, el cambio es de golpe.
+
+**Falta ver en un teléfono:** cada variante, de noche y de día, con portadas claras, oscuras y panorámicas; el reproductor en una pantalla chica; la animación, que
+no se trabe; una fuente de verdad; y restaurar un `.nep` con fuente.
+
 ## Temas con JavaScript: evaluado, sin hacer
 
 La interfaz es nativa (Compose). No hay una página a la que aplicarle CSS o JavaScript: un programa solo podría cambiar lo que la app le ofrezca.
@@ -24,7 +41,7 @@ La interfaz es nativa (Compose). No hay una página a la que aplicarle CSS o Jav
 | Nivel | Qué permite | Riesgo |
 |---|---|---|
 | 1. `.neptema` (hecho) | Colores, letra, formas y fondo | Casi ninguno: son datos |
-| 2. Más propiedades, sin programas | Acomodar u ocultar secciones de Inicio y botones del reproductor, tamaños, imágenes de fondo | Bajo. Cada una se conecta en la app |
+| 2. Más propiedades, sin programas (hecho en parte) | El reproductor, el mini, la barra de abajo y la fuente. Falta: secciones de Inicio, imágenes de fondo | Bajo. Cada una se conecta en la app |
 | 3. JavaScript que calcula un tema | Colores que cambian con la hora, la canción o el ritmo | Medio: programa ajeno, aunque aislado. Gasta mientras corre |
 | 4. JavaScript que dibuja pantallas | Casi todo | Alto. Puede imitar una pantalla de la app; cada versión de Nepantla puede romperlo. Pide su propio proyecto |
 

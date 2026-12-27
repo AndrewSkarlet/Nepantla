@@ -73,6 +73,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -346,12 +348,19 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 exit = slideOutVertically { it } + fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
+            val delTema = TemasUsuario.elegido?.navegacion ?: NavegacionTema()
+            val flotante = delTema.estilo == EstiloNavegacionTema.FLOTANTE
+            val conEtiquetas = delTema.etiquetas != false
             NavigationBar(
                 containerColor = Color.Transparent,
                 tonalElevation = 0.dp,
-                windowInsets = WindowInsets.navigationBars,
+                windowInsets = if (flotante) WindowInsets(0) else WindowInsets.navigationBars,
                 modifier = Modifier
                     .onSizeChanged { altoBarra = it.height }
+                    .then(
+                        if (flotante) Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).widthIn(max = 560.dp).height(68.dp).clip(CircleShape)
+                        else Modifier
+                    )
                     .vidrioEsmerilado(estadoDesenfoque)
             ) {
                 Pestana.entries.forEach { p ->
@@ -368,7 +377,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
                     val colorTexto by animateColorAsState(
                         targetValue = if (seleccionado) {
-                            MaterialTheme.colorScheme.primary
+                            tintaDelTema(delTema.color)
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -378,7 +387,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
                     val colorIcono by animateColorAsState(
                         targetValue = if (seleccionado) {
-                            MaterialTheme.colorScheme.primary
+                            tintaDelTema(delTema.color)
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -391,8 +400,10 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                         onClick = { if (pestana == p) EstadoUI.reseleccion++ else pestana = p },
                         colors = NavigationBarItemDefaults.colors(
                             // Tono neutro translúcido: no choca con el color de ningún álbum
-                            indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                            indicatorColor = if (delTema.indicador == false) Color.Transparent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                         ),
+                        // Sin su nombre a la vista, TalkBack lo sigue diciendo
+                        modifier = if (conEtiquetas) Modifier else Modifier.semantics { contentDescription = p.titulo },
                         icon = {
                             when (p) {
                                 Pestana.INICIO -> IconoInicioAnimado(
@@ -418,7 +429,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                                 )
                             }
                         },
-                        label = {
+                        label = if (!conEtiquetas) null else {
+                            {
                             Text(
                                 text = p.titulo,
                                 color = colorTexto,
@@ -429,6 +441,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                                     scaleY = escalaTexto
                                 )
                             )
+                            }
                         }
                     )
                 }

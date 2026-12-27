@@ -75,6 +75,7 @@ val AJUSTES_FUERA: Map<String, String> = mapOf(
     "nepantla_carpetas/arboles" to "el permiso de Android no se puede pasar",
     "nepantla_carpetas/solo_estas" to "sin sus carpetas, la biblioteca saldría vacía",
     "nepantla_analisis/activo" to "analizar gasta batería: se empieza a mano",
+    "nepantla_temas/fuente_pruebas" to "cuántas veces no abrió la app con una fuente, en este teléfono",
     "nepantla_red/*" to "la llave de los teléfonos emparejados no sale del teléfono",
     "nepantla_depuracion/*" to "diagnóstico",
     "nepantla_consumo/*" to "diagnóstico",
@@ -406,7 +407,8 @@ fun textoDeError(l: LecturaNep): String = when (l) {
 }
 
 // La única forma que puede tener el nombre de una imagen: así un archivo hecho a propósito no escribe fuera de su carpeta
-private val IMAGEN_NEP = Regex("""imagenes/(perfil|(listas|artistas)/[A-Za-z0-9_-]{1,250})\.jpg""")
+// También las fuentes de los temas, que se llaman como su huella
+private val IMAGEN_NEP = Regex("""imagenes/(perfil|(listas|artistas)/[A-Za-z0-9_-]{1,250})\.jpg|fuentes/[0-9a-f]{64}\.ttf""")
 
 // `imagenes`: «imagenes/perfil.jpg», «imagenes/listas/….jpg» → cómo abrirla
 fun escribirNep(salida: OutputStream, r: Respaldo, imagenes: Map<String, () -> InputStream>) {

@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,6 +72,7 @@ internal fun AjustesTemas() {
     var abierto by remember { mutableStateOf<LecturaTema.Bien?>(null) }
     var porExportar by remember { mutableStateOf<TemaPropio?>(null) }
     fun avisar(t: String) = Toast.makeText(context, t, Toast.LENGTH_LONG).show()
+    fun poner(t: TemaPropio?) { if (t?.clave != TemasUsuario.elegido?.clave) CambioDeTema.con(context) { TemasUsuario.elegir(t) } }
     fun editar(texto: String, clave: String?) { borrador = texto; claveAntes = clave; editando = true }
 
     val abrir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -89,11 +91,8 @@ internal fun AjustesTemas() {
 
     TemasUsuario.elegido?.let { Column(Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE)) { VistaPreviaTema(it) } }
 
-    GrupoDeFilas {
-        fila("ninguno") { FilaAjuste("Como viene Nepantla", "Sin tema", onClick = { TemasUsuario.elegir(null) }) { if (TemasUsuario.elegido == null) Elegido() } }
-    }
     @Composable
-    fun FilaTema(t: TemaPropio) = FilaAjuste(t.nombre, t.autor.ifEmpty { null }?.let { "De $it" }, onClick = { TemasUsuario.elegir(t) }) {
+    fun FilaTema(t: TemaPropio) = FilaAjuste(t.nombre, t.autor.ifEmpty { null }?.let { "De $it" }, onClick = { poner(t) }) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (TemasUsuario.elegido?.clave == t.clave) Elegido()
             ColoresDeTema(t)
@@ -101,8 +100,13 @@ internal fun AjustesTemas() {
         }
     }
     val propios = TemasUsuario.guardados
+    GrupoDeFilas {
+        fila("ninguno") { FilaAjuste("Como viene Nepantla", "Sin tema", onClick = { poner(null) }) { if (TemasUsuario.elegido == null) Elegido() } }
+        TemasUsuario.sinTapar(listOf(TEMA_ZOE)).forEach { t -> fila(t.clave) { FilaTema(t) } }
+    }
     SeccionDeFilas("Tus temas") { propios.forEach { t -> fila(t.clave) { FilaTema(t) } } }
-    SeccionDeFilas("De muestra") { TemasUsuario.todos().filter { it !in propios }.forEach { t -> fila(t.clave) { FilaTema(t) } } }
+    SeccionDeFilas("Variantes") { TemasUsuario.sinTapar(VARIANTES).forEach { t -> fila(t.clave) { FilaTema(t) } } }
+    SeccionDeFilas("Sencillos") { TemasUsuario.sinTapar(TEMAS_DE_MUESTRA).forEach { t -> fila(t.clave) { FilaTema(t) } } }
     SeccionDeFilas("Más temas") {
         if (borrador != null) fila("seguir") { FilaAjuste("Seguir editando", "Un tema que no has guardado", icono = R.drawable.ic_edit, onClick = { editando = true }) }
         fila("crear") { FilaAjuste("Crear un tema", "Con controles o escribiéndolo, como CSS", icono = R.drawable.ic_add, onClick = { editar(TEMA_NUEVO, null) }) }
@@ -110,7 +114,7 @@ internal fun AjustesTemas() {
         fila("abrir") { FilaAjuste("Abrir un tema", "Un archivo $EXTENSION_TEMA de alguien más", icono = R.drawable.ic_folder, onClick = { abrir.launch(arrayOf("*/*")) }) }
     }
     TarjetaFuncion("Qué puede hacer un tema") {
-        Parrafo("Cambia colores, fondo, letra, esquinas y la portada de fondo. No lleva programas ni enlaces: uno ajeno no puede leer tu música ni conectarse a internet.")
+        Parrafo("Cambia colores, fondo, letra, esquinas, la portada, el reproductor, el mini reproductor y la barra de abajo, y puede traer su propia fuente. No lleva programas ni enlaces: uno ajeno no puede leer tu música ni conectarse a internet.")
         Parrafo("Los tuyos se guardan también en tus respaldos .nep.")
     }
 
@@ -138,7 +142,7 @@ internal fun AjustesTemas() {
     borrando?.let { t ->
         DialogoPregunta("¿Borrar «${t.nombre}»?", "Se quita de este teléfono. Si es el que está puesto, Nepantla vuelve a verse como viene.", "Borrar", "Cancelar", peligro = true, onRechazar = { borrando = null }) {
             borrando = null
-            TemasUsuario.borrar(t)
+            if (TemasUsuario.elegido?.clave == t.clave) CambioDeTema.con(context) { TemasUsuario.borrar(t) } else TemasUsuario.borrar(t)
         }
     }
     abierto?.let { l ->
@@ -149,7 +153,7 @@ internal fun AjustesTemas() {
                 if (propios.any { it.clave == t.clave }) Text("Ya tienes uno que se llama igual: lo reemplaza.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LoSaltado(l.saltado)
                 Button({
-                    if (TemasUsuario.guardar(t)) { abierto = null; TemasUsuario.elegir(t) } else avisar("Ya tienes demasiados temas. Borra alguno")
+                    if (TemasUsuario.guardar(t)) { abierto = null; CambioDeTema.con(context) { TemasUsuario.elegir(t) } } else avisar("Ya tienes demasiados temas. Borra alguno")
                 }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Agregar y usar", fontWeight = FontWeight.Bold) }
             }
         }
@@ -158,7 +162,7 @@ internal fun AjustesTemas() {
     if (editando && texto != null) EditorDeTema(texto, onTexto = { borrador = it }, onCerrar = { editando = false }) { t ->
         // Otro que ya se llamaba así no se pisa sin avisar
         if (t.clave != claveAntes && propios.any { it.clave == t.clave }) avisar("Ya tienes un tema que se llama «${t.nombre}». Ponle otro nombre")
-        else if (TemasUsuario.guardar(t, propios.firstOrNull { it.clave == claveAntes })) { editando = false; borrador = null; TemasUsuario.elegir(t) }
+        else if (TemasUsuario.guardar(t, propios.firstOrNull { it.clave == claveAntes })) { editando = false; borrador = null; CambioDeTema.con(context) { TemasUsuario.elegir(t) } }
         else avisar("Ya tienes demasiados temas. Borra alguno")
     }
 }
@@ -217,8 +221,16 @@ private fun CuadroDePrueba(t: TemaPropio, oscuro: Boolean, modifier: Modifier) {
             Text("Canción", style = letra.bodyLarge, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("Artista", style = letra.bodyMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        val r = t.reproductor
+        fun tinta(x: TintaTema?) = if (x == TintaTema.TEXTO) c.onSurface else c.primary
+        BarraOndulada(
+            0.45f, animar = false, colorActivo = tinta(r.colorBarra), colorFondo = c.onSurface.copy(alpha = 0.22f), modifier = Modifier.fillMaxWidth().height(18.dp),
+            grosor = (r.grosor ?: 4).dp, amplitudMax = 0.dp, indicador = r.indicador ?: IndicadorTema.RAYA
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(34.dp).background(c.primary, CircleShape), contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_play), null, Modifier.size(18.dp), tint = c.onPrimary) }
+            val fuerte = if (r.controles == ControlesTema.SUELTOS) tinta(r.colorBoton) else c.primary
+            if (r.controles == ControlesTema.SUELTOS && r.boton == BotonTema.SOLO) Icon(painterResource(R.drawable.ic_play), null, Modifier.size(34.dp), tint = fuerte)
+            else Box(Modifier.size(34.dp).background(fuerte, CircleShape), contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_play), null, Modifier.size(18.dp), tint = Color(textoSobre(fuerte.toArgb()))) }
             Box(Modifier.size(22.dp).background(c.secondary, CircleShape))
             Box(Modifier.size(22.dp).background(c.tertiary, CircleShape))
         }
@@ -277,23 +289,110 @@ private fun ControlesDeTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
 
     Text("Letra", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
     GrupoConectado(LetraTema.entries.map { it.titulo }, (t.letra ?: LetraTema.SISTEMA).ordinal, { onCambio(t.copy(letra = LetraTema.entries[it])) })
-    BarraDeTema("Tamaño de la letra", "%", t.tamano ?: 100, TAMANOS_TEMA) { onCambio(t.copy(tamano = it)) }
-    BarraDeTema("Esquinas", "", t.esquinas ?: 24, ESQUINAS_TEMA) { onCambio(t.copy(esquinas = it)) }
-    BarraDeTema("Velo sobre la portada de fondo", "%", t.velo ?: 55, VELOS_TEMA) { onCambio(t.copy(velo = it)) }
-    BarraDeTema("Desenfoque de la portada de fondo", "", t.desenfoque ?: 60, DESENFOQUES_TEMA) { onCambio(t.copy(desenfoque = it)) }
+    GrupoDeFilas(lados = 0.dp) {
+        fila("fuente") { FuentePropia(t) { onCambio(t.copy(fuente = it)) } }
+        fila("tamano") { BarraDeTema("Tamaño", "%", t.tamano ?: 100, TAMANOS_TEMA, 5) { onCambio(t.copy(tamano = it)) } }
+    }
+    Subtitulo("Formas y portada de fondo")
+    GrupoDeFilas(lados = 0.dp) {
+        fila("esquinas") { BarraDeTema("Esquinas", "", t.esquinas ?: 24, ESQUINAS_TEMA, 2) { onCambio(t.copy(esquinas = it)) } }
+        fila("velo") { BarraDeTema("Velo", "%", t.velo ?: 55, VELOS_TEMA, 5) { onCambio(t.copy(velo = it)) } }
+        fila("desenfoque") { BarraDeTema("Desenfoque", "", t.desenfoque ?: 60, DESENFOQUES_TEMA, 5) { onCambio(t.copy(desenfoque = it)) } }
+    }
+
+    val r = t.reproductor
+    fun rep(n: ReproductorTema) = onCambio(t.copy(reproductor = n))
+    val sueltos = r.controles == ControlesTema.SUELTOS
+    Subtitulo("Barra de reproducción")
+    GrupoDeFilas(lados = 0.dp) {
+        fila("barra") { Eleccion("Barra", r.barra) { rep(r.copy(barra = it)) } }
+        fila("indicador") { Eleccion("Indicador", r.indicador) { rep(r.copy(indicador = it)) } }
+        fila("color-barra") { Eleccion("Color", r.colorBarra) { rep(r.copy(colorBarra = it)) } }
+        fila("grosor") { BarraDeTema("Grosor", "", r.grosor ?: 4, GROSORES_TEMA, 1) { rep(r.copy(grosor = it)) } }
+    }
+    Subtitulo("Reproductor")
+    GrupoDeFilas(lados = 0.dp) {
+        fila("portada") { Eleccion("Portada", r.portada) { rep(r.copy(portada = it)) } }
+        if (r.portada == PortadaTema.TARJETA) fila("pausa") { Eleccion("Portada en pausa", r.pausa) { rep(r.copy(pausa = it)) } }
+        fila("fondo") { Eleccion("Fondo", r.fondo) { rep(r.copy(fondo = it)) } }
+        fila("titulo") { Eleccion("Título", r.titulo) { rep(r.copy(titulo = it)) } }
+        fila("insignia") { FilaInterruptor("Insignia de calidad", null, r.insignia != false) { rep(r.copy(insignia = it)) } }
+        fila("controles") { Eleccion("Controles", r.controles) { rep(r.copy(controles = it)) } }
+        if (sueltos) {
+            fila("boton") { Eleccion("Botón de reproducir", r.boton) { rep(r.copy(boton = it)) } }
+            fila("color-boton") { Eleccion("Color del botón", r.colorBoton) { rep(r.copy(colorBoton = it)) } }
+            fila("aleatorio") { Eleccion("Aleatorio y repetir", r.aleatorio) { rep(r.copy(aleatorio = it)) } }
+        }
+    }
+    val m = t.mini
+    Subtitulo("Mini reproductor")
+    GrupoDeFilas(lados = 0.dp) {
+        fila("estilo") { Eleccion("Estilo", m.estilo) { onCambio(t.copy(mini = m.copy(estilo = it))) } }
+        fila("barra") { Eleccion("Barra", m.barra) { onCambio(t.copy(mini = m.copy(barra = it))) } }
+        fila("botones") { Eleccion("Botones", m.botones) { onCambio(t.copy(mini = m.copy(botones = it))) } }
+        fila("esquinas") { BarraDeTema("Esquinas", "", m.esquinas ?: if (m.estilo == EstiloMiniTema.PEGADO) 0 else 28, ESQUINAS_TEMA, 2) { onCambio(t.copy(mini = m.copy(esquinas = it))) } }
+    }
+    val n = t.navegacion
+    Subtitulo("Barra de abajo")
+    GrupoDeFilas(lados = 0.dp) {
+        fila("estilo") { Eleccion("Estilo", n.estilo) { onCambio(t.copy(navegacion = n.copy(estilo = it))) } }
+        fila("color") { Eleccion("Color de la pestaña abierta", n.color) { onCambio(t.copy(navegacion = n.copy(color = it))) } }
+        fila("etiquetas") { FilaInterruptor("Nombres", null, n.etiquetas != false) { onCambio(t.copy(navegacion = n.copy(etiquetas = it))) } }
+        fila("indicador") { FilaInterruptor("Fondo de la pestaña abierta", null, n.indicador != false) { onCambio(t.copy(navegacion = n.copy(indicador = it))) } }
+    }
 }
 
 @Composable
-private fun BarraDeTema(titulo: String, unidad: String, valor: Int, rango: IntRange, onCambio: (Int) -> Unit) = Column {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        ValorEnPastilla("$valor$unidad")
+private fun Subtitulo(texto: String) = Text(texto, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+
+// `actual` null: como viene, que es la primera
+@Composable
+private inline fun <reified E> Eleccion(titulo: String, actual: E?, crossinline onCambio: (E) -> Unit) where E : Enum<E>, E : OpcionTema {
+    val todas = remember { enumValues<E>().toList() }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+        Text(titulo, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        GrupoConectado(todas.map { it.titulo }, actual?.ordinal ?: 0, { onCambio(todas[it]) }, fondoSinElegir = colorSobreTarjeta())
     }
-    Slider(
-        valor.toFloat(), { v -> Math.round(v).let { if (it != valor) onCambio(it) } },
-        Modifier.semantics { contentDescription = "$titulo: $valor$unidad" }, valueRange = rango.first.toFloat()..rango.last.toFloat()
-    )
 }
+
+@Composable
+private fun FuentePropia(t: TemaPropio, onCambio: (String?) -> Unit) {
+    val context = LocalContext.current
+    val alcance = rememberCoroutineScope()
+    val cambiar by rememberUpdatedState(onCambio)
+    val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) alcance.launch {
+            val (huella, porQue) = FuentesTema.elegir(context, uri)
+            if (huella != null) cambiar(huella) else Toast.makeText(context, porQue, Toast.LENGTH_LONG).show()
+        }
+    }
+    val detalle = when {
+        t.fuente == null -> "Un archivo .ttf u .otf, de hasta ${MAXIMO_FUENTE / 1_000_000} MB"
+        FuentesTema.familia(t.fuente) == null -> "No está en este teléfono: vuelve a elegirla"
+        else -> "Puesta. Va dentro del tema: compártelo solo si su licencia lo permite"
+    }
+    // Los nombres de tipo de las fuentes cambian de un teléfono a otro
+    FilaAjuste("Fuente propia", detalle, onClick = { elegir.launch(arrayOf("*/*")) }) {
+        if (t.fuente != null) IconButton({ onCambio(null) }) { Icon(painterResource(R.drawable.ic_delete), "Quitar la fuente") }
+    }
+}
+
+@Composable
+private fun BarraDeTema(titulo: String, unidad: String, valor: Int, rango: IntRange, paso: Int, onCambio: (Int) -> Unit) =
+    // Como las de «Velocidad y tono»
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            ValorEnPastilla("$valor$unidad")
+        }
+        Spacer(Modifier.height(8.dp))
+        Slider(
+            valor.toFloat(), { v -> (rango.first + Math.round((v - rango.first) / paso) * paso).let { if (it != valor) onCambio(it) } },
+            Modifier.semantics { contentDescription = "$titulo: $valor$unidad" }, valueRange = rango.first.toFloat()..rango.last.toFloat(),
+            steps = (rango.last - rango.first) / paso - 1
+        )
+    }
 
 @Composable
 private fun FilaColor(titulo: String, detalle: String?, color: Int?, onCambio: (Int?) -> Unit) {

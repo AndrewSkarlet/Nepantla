@@ -82,10 +82,11 @@ object ContextoInforme {
     }
 
     // Copia temporal en cache/informes (la única carpeta que expone el FileProvider)
-    fun copiaTemporal(context: Context, nombre: String, contenido: String): File {
+    fun copiaTemporal(context: Context, nombre: String, contenido: String): File = copiaTemporal(context, nombre, contenido.toByteArray())
+    fun copiaTemporal(context: Context, nombre: String, contenido: ByteArray): File {
         val carpeta = File(context.cacheDir, "informes").apply { mkdirs() }
         carpeta.listFiles()?.sortedByDescending { it.lastModified() }?.drop(18)?.forEach { it.delete() }
-        return File(carpeta, nombre).apply { writeText(contenido) }
+        return File(carpeta, nombre).apply { writeBytes(contenido) }
     }
 }
 

@@ -8,7 +8,7 @@ import kotlin.math.pow
 // TemaPropioTest): leerlo, escribirlo y sacar de él colores que se puedan leer. El formato, en docs/FORMATO_NEPTEMA.md.
 //
 // El archivo puede venir de cualquiera: solo se aceptan colores, números y nombres de una lista. No hay enlaces, imágenes ni código,
-// y lo que no se conoce se salta y se avisa.
+// y lo que no se conoce se salta y se avisa. La fuente va aparte (FuenteTema.kt).
 
 const val EXTENSION_TEMA = ".neptema"
 const val VERSION_TEMA = 1
@@ -17,9 +17,34 @@ internal const val MAXIMO_TEMA = 64_000
 private const val MAXIMO_NOMBRE_TEMA = 40
 private const val MAXIMO_COLORES_DEGRADADO = 4
 
-enum class LetraTema(val clave: String, val titulo: String) {
+// Lo que se escoge de una lista. `clave` es lo que se escribe; el primero de cada una es como viene Nepantla
+interface OpcionTema { val clave: String; val titulo: String }
+
+enum class LetraTema(override val clave: String, override val titulo: String) : OpcionTema {
     SISTEMA("sistema", "Sistema"), SERIFA("serifa", "Serifa"), MAQUINA("maquina", "Máquina"), CURSIVA("cursiva", "Cursiva")
 }
+enum class BarraTema(override val clave: String, override val titulo: String) : OpcionTema { ONDA("onda", "Onda"), LINEA("linea", "Línea") }
+enum class IndicadorTema(override val clave: String, override val titulo: String) : OpcionTema { RAYA("raya", "Raya"), PUNTO("punto", "Punto"), NINGUNO("ninguno", "Ninguno") }
+enum class TintaTema(override val clave: String, override val titulo: String) : OpcionTema { ACENTO("acento", "Acento"), TEXTO("texto", "Texto") }
+enum class ControlesTema(override val clave: String, override val titulo: String) : OpcionTema { BLOQUES("bloques", "Bloques"), SUELTOS("sueltos", "Sueltos") }
+enum class BotonTema(override val clave: String, override val titulo: String) : OpcionTema { CIRCULO("circulo", "Círculo"), SOLO("solo", "Solo el ícono") }
+enum class AleatorioTema(override val clave: String, override val titulo: String) : OpcionTema { ABAJO("abajo", "Abajo"), JUNTO("junto", "Junto a los controles") }
+enum class PortadaTema(override val clave: String, override val titulo: String) : OpcionTema { COMPLETA("completa", "Completa"), TARJETA("tarjeta", "Tarjeta") }
+enum class FondoReproductorTema(override val clave: String, override val titulo: String) : OpcionTema { PORTADA("portada", "Portada"), DEGRADADO("degradado", "Degradado"), LISO("liso", "Liso") }
+enum class TituloTema(override val clave: String, override val titulo: String) : OpcionTema { IZQUIERDA("izquierda", "Izquierda"), CENTRO("centro", "Centro") }
+enum class PausaTema(override val clave: String, override val titulo: String) : OpcionTema { IGUAL("igual", "Igual"), ENCOGE("encoge", "Se encoge") }
+enum class EstiloMiniTema(override val clave: String, override val titulo: String) : OpcionTema { FLOTANTE("flotante", "Flotante"), PEGADO("pegado", "Pegado") }
+enum class BarraMiniTema(override val clave: String, override val titulo: String) : OpcionTema { ARRIBA("arriba", "Arriba"), ABAJO("abajo", "Abajo"), OCULTA("oculta", "Oculta") }
+enum class EstiloNavegacionTema(override val clave: String, override val titulo: String) : OpcionTema { PEGADA("pegada", "Pegada"), FLOTANTE("flotante", "Flotante") }
+
+// null en cualquiera: como viene Nepantla
+data class ReproductorTema(
+    val barra: BarraTema? = null, val indicador: IndicadorTema? = null, val grosor: Int? = null, val colorBarra: TintaTema? = null,
+    val controles: ControlesTema? = null, val boton: BotonTema? = null, val colorBoton: TintaTema? = null, val aleatorio: AleatorioTema? = null,
+    val portada: PortadaTema? = null, val pausa: PausaTema? = null, val fondo: FondoReproductorTema? = null, val titulo: TituloTema? = null, val insignia: Boolean? = null
+)
+data class MiniTema(val estilo: EstiloMiniTema? = null, val esquinas: Int? = null, val barra: BarraMiniTema? = null, val botones: ControlesTema? = null)
+data class NavegacionTema(val estilo: EstiloNavegacionTema? = null, val etiquetas: Boolean? = null, val indicador: Boolean? = null, val color: TintaTema? = null)
 
 // Colores 0xFFRRGGBB; null (o vacío): el que ya tendría la app. `fondo`: uno, o varios de arriba abajo
 data class PaletaTema(
@@ -33,7 +58,10 @@ data class TemaPropio(
     val nombre: String, val autor: String = "",
     // Los acentos de los dos modos; `noche` y `dia` mandan sobre él
     val color: PaletaTema = PaletaTema(), val noche: PaletaTema = PaletaTema(), val dia: PaletaTema = PaletaTema(),
-    val letra: LetraTema? = null, val tamano: Int? = null, val esquinas: Int? = null, val velo: Int? = null, val desenfoque: Int? = null
+    val letra: LetraTema? = null, val tamano: Int? = null, val esquinas: Int? = null, val velo: Int? = null, val desenfoque: Int? = null,
+    val reproductor: ReproductorTema = ReproductorTema(), val mini: MiniTema = MiniTema(), val navegacion: NavegacionTema = NavegacionTema(),
+    // La huella de su archivo (FuenteTema.kt)
+    val fuente: String? = null
 ) {
     fun paleta(oscuro: Boolean): PaletaTema = (if (oscuro) noche else dia).let {
         it.copy(acento = it.acento ?: color.acento, secundario = it.secundario ?: color.secundario, terciario = it.terciario ?: color.terciario)
@@ -56,9 +84,19 @@ data class TemaPropio(
         paleta("color", color)
         paleta("noche", noche)
         paleta("dia", dia)
-        bloque("letra", "tipo" to letra?.clave, "tamano" to tamano?.let { "$it%" })
+        fun siNo(b: Boolean?) = b?.let { if (it) "si" else "no" }
+        bloque("letra", "tipo" to letra?.clave, "tamano" to tamano?.let { "$it%" }, "fuente" to fuente)
         bloque("formas", "esquinas" to esquinas?.toString())
         bloque("portada", "velo" to velo?.let { "$it%" }, "desenfoque" to desenfoque?.toString())
+        reproductor.let { r ->
+            bloque(
+                "reproductor", "barra" to r.barra?.clave, "indicador" to r.indicador?.clave, "grosor" to r.grosor?.toString(), "color-barra" to r.colorBarra?.clave,
+                "controles" to r.controles?.clave, "boton" to r.boton?.clave, "color-boton" to r.colorBoton?.clave, "aleatorio" to r.aleatorio?.clave,
+                "portada" to r.portada?.clave, "pausa" to r.pausa?.clave, "fondo" to r.fondo?.clave, "titulo" to r.titulo?.clave, "insignia" to siNo(r.insignia)
+            )
+        }
+        bloque("mini", "estilo" to mini.estilo?.clave, "esquinas" to mini.esquinas?.toString(), "barra" to mini.barra?.clave, "botones" to mini.botones?.clave)
+        bloque("navegacion", "estilo" to navegacion.estilo?.clave, "etiquetas" to siNo(navegacion.etiquetas), "indicador" to siNo(navegacion.indicador), "color" to navegacion.color?.clave)
     }
 }
 
@@ -106,10 +144,11 @@ fun leerTema(texto: String): LecturaTema {
             "tema" -> if (propiedad in setOf("version", "nombre", "autor")) t else null
             "color" -> if (propiedad in setOf("acento", "secundario", "terciario")) conColor(t.color, propiedad, valor)?.let { t.copy(color = it) } else null
             "noche" -> conColor(t.noche, propiedad, valor)?.let { t.copy(noche = it) }
-            "dia", "día" -> conColor(t.dia, propiedad, valor)?.let { t.copy(dia = it) }
+            "dia" -> conColor(t.dia, propiedad, valor)?.let { t.copy(dia = it) }
             "letra" -> when (propiedad) {
-                "tipo" -> LetraTema.entries.firstOrNull { it.clave == valor.lowercase() }?.let { t.copy(letra = it) }
-                "tamano", "tamaño" -> numero(valor, TAMANOS_TEMA)?.let { t.copy(tamano = it) }
+                "tipo" -> opcion<LetraTema>(valor)?.let { t.copy(letra = it) }
+                "tamano" -> numero(valor, TAMANOS_TEMA)?.let { t.copy(tamano = it) }
+                "fuente" -> valor.takeIf(::esHuella)?.let { t.copy(fuente = it) }
                 else -> null
             }
             "formas" -> if (propiedad == "esquinas") numero(valor, ESQUINAS_TEMA)?.let { t.copy(esquinas = it) } else null
@@ -118,6 +157,9 @@ fun leerTema(texto: String): LecturaTema {
                 "desenfoque" -> numero(valor, DESENFOQUES_TEMA)?.let { t.copy(desenfoque = it) }
                 else -> null
             }
+            "reproductor" -> conReproductor(t.reproductor, propiedad, valor)?.let { t.copy(reproductor = it) }
+            "mini" -> conMini(t.mini, propiedad, valor)?.let { t.copy(mini = it) }
+            "navegacion" -> conNavegacion(t.navegacion, propiedad, valor)?.let { t.copy(navegacion = it) }
             else -> null
         }
         if (nuevo != null) t = nuevo else limpiarNombreTema("$parte › $propiedad").let(saltado::add)
@@ -129,6 +171,45 @@ val TAMANOS_TEMA = 90..115
 val ESQUINAS_TEMA = 0..32
 val VELOS_TEMA = 40..95
 val DESENFOQUES_TEMA = 0..100
+val GROSORES_TEMA = 2..14
+
+private fun sinAcentos(t: String) = java.text.Normalizer.normalize(t.trim().lowercase(), java.text.Normalizer.Form.NFD).filter { it.category != CharCategory.NON_SPACING_MARK }
+
+private inline fun <reified E> opcion(v: String): E? where E : Enum<E>, E : OpcionTema = sinAcentos(v).let { c -> enumValues<E>().firstOrNull { it.clave == c } }
+private fun siNo(v: String): Boolean? = when (sinAcentos(v)) { "si" -> true; "no" -> false; else -> null }
+
+private fun conReproductor(r: ReproductorTema, propiedad: String, v: String): ReproductorTema? = when (propiedad) {
+    "barra" -> opcion<BarraTema>(v)?.let { r.copy(barra = it) }
+    "indicador" -> opcion<IndicadorTema>(v)?.let { r.copy(indicador = it) }
+    "grosor" -> numero(v, GROSORES_TEMA)?.let { r.copy(grosor = it) }
+    "color-barra" -> opcion<TintaTema>(v)?.let { r.copy(colorBarra = it) }
+    "controles" -> opcion<ControlesTema>(v)?.let { r.copy(controles = it) }
+    "boton" -> opcion<BotonTema>(v)?.let { r.copy(boton = it) }
+    "color-boton" -> opcion<TintaTema>(v)?.let { r.copy(colorBoton = it) }
+    "aleatorio" -> opcion<AleatorioTema>(v)?.let { r.copy(aleatorio = it) }
+    "portada" -> opcion<PortadaTema>(v)?.let { r.copy(portada = it) }
+    "pausa" -> opcion<PausaTema>(v)?.let { r.copy(pausa = it) }
+    "fondo" -> opcion<FondoReproductorTema>(v)?.let { r.copy(fondo = it) }
+    "titulo" -> opcion<TituloTema>(v)?.let { r.copy(titulo = it) }
+    "insignia" -> siNo(v)?.let { r.copy(insignia = it) }
+    else -> null
+}
+
+private fun conMini(m: MiniTema, propiedad: String, v: String): MiniTema? = when (propiedad) {
+    "estilo" -> opcion<EstiloMiniTema>(v)?.let { m.copy(estilo = it) }
+    "esquinas" -> numero(v, ESQUINAS_TEMA)?.let { m.copy(esquinas = it) }
+    "barra" -> opcion<BarraMiniTema>(v)?.let { m.copy(barra = it) }
+    "botones" -> opcion<ControlesTema>(v)?.let { m.copy(botones = it) }
+    else -> null
+}
+
+private fun conNavegacion(n: NavegacionTema, propiedad: String, v: String): NavegacionTema? = when (propiedad) {
+    "estilo" -> opcion<EstiloNavegacionTema>(v)?.let { n.copy(estilo = it) }
+    "etiquetas" -> siNo(v)?.let { n.copy(etiquetas = it) }
+    "indicador" -> siNo(v)?.let { n.copy(indicador = it) }
+    "color" -> opcion<TintaTema>(v)?.let { n.copy(color = it) }
+    else -> null
+}
 
 // Fuera de los límites, el más cercano. Admite «24», «24dp», «24px» y «24%»
 private fun numero(v: String, limites: IntRange): Int? =
@@ -204,10 +285,10 @@ private fun bloquesDe(texto: String): List<Pair<String, List<Pair<String, String
             val (valor, fin) = hasta(";{}")
             if (fin == null) throw Tropiezo(linea, "falta un «}»")
             if (fin == '{') throw Tropiezo(linea, "falta un «;» o un «}» antes de «{»")
-            valores += propiedad.lowercase() to valor
+            valores += sinAcentos(propiedad) to valor
             if (fin == '}') break
         }
-        bloques += parte.lowercase() to valores
+        bloques += sinAcentos(parte) to valores
     }
 }
 
@@ -250,6 +331,9 @@ internal fun superficieLegible(c: Int, oscuro: Boolean): Int =
 // El mismo color, aclarado de noche u oscurecido de día solo hasta que se distinga de todos los fondos
 internal fun legibleSobre(c: Int, fondos: List<Int>, oscuro: Boolean, minimo: Double): Int =
     acercar(c, if (oscuro) BLANCO else NEGRO) { n -> fondos.all { contraste(n, it) >= minimo } }
+
+// Un color sacado de la portada, llevado hacia el fondo del tema hasta que el texto se lea encima
+internal fun tonoConTexto(c: Int, fondo: Int, texto: Int): Int = acercar(c, fondo) { contraste(texto, it) >= CONTRASTE_TEXTO }
 
 internal fun textoSobre(c: Int): Int = if (contraste(BLANCO, c) >= contraste(NEGRO, c)) BLANCO else NEGRO
 
@@ -323,5 +407,67 @@ val TEMAS_DE_MUESTRA: List<TemaPropio> by lazy {
            noche { fondo: degradado(#17141C, #08070A); tarjetas: #231F2B; texto: #EFEAF7 }
            dia { fondo: #F3F1F6; tarjetas: #E3DFEA; texto: #1C1824 }
            formas { esquinas: 30 }"""
-    ).mapNotNull { (leerTema(it.trimIndent()) as? LecturaTema.Bien)?.tema }
+    ).mapNotNull(::temaIncluido)
+}
+
+// Uno nuestro con algo mal escrito no se ofrece: así lo nota la prueba que los cuenta
+private fun temaIncluido(texto: String): TemaPropio? = (leerTema(texto.trimIndent()) as? LecturaTema.Bien)?.takeIf { it.saltado.isEmpty() }?.tema
+
+// El primero de la lista (Andrew, 27 dic 2026)
+val TEMA_ZOE: TemaPropio by lazy {
+    temaIncluido(
+        """tema { version: 1; nombre: "ZoeTheme"; autor: "Nepantla" }
+           color { acento: #C9A0FF; secundario: #F0A6E8; terciario: #9DB2FF }
+           noche { fondo: degradado(#24123D, #130A24); tarjetas: #38205C; texto: #F5ECFF }
+           dia { acento: #7A35C9; secundario: #A3328F; terciario: #4553C4; fondo: degradado(#F3E8FF, #FDF7FF); tarjetas: #E6D3FB; texto: #2A1147 }
+           formas { esquinas: 28 }
+           reproductor { fondo: degradado }"""
+    )!!
+}
+
+val TEMAS_INCLUIDOS: List<TemaPropio> by lazy { listOf(TEMA_ZOE) + VARIANTES + TEMAS_DE_MUESTRA }
+
+// Pedidos por Andrew: el aire de otras apps, en colores y acomodo. Sin sus logos, íconos ni tipografías, que son suyos
+val VARIANTES: List<TemaPropio> by lazy {
+    listOf(
+        """tema { version: 1; nombre: "NepantlaFy"; autor: "Nepantla" }
+           color { acento: #1ED760 }
+           noche { fondo: #121212; tarjetas: #242424; texto: #FFFFFF }
+           dia { acento: #11823B; fondo: #FFFFFF; tarjetas: #EDEDED; texto: #121212 }
+           formas { esquinas: 10 }
+           portada { velo: 90% }
+           reproductor {
+             barra: linea; indicador: punto; grosor: 4; color-barra: texto;
+             controles: sueltos; boton: circulo; color-boton: texto; aleatorio: junto;
+             portada: tarjeta; fondo: degradado; titulo: izquierda; insignia: no
+           }
+           mini { estilo: flotante; esquinas: 8; barra: abajo; botones: sueltos }
+           navegacion { indicador: no; color: texto }""",
+        """tema { version: 1; nombre: "NepantlaBuz"; autor: "Nepantla" }
+           color { acento: #4AA3FF }
+           noche { fondo: #0B0B0D; tarjetas: #1B1B1F; texto: #FFFFFF }
+           dia { acento: #0B5FBF; fondo: #FFFFFF; tarjetas: #F0F0F2; texto: #0B0B0D }
+           formas { esquinas: 6 }
+           portada { velo: 90% }
+           reproductor {
+             barra: linea; indicador: punto; grosor: 2; color-barra: texto;
+             controles: sueltos; boton: circulo; color-boton: texto; aleatorio: junto;
+             portada: tarjeta; fondo: liso; titulo: centro; insignia: si
+           }
+           mini { estilo: pegado; esquinas: 0; barra: arriba; botones: sueltos }
+           navegacion { indicador: no; color: texto }""",
+        """tema { version: 1; nombre: "NepantlaMusic"; autor: "Nepantla" }
+           color { acento: #FF4E6B }
+           noche { fondo: #000000; tarjetas: #1C1C1E; texto: #FFFFFF }
+           dia { acento: #E0213F; fondo: #FFFFFF; tarjetas: #F2F2F7; texto: #000000 }
+           formas { esquinas: 14 }
+           portada { velo: 90% }
+           reproductor {
+             barra: linea; indicador: ninguno; grosor: 8; color-barra: texto;
+             controles: sueltos; boton: solo; color-boton: texto; aleatorio: abajo;
+             portada: tarjeta; pausa: encoge; fondo: portada; titulo: izquierda; insignia: no
+           }
+           mini { estilo: flotante; esquinas: 28; barra: oculta; botones: sueltos }
+           navegacion { estilo: flotante; indicador: no }"""
+    ).mapNotNull(::temaIncluido)
 }

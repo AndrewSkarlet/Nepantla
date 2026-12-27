@@ -51,7 +51,7 @@ class TemaPropioTest {
 
     @Test
     fun lo_guardado_vuelve_igual() {
-        for (t in TEMAS_DE_MUESTRA + TemaPropio("Solo nombre")) assertEquals(t, bien(t.aTexto()).tema)
+        for (t in TEMAS_INCLUIDOS + TemaPropio("Solo nombre") + TemaPropio("Con fuente", fuente = "ab".repeat(32))) assertEquals(t, bien(t.aTexto()).tema)
         val json = org.json.JSONArray(TEMAS_DE_MUESTRA.map { it.aTexto() }).toString()
         assertEquals(TEMAS_DE_MUESTRA, TemasUsuario.leerGuardados(json))
         assertEquals(emptyList<TemaPropio>(), TemasUsuario.leerGuardados("no es json"))
@@ -61,6 +61,11 @@ class TemaPropioTest {
     @Test
     fun las_muestras_estan_todas_y_sin_errores() {
         assertEquals(5, TEMAS_DE_MUESTRA.size)
+        assertEquals(listOf("NepantlaFy", "NepantlaBuz", "NepantlaMusic"), VARIANTES.map { it.nombre })
+        assertEquals("ZoeTheme", TEMAS_INCLUIDOS.first().nombre)
+        assertEquals(9, TEMAS_INCLUIDOS.map { it.clave }.toSet().size)
+        // Los sencillos no cambian el reproductor
+        assertTrue(TEMAS_DE_MUESTRA.all { it.reproductor == ReproductorTema() && it.mini == MiniTema() && it.navegacion == NavegacionTema() })
         assertEquals(5, TEMAS_DE_MUESTRA.map { it.clave }.toSet().size)
         assertTrue(TEMAS_DE_MUESTRA.any { it.paleta(true).acento == null }) // una deja el color de la portada
     }
@@ -71,6 +76,34 @@ class TemaPropioTest {
         assertEquals(listOf("@import › url", "noche › fondo", "noche › brillo", "noche › texto", "color › fondo"), l.saltado)
         assertEquals(32, l.tema.esquinas) // fuera de los límites, el más cercano
         assertFalse(l.tema.noche.tieneSuperficies)
+    }
+
+    @Test
+    fun el_reproductor_se_puede_cambiar() {
+        val l = bien(cabeza + "reproductor { barra: Línea; indicador: punto; grosor: 99; color-barra: texto; insignia: Sí; boton: cuadrado; fondo: url(x) } mini { barra: abajo } navegación { etiquetas: no; estilo: flotante }")
+        assertEquals(ReproductorTema(barra = BarraTema.LINEA, indicador = IndicadorTema.PUNTO, grosor = 14, colorBarra = TintaTema.TEXTO, insignia = true), l.tema.reproductor)
+        assertEquals(MiniTema(barra = BarraMiniTema.ABAJO), l.tema.mini)
+        assertEquals(NavegacionTema(EstiloNavegacionTema.FLOTANTE, etiquetas = false), l.tema.navegacion)
+        assertEquals(listOf("reproductor › boton", "reproductor › fondo"), l.saltado)
+    }
+
+    @Test
+    fun la_fuente_solo_puede_ser_una_huella() {
+        for (mala in listOf("../../databases/x", "http://x/f.ttf", "AB".repeat(32), "ab".repeat(31))) assertEquals(listOf("letra › fuente"), bien(cabeza + "letra { fuente: \"$mala\" }").saltado)
+        assertEquals("ab".repeat(32), bien(cabeza + "letra { fuente: ${"ab".repeat(32)} }").tema.fuente)
+    }
+
+    @Test
+    fun el_encabezado_se_lee_sobre_cualquier_portada() {
+        val azar = Random(11)
+        for (t in TEMAS_INCLUIDOS) for (oscuro in listOf(true, false)) {
+            val e = conTema(if (oscuro) darkColorScheme() else lightColorScheme(), oscuro, t)
+            val texto = e.onSurface.toArgb()
+            repeat(300) {
+                val tono = tonoConTexto(azar.nextInt() or (0xFF shl 24), e.background.toArgb(), texto)
+                assertTrue("${t.nombre} $oscuro ${hexDe(tono)}", contraste(texto, tono) >= CONTRASTE_TEXTO)
+            }
+        }
     }
 
     @Test

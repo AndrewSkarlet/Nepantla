@@ -28,6 +28,8 @@ import org.json.JSONArray
 // Sin ninguno elegido (así viene de fábrica), todo lo de este archivo devuelve lo que ya había.
 
 private const val MAXIMO_TEMAS = 100
+private const val MAXIMO_PRUEBAS_FUENTE = 3
+private const val FUENTE_YA_ABRIO_MS = 4_000L
 
 object TemasUsuario {
     var elegido by mutableStateOf<TemaPropio?>(null)
@@ -49,10 +51,32 @@ object TemasUsuario {
         val clave = p.getString("elegido", null)
         elegido = todos().firstOrNull { it.clave == clave }
         usarAcento = p.getBoolean("usar_acento", true)
+        FuentesTema.iniciar(context.applicationContext)
+        vigilarFuente(context.applicationContext, p)
+        val enUso = guardados.mapNotNullTo(HashSet()) { it.fuente }
+        kotlin.concurrent.thread(name = "fuentes-sin-usar") { runCatching { FuentesTema.limpiar(enUso) } }
     }
 
-    // Uno propio con el nombre de una muestra la tapa
-    fun todos(): List<TemaPropio> = guardados + TEMAS_DE_MUESTRA.filter { m -> guardados.none { it.clave == m.clave } }
+    // Una fuente que cierre la app la cerraría cada vez que se abre, y no habría cómo quitarla. Si varias veces seguidas no llegó a
+    // los cuatro segundos, se vuelve a la de Nepantla
+    private fun vigilarFuente(app: Context, p: SharedPreferences) {
+        if (elegido?.fuente == null) return
+        val pruebas = p.getInt("fuente_pruebas", 0)
+        if (pruebas >= MAXIMO_PRUEBAS_FUENTE) {
+            val nombre = elegido?.nombre
+            elegido = null
+            p.edit().putString("elegido", "").remove("fuente_pruebas").apply()
+            android.widget.Toast.makeText(app, "La app no abría bien con la fuente de «$nombre»: se quitó ese tema", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        // En el momento: si se cierra enseguida, tiene que haber quedado escrito
+        p.edit().putInt("fuente_pruebas", pruebas + 1).commit()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ p.edit().remove("fuente_pruebas").apply() }, FUENTE_YA_ABRIO_MS)
+    }
+
+    // Uno propio con el nombre de uno que ya viene lo tapa
+    fun todos(): List<TemaPropio> = guardados + sinTapar(TEMAS_INCLUIDOS)
+    fun sinTapar(l: List<TemaPropio>): List<TemaPropio> = l.filter { m -> guardados.none { it.clave == m.clave } }
 
     // null = como viene Nepantla
     fun elegir(t: TemaPropio?) {
@@ -94,23 +118,34 @@ object TemasUsuario {
 
     suspend fun abrir(context: Context, uri: Uri): LecturaTema = withContext(Dispatchers.IO) {
         try {
-            // Cuatro bytes por letra como mucho. Un poco más del tope basta para saber que se pasa
-            val datos = context.contentResolver.openInputStream(uri)!!.use { e ->
-                val b = java.io.ByteArrayOutputStream()
-                val trozo = ByteArray(8_192)
-                while (b.size() <= MAXIMO_TEMA * 4) { val n = e.read(trozo); if (n < 0) break; b.write(trozo, 0, n) }
-                b
+            val paquete = context.contentResolver.openInputStream(uri)!!.use { leerPaquete(it) }
+                ?: return@withContext LecturaTema.Mal("Ese archivo no es un tema de Nepantla, o es demasiado grande")
+            when (val l = leerTema(paquete.texto)) {
+                is LecturaTema.Mal -> l
+                is LecturaTema.Bien -> conSuFuente(l, paquete.fuente)
             }
-            leerTema(datos.toString("UTF-8"))
         } catch (e: Exception) { LecturaTema.Mal("No se pudo leer ese archivo") }
     }
 
+    // Vale la fuente que venía en el archivo, no la que diga el texto. Si no sirve, el tema se abre sin ella y se dice
+    private fun conSuFuente(l: LecturaTema.Bien, datos: ByteArray?): LecturaTema.Bien {
+        if (datos == null) return if (l.tema.fuente == null || FuentesTema.archivo(l.tema.fuente) != null) l
+            else LecturaTema.Bien(l.tema.copy(fuente = null), l.saltado + "su fuente, que no viene en el archivo")
+        val huella = (revisarFuente(datos) as? LecturaFuente.Bien)?.let { FuentesTema.guardar(it.datos) }
+        return LecturaTema.Bien(l.tema.copy(fuente = huella), if (huella == null) l.saltado + "su fuente, que está dañada" else l.saltado)
+    }
+
+    private fun archivoDe(t: TemaPropio): ByteArray = java.io.ByteArrayOutputStream().also { s ->
+        val fuente = FuentesTema.archivo(t.fuente)?.readBytes()
+        escribirPaquete(s, (if (fuente == null) t.copy(fuente = null) else t).aTexto(), fuente)
+    }.toByteArray()
+
     suspend fun exportar(context: Context, t: TemaPropio, uri: Uri): Boolean = withContext(Dispatchers.IO) {
-        try { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(t.aTexto().toByteArray()) }; true } catch (e: Exception) { false }
+        try { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(archivoDe(t)) }; true } catch (e: Exception) { false }
     }
 
     fun compartir(context: Context, t: TemaPropio) = ContextoInforme.compartirArchivos(
-        context, listOf(ContextoInforme.copiaTemporal(context, nombreDeArchivoTema(t), t.aTexto())), "Tema de Nepantla: ${t.nombre}", "Compartir tema"
+        context, listOf(ContextoInforme.copiaTemporal(context, nombreDeArchivoTema(t), archivoDe(t))), "Tema de Nepantla: ${t.nombre}", "Compartir tema"
     )
 }
 
@@ -176,8 +211,10 @@ fun formasDeTema(tema: TemaPropio?, base: Shapes): Shapes {
 }
 
 fun letraDeTema(tema: TemaPropio?, base: Typography): Typography {
-    if (tema == null || (tema.letra ?: LetraTema.SISTEMA) == LetraTema.SISTEMA && (tema.tamano ?: 100) == 100) return base
-    val familia = when (tema.letra) {
+    if (tema == null) return base
+    val propia = FuentesTema.familia(tema.fuente)
+    if (propia == null && (tema.letra ?: LetraTema.SISTEMA) == LetraTema.SISTEMA && (tema.tamano ?: 100) == 100) return base
+    val familia = propia ?: when (tema.letra) {
         LetraTema.SERIFA -> FontFamily.Serif
         LetraTema.MAQUINA -> FontFamily.Monospace
         LetraTema.CURSIVA -> FontFamily.Cursive
