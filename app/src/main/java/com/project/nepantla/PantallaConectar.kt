@@ -88,20 +88,21 @@ internal fun AjustesConectar() {
 
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GrupoConectado(
-            opciones = listOf("Biblioteca compartida", "Control remoto"), seleccion = pestana, onSeleccion = { pestana = it },
+            opciones = listOf("Biblioteca", "Control remoto", "Modo fiesta"), seleccion = pestana, onSeleccion = { pestana = it },
             modifier = Modifier.padding(top = 8.dp)
         )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(colorTarjeta()).padding(16.dp)
         ) {
-            if (PreferenciasVisuales.ajolote) Dibujo(if (pestana == 0) AJOLOTES_COMPARTEN else AJOLOTE_CONTROLA, Modifier.width(240.dp))
+            if (pestana == 2) AjoloteDeFiesta(Modifier.fillMaxWidth().height(150.dp))
+            else if (PreferenciasVisuales.ajolote) Dibujo(if (pestana == 0) AJOLOTES_COMPARTEN else AJOLOTE_CONTROLA, Modifier.width(240.dp))
             Text(
-                if (pestana == 0) "Tu música, en tus dos teléfonos" else "Un teléfono toca, el otro manda",
+                when (pestana) { 0 -> "Tu música, en tus dos teléfonos"; 1 -> "Un teléfono toca, el otro manda"; else -> "Un teléfono toca, y todos ponen música" },
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
             )
             Text(
-                AYUDA_CONECTAR, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
+                if (pestana == 2) "Todos deben estar en el mismo Wi-Fi." else AYUDA_CONECTAR, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
             )
             if (!estado.disponible) Text(
                 "$PROXIMAMENTE: puedes ver cómo será, pero todavía no conecta.",
@@ -116,7 +117,7 @@ internal fun AjustesConectar() {
             )
             Aviso(if (estado.emparejando) "Conectando con el otro teléfono…" else textoEspera(estado.esperaSegundos))
         }
-        if (pestana == 0) BibliotecaCompartidaConTelefonos(conexion, estado) else ControlRemoto(conexion, estado)
+        when (pestana) { 0 -> BibliotecaCompartidaConTelefonos(conexion, estado); 1 -> ControlRemoto(conexion, estado); else -> Fiesta(conexion, estado) }
         if (estado.disponible) {
             Envios(conexion, estado)
             MisTelefonos(conexion, estado)
@@ -213,6 +214,16 @@ private fun ControlRemoto(conexion: ConexionTelefonos, estado: EstadoTelefonos) 
     if (!estado.disponible) Tarjeta {
         Titulo("Así se verá")
         AvisoControlando("otro teléfono") { avisarProximamente(context) }
+    }
+}
+
+@Composable
+private fun Fiesta(conexion: ConexionTelefonos, estado: EstadoTelefonos) {
+    val f by conexion.fiesta.estado.collectAsState()
+    TarjetaDeFiesta(f, conexion.fiesta::empezar)
+    if (f.propia == null && f.ajena == null) Tarjeta {
+        Titulo("Unirme a una fiesta")
+        ParaConectar(estado, emptySet(), "Unirme a una fiesta", Permiso.FIESTA, {}, conexion.fiesta::unirme, conexion.fiesta::unirmeEn)
     }
 }
 

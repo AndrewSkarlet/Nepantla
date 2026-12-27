@@ -18,8 +18,12 @@ on:
       capturas:
         description: 'Además, recorrer la app con música generada y dejar capturas en el registro'
         type: choice
-        options: ['no', temas, visualizadores, video]
+        options: ['no', temas, visualizadores, video, fiesta]
         default: 'no'
+      llamada:
+        description: 'Además, probar que la música sigue después de una llamada de 11 minutos (tarda unos 25)'
+        type: boolean
+        default: false
 
 # En ramas de trabajo, un push nuevo cancela la compilación anterior de esa misma rama (ahorra minutos).
 # En main nunca se cancela: cada merge deja su APK.
@@ -214,7 +218,7 @@ jobs:
     needs: compilar
     if: ${{ !cancelled() && (inputs.corrida || needs.compilar.result == 'success') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       actions: read
       contents: read
@@ -228,9 +232,17 @@ jobs:
           CORRIDA: ${{ inputs.corrida || github.run_id }}
         run: gh run download "$CORRIDA" -p '*(rapida)' -D "$RUNNER_TEMP/apk"
 
+      # Los invitados de la fiesta son pruebas de la app (FiestaEnEmuladorTest)
+      - name: Instalar Java 25
+        if: ${{ inputs.capturas == 'fiesta' }}
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
       - name: Abrirla
         env:
-          GUION: ${{ inputs.capturas == 'temas' && '.github/scripts/capturas.sh' || inputs.capturas == 'visualizadores' && '.github/scripts/capturas-visualizadores.sh' || inputs.capturas == 'video' && '.github/scripts/capturas-video.sh' || '' }}
+          GUION: ${{ inputs.llamada && '.github/scripts/llamada-larga.sh' || inputs.capturas == 'temas' && '.github/scripts/capturas.sh' || inputs.capturas == 'visualizadores' && '.github/scripts/capturas-visualizadores.sh' || inputs.capturas == 'video' && '.github/scripts/capturas-video.sh' || inputs.capturas == 'fiesta' && '.github/scripts/fiesta.sh' || '' }}
         run: bash .github/scripts/abrir-en-emulador.sh "$(find "$RUNNER_TEMP/apk" -name '*.apk' | head -1)" "$GUION"
 
   # Solo a mano (pestaña Actions › Compilar APK › Run workflow)

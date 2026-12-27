@@ -4,7 +4,7 @@
 set -uo pipefail
 PAQUETE=com.project.nepantla.descargador
 SALIDA="${SALIDA:-${RUNNER_TEMP:-/tmp}/capturas}"; mkdir -p "$SALIDA"
-source "$(dirname "$0")/comun-capturas.sh"
+source "$(dirname "$0")/comun-emulador.sh"
 
 SITIO=$(mktemp -d); T=$(mktemp -d)
 ffmpeg -v error -f lavfi -i testsrc=s=360x640:d=8:r=24 -f lavfi -i "sine=f=330:d=8" -map 0 -map 1 -map 1 -c:v libx264 -preset ultrafast -c:a:0 aac -c:a:1 libopus \

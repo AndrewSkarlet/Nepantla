@@ -420,6 +420,8 @@ impl<T> Retirados<T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Corte {
     pub espera_ms: u32,
+    /// Para cuánto había audio en camino
+    pub tenia_ms: u32,
     /// Lo que esperó un procesador libre
     pub sin_turno_ms: Option<u32>,
     /// Veces que hubo que traer su memoria del almacenamiento

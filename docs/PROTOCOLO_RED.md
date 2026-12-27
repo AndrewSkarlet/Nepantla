@@ -106,7 +106,7 @@ el de id menor; si la que había es más vieja, vale la nueva.
 
 Avisos:
 
-- `estado`: `{"nombre":…,"puerto":…,"quiero":[…],"dejo":[…]}`, con los permisos `biblioteca` y `control`. Al conectar y cada vez
+- `estado`: `{"nombre":…,"puerto":…,"quiero":[…],"dejo":[…]}`, con los permisos `biblioteca`, `control` y `fiesta`. Al conectar y cada vez
   que cambia algo. Si ninguno usa nada del otro, se cierra.
 - `latido`: tras 4 s sin mandar nada. Con 12 s de silencio, el otro ya no está.
 - `olvidar`: quien lo recibe también olvida a quien lo manda.
@@ -117,7 +117,12 @@ del control. No se guarda: cada lado lo calcula, y termina con el control. Un te
 Un permiso se comprueba en cada pedido, con lo que hay en ese momento: apagar un interruptor vale al instante.
 
 **Volver a conectar.** Llama quien usa algo del otro, a donde lo ve mDNS y a las últimas direcciones conocidas. Si no contesta,
-espera el doble cada vez, hasta 5 minutos; al aparecer en mDNS o al cambiar de red, llama ya.
+espera el doble cada vez, hasta 15 segundos si no hay nadie conectado y hasta 5 minutos si hay otro; al aparecer en mDNS, al cambiar de red o al
+pedir una canción recién cortada la conexión, llama ya.
+
+**Descansar** (0.14.2). Tras 5 minutos sin nadie conectado se cierra todo (puerto, anuncio, búsqueda y servicio), sin olvidar nada; 30 segundos si el
+último se despidió y no se espera a otro. Con la pantalla de conectar a la vista, no. Despierta al abrir la app o al tocar algo de la conexión. Quien se
+desconecta manda su `estado` antes de cerrar, para que el otro sepa que no fue un corte.
 
 ## 6. Control remoto
 
@@ -237,3 +242,23 @@ El control puede poner en la fila una canción que el anfitrión no tiene, aunqu
    `biblioteca`, y `album` no se tiene en cuenta.
 5. **Termina** cuando el control deja de usar el permiso `control`, se le quita, o lleva 10 s sin conexión. El anfitrión las saca de la fila, menos la que
    suena, que se va al acabar, y borra sus archivos. El control las deja pedir hasta 60 s después.
+
+## 11. Modo fiesta
+
+El **anfitrión** suena; los **invitados** ponen canciones en su fila. Todo pide el permiso `fiesta`, que es de quien llama y no incluye ningún otro: ni ver la
+biblioteca entera, ni bajar archivos, ni controlar.
+
+- **Entrar**: como en la sección 4, con `"permiso":"fiesta"`. El código y el secreto del QR **sirven para todos los invitados** y duran lo que la fiesta; los malos
+  se cuentan igual. Se está en una sola fiesta. A quien sacó el anfitrión se le contesta `CERRADO` hasta la siguiente.
+- `fiesta.hola` `{"nombre"}`: al conectar. Desde ahí se le cuenta cómo va.
+- `fiesta.buscar` `{"texto","desde"}` → `{"total","canciones":[…]}`: hasta 60 fichas (sección 6) con su `id`.
+- `fiesta.portada` `{"id","lado"}`: una portada, como `biblioteca.portada`.
+- `fiesta.pedir` `{"cancion":ficha}` → `{"en_fila":bool}`; `false` = falta que la aprueben. Con `id`, una del anfitrión. Con `pr` (sección 10), una del invitado: si el
+  anfitrión tiene la misma, usa la suya, y si no, la pide prestada y la baja entera de una vez. Errores: `TOPE`, `REPETIDA`, `LLENA`, `NO_ESTA`.
+- `fiesta.quitar` `{"u"}`: solo una suya.
+- Aviso `fiesta.estado`, cada vez que cambia: `{"anfitrion","sonando":canción,"fila":[canción…],"total","quedan","turnos","gente"}`. Canción:
+  `{"u","id","ti","ar","de","mia","espera"}`; `de` es el nombre de quien la pidió. Hasta 100. Sin `quedan` no hay límite.
+- **Termina** con el aviso `fiesta_fin` del anfitrión (también al sacar a alguien) o `fiesta_salgo` del invitado. Los dos quitan el permiso, y **olvidan al otro si no
+  quedaba nada más entre ellos**. Quien no estaba conectado se entera al volver: `SIN_EMPAREJAR`, o un `estado` sin `fiesta`.
+- Lo prestado se borra como en la sección 10, pero solo al terminar o al irse el invitado: cortarse no cuenta, porque se le puede apagar la pantalla.
+- El anfitrión no guarda que hay fiesta: si su app se cierra, al abrirla ya no la hay.

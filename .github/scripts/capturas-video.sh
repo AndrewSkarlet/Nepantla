@@ -5,7 +5,7 @@ set -uo pipefail
 PAQUETE=com.project.nepantla
 SALIDA="${SALIDA:-${RUNNER_TEMP:-/tmp}/capturas}"; mkdir -p "$SALIDA"
 MUSICA=$(mktemp -d)
-source "$(dirname "$0")/comun-capturas.sh"
+source "$(dirname "$0")/comun-emulador.sh"
 
 cancion() { # nombre, tamaño del video
   ffmpeg -v error -f lavfi -i "sine=f=330:d=200" -c:a libopus -b:a 64k -metadata title="$1" -metadata artist="Los Tonos" -metadata album="$1" -y "$MUSICA/Los Tonos - $1.opus" || exit 1

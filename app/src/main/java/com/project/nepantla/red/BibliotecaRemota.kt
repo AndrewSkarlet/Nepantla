@@ -458,6 +458,35 @@ class BibliotecaRemota(
         runCatching { prueba.get(3, TimeUnit.SECONDS) }.getOrDefault(false).also { anotar("LECTURA_POR_PARTES", if (it) "Sirve en este teléfono" else "No sirve en este teléfono: las canciones se bajan enteras antes de sonar") }
     }
 
+    private fun enUso(telefono: String, p: PedidoArchivo, copia: CopiaDeCancion) =
+        EnUso(CancionRemota(copia, p, { (nodo ?: throw ErrorDeProtocolo("Sin red")).abrirCanal(telefono) }, { nodo?.conectadoA(telefono) == true }), copia)
+    private fun soltar(u: EnUso, clave: String, alUltimo: () -> Unit) = synchronized(abiertas) {
+        if (--u.veces == 0) { abiertas -= clave; u.cancion.close(); u.copia.close(); alUltimo() }
+    }
+
+    // Bloqueante: baja entera una prestada antes de que le toque (la fiesta). true = ya está, o ya no hace falta
+    fun adelantar(telefono: String, id: String, sigue: () -> Boolean): Boolean {
+        val p = temporales.recibidas.una(telefono, id)?.pedido ?: return true
+        val clave = "$telefono/$id/${p.version}"
+        val u = synchronized(abiertas) {
+            abiertas.getOrPut(clave) {
+                val copia = temporales.cache.abrir(telefono, p)
+                if (copia.completa) { copia.close(); temporales.cache.soltar(telefono, p); return true }
+                enUso(telefono, p, copia)
+            }.also { it.veces++ }
+        }
+        try {
+            val b = ByteArray(TROZO); var en = 0L
+            while (en < p.tamano) {
+                if (!sigue()) return false
+                en += u.cancion.leer(en, b, 0, b.size).also { if (it < 0) return false }
+            }
+            return true
+        } catch (e: IOException) {
+            return false
+        } finally { soltar(u, clave) { temporales.cache.soltar(telefono, p) } }
+    }
+
     // Bloqueante, pero corto: la descarga va por su cuenta. FileNotFoundException si no se puede
     fun abrir(telefono: String, id: String): ParcelFileDescriptor {
         // La prestada primero: de una biblioteca que ya no se comparte puede quedar una copia vieja
@@ -474,12 +503,10 @@ class BibliotecaRemota(
                     copia.close(); canciones.soltar(telefono, p)
                     return ParcelFileDescriptor.open(copia.archivo, ParcelFileDescriptor.MODE_READ_ONLY)
                 }
-                EnUso(CancionRemota(copia, p, { (nodo ?: throw ErrorDeProtocolo("Sin red")).abrirCanal(telefono) }, { nodo?.conectadoA(telefono) == true }), copia)
+                enUso(telefono, p, copia)
             }.also { it.veces++ }
         }
-        fun soltar() = synchronized(abiertas) {
-            if (--u.veces == 0) { abiertas -= clave; u.cancion.close(); u.copia.close(); canciones.soltar(telefono, p) }
-        }
+        fun soltar() = soltar(u, clave) { canciones.soltar(telefono, p) }
         // Entera antes de tocarla. Si mientras tanto se pide otra canción, se deja
         fun entera(): ParcelFileDescriptor {
             try {

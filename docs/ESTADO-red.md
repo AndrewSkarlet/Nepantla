@@ -11,6 +11,7 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 | 5 | Envío de canciones y álbumes | Lista. **Probada por adb** entre el LG y el Motorola (23 dic 2026): álbum con letras y portada, los dos sentidos, corte de Wi-Fi y cancelar | Conectada: menús de canción, álbum y selección, y «Envíos» |
 | 6 | Repetidas | Lista. **Probada por adb** en los dos (24 dic 2026): 234 repetidas entre 484 y 3461 canciones; «Preferir la mejor» con un DSD, y al cortar el Wi-Fi sigue la de aquí. Sin probar: por Bluetooth, que pide tres teléfonos | Conectada: salen una vez y suena la de aquí. Con «Disponible en…» y el ajuste |
 | 7 | Temporales en modo control | Lista. **Probada por adb** (24 dic 2026): el Motorola controla al LG sin compartir la biblioteca; suena, se conserva con su letra y se borra al terminar | Conectada, con «Conservar» |
+| 8 | Modo fiesta | Lista (`red/Fiesta.kt`, `FiestaRed.kt`). Probada en la PC, con la conexión de verdad entre tres teléfonos de mentira. **Falta en teléfonos** | Conectada: `PantallaFiesta.kt`, animada |
 
 ## Decisiones de Andrew (23 dic 2026)
 
@@ -23,6 +24,8 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 - Caché interna amplia y configurable, con opción de vaciarla. Exponer el estado y el avance del envío, para mostrar ahí la mascota.
 - Se envía `cover.mp4` o `canvas.mp4`, el que exista.
 - **Controlar incluye ver la música del que suena** (24 dic 2026), sin otro código y solo mientras se controla. Al revés no: para eso se comparte la biblioteca.
+- **Modo fiesta** (27 dic 2026): «un teléfono se vuelve administrador y varios se conectan momentáneamente para mandarle canciones y pueden ver la fila». Animado, y en
+  una rama aparte sin unir hasta su sí. De sus dibujos salen: 3 canciones por persona, turnos encendidos y aprobar apagado, de fábrica.
 - Bouncy Castle (MIT) y ZXing (Apache 2.0), con su crédito en Acerca de.
 
 ## Qué debes conectar
@@ -190,12 +193,29 @@ A suena y B controla, **sin** compartir la biblioteca.
 - **Del Motorola al LG no sonaba** (23 dic 2026). Se actualizó el Motorola antes que el LG; el LG, con la app anterior, copió la biblioteca sin la fecha
   de los archivos y anotó que estaba al día. Ahora, cuando `FichaBiblioteca` guarda un dato nuevo hay que subir `TablasRed.LECTOR`: se copia todo otra vez.
 
+- **A veces no mandaba la canción con el teléfono suspendido** (27 dic 2026, Andrew). No se ha repetido en un teléfono: las causas salen de leer el código.
+  La CPU solo se sostenía con alguien ya conectado, así que tras un corte el teléfono se dormía sin alcanzar a contestar al que volvía; y quien escuchaba
+  esperaba cada vez más entre llamadas, hasta 5 minutos. Además, desde Android 14 el sostén del Wi-Fi (`WIFI_MODE_FULL_HIGH_PERF`) solo vale con la pantalla
+  encendida (documentación de Android), y no hay otro. Ahora la CPU se sostiene mientras vive el servicio, se llama cada 15 s como mucho, y pedir una
+  canción recién cortada la conexión llama ya.
+- **Al desconectarse seguía buscando sin fin** (27 dic 2026, Andrew), con su notificación. Ahora descansa (`Nodo.SIN_NADIE_MS`). Comprobado en la PC.
+
 ## Pendientes
 
 Anotados por Andrew el 24 dic 2026.
 
 ### Por probar
 
+- [ ] **Modo fiesta** (0.15.0), con dos teléfonos o más y esta misma APK en todos:
+  - Empezar una fiesta con algo sonando y con el reproductor vacío; entrar con el QR y con el código, dos invitados a la vez.
+  - Poner una de su música y una de «Mi teléfono»; apagar la pantalla del invitado antes de que le toque.
+  - Turnos con dos invitados, el límite, aprobar, quitar y sacar a alguien. Con mixta y con el candado puestos.
+  - Terminar: lo que mandaron se va de la fila (la que suena acaba) y los teléfonos no quedan en «Mis teléfonos».
+  - Que otro teléfono lea el QR de la invitación compartida, en GIF y en imagen, después de pasar por WhatsApp.
+- [ ] **Lo corregido el 27 dic 2026** (0.14.2), en los dos teléfonos:
+  - A comparte, con la pantalla apagada 15 minutos o más y sin cargar; desde B, tocar canciones que no estén en la caché.
+  - Apagar el Wi-Fi de B unos 30 segundos y encenderlo, con A suspendido: vuelve en segundos.
+  - Desconectar o cerrar la app en B: en A la notificación se va sola a los 5 minutos, y vuelve a buscar al abrir Nepantla.
 - [ ] **Lo corregido el 25 dic 2026**, comprobado en la PC y no en un teléfono:
   - Enviar y recibir entre los dos: recibir archivos lo decide este teléfono, y lo que se deja de compartir se cancela.
   - «Conservar» una canción prestada, y controlar con y sin biblioteca.
@@ -213,9 +233,15 @@ Anotados por Andrew el 24 dic 2026.
 
 ## Límites
 
+- **Fiesta: caben 20 teléfonos** entre los invitados y los que ya estaban emparejados.
+- **Fiesta: el código es el mismo hasta que termina**, porque es para todos. Los intentos malos siguen contados: tras varios hay que esperar.
+- **Fiesta: solo se busca en la música de ese teléfono**, no en la que le comparta otro. Las pistas de un `.cue` se ven con su álbum en «Mi teléfono», pero no se mandan.
+- **Fiesta: si se cierra la app de quien toca, se acaba.** Y sola, tras 3 horas sin ningún invitado conectado. Un invitado que no la encuentra en 10 minutos sale.
+- **Fiesta: con «Repetir canción» o «Una y parar»** las de los invitados no sonarían: la pantalla lo avisa y ofrece quitarlo.
 - **Android 10 o posterior**: antes no hay TLS 1.3. En Android 8 y 9 la pantalla lo avisa.
 - **Al reiniciar el teléfono, o si Android cierra la app**, hay que abrirla una vez: desde el fondo no podría hacer sonar nada.
-- **Con alguien conectado**, la CPU y el Wi-Fi no se duermen. Falta medir la batería (Pendientes).
+- **Con alguien conectado, y hasta 5 minutos después**, la CPU no se duerme. Falta medir la batería (Pendientes).
+- **Tras 5 minutos sin nadie, un teléfono deja de contestar**: para que el otro lo encuentre hay que abrir Nepantla en él.
 - **Un teléfono ya emparejado que se soltó** aparece en la lista: al tocarlo la pantalla pide el código, pero entra con cualquiera,
   porque ya se conoce su llave. Para quitarle el paso está «Olvidar».
 - **Repetidas: salen una vez si son del mismo álbum**, con el mismo título y artista y hasta 2 s de diferencia. En otro álbum (un sencillo, un

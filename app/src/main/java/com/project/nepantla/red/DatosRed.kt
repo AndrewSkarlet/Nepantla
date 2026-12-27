@@ -22,15 +22,17 @@ data class DatosRed(
     val controlable: Boolean = false,
     // Paso mis canciones pero no quiero ver las del otro
     val soloCompartir: Boolean = false,
-    val emparejados: List<Emparejado> = emptyList()
+    val emparejados: List<Emparejado> = emptyList(),
+    // Hay una fiesta en este teléfono. No se guarda: si la app se cierra, se acabó
+    val fiesta: Boolean = false
 ) {
     // Con esto en false no hay nada escuchando, ni buscando, ni servicio
-    val activo: Boolean get() = encendida && (compartir || controlable || emparejados.any { quieroDe(it).isNotEmpty() })
+    val activo: Boolean get() = encendida && (compartir || controlable || fiesta || emparejados.any { quieroDe(it).isNotEmpty() })
 
     // Controlar incluye ver la música del que suena, para ponerla ahí (Andrew, 24 dic 2026). Se calcula y no se guarda: al dejar el control se va con
     // él. En un solo sentido: el que suena no ve la del control
     fun quieroDe(e: Emparejado): Set<Permiso> = conBiblioteca(e.quiero).let { if (soloCompartir) it - Permiso.BIBLIOTECA else it }
-    fun dejoA(e: Emparejado): Set<Permiso> = conBiblioteca(e.leDejo.filterTo(HashSet()) { encendida && if (it == Permiso.BIBLIOTECA) compartir else controlable })
+    fun dejoA(e: Emparejado): Set<Permiso> = conBiblioteca(e.leDejo.filterTo(HashSet()) { encendida && when (it) { Permiso.BIBLIOTECA -> compartir; Permiso.CONTROL -> controlable; Permiso.FIESTA -> fiesta } })
     private fun conBiblioteca(p: Set<Permiso>) = if (Permiso.CONTROL in p) p + Permiso.BIBLIOTECA else p
 
     // ¿Se reciben los archivos que manda? Lo decide lo que se eligió aquí: se le controla (ver su música va con eso), o los dos se comparten la
@@ -43,6 +45,14 @@ data class DatosRed(
     fun con(e: Emparejado) = copy(emparejados = if (get(e.id) == null) emparejados + e else emparejados.map { if (it.id == e.id) e else it })
     fun sin(id: String) = copy(emparejados = emparejados.filter { it.id != id })
     fun cambiar(id: String, que: (Emparejado) -> Emparejado): DatosRed = get(id)?.let { con(que(it)) } ?: this
+
+    // Los de la fiesta se olvidan al terminar, salvo los que ya estaban emparejados para otra cosa. `sinInvitados`: los de la de aquí;
+    // `sinAnfitriones`: la de otro, a la que se fue
+    fun sinInvitados(cual: (Emparejado) -> Boolean = { true }) = sinFiesta({ Permiso.FIESTA in it.leDejo && cual(it) }) { it.copy(leDejo = it.leDejo - Permiso.FIESTA) }
+    fun sinAnfitriones(cual: (Emparejado) -> Boolean = { true }) =
+        sinFiesta({ (Permiso.FIESTA in it.quiero || Permiso.FIESTA in it.meDeja) && cual(it) }) { it.copy(quiero = it.quiero - Permiso.FIESTA, meDeja = it.meDeja - Permiso.FIESTA) }
+    private fun sinFiesta(cual: (Emparejado) -> Boolean, que: (Emparejado) -> Emparejado) =
+        copy(emparejados = emparejados.mapNotNull { e -> if (!cual(e)) e else que(e).takeIf { it.leDejo.isNotEmpty() || it.meDeja.isNotEmpty() || it.quiero.isNotEmpty() } })
 
     fun aJson(): JSONObject = JSONObject().put("encendida", encendida).put("compartir", compartir).put("controlable", controlable).put("solo_compartir", soloCompartir)
         .put("emparejados", JSONArray(emparejados.map { e ->
@@ -59,7 +69,7 @@ data class DatosRed(
                 e.optString("id").takeIf(::esIdDeTelefono)?.let { id ->
                     Emparejado(id, limpiarNombre(e.optString("nombre")), permisos(e, "le_dejo"), permisos(e, "me_deja"), permisos(e, "quiero"), e.optJSONArray("direcciones").textos())
                 }
-            }.distinctBy { it.id }.take(MAXIMO_EMPAREJADOS))
+            }.distinctBy { it.id }.take(MAXIMO_EMPAREJADOS)).sinInvitados()
         }
 
         fun aJson(p: Set<Permiso>) = JSONArray(p.map { it.clave })

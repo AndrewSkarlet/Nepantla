@@ -94,6 +94,11 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.17.0 Beta" to listOf(
+        "Modo fiesta, en Conectar teléfonos: tu teléfono toca, y tus invitados entran con un QR o un código para poner canciones de tu música o de la suya, y ver la fila.",
+        "Tú decides cuántas puede pedir cada quien, si van por turnos y si las apruebas antes. Al terminar se borra lo que mandaron y los teléfonos se olvidan."
+    ),
+    "Interfaz 0.23.0" to listOf("Las pantallas de la fiesta, animadas: el ajolote con gorro que baila, confeti, y una invitación que se comparte como GIF o como imagen."),
     "Nepantla 0.16.0 Beta" to listOf(
         "Videos musicales: si junto a la canción hay un video con su mismo nombre, el reproductor lo muestra mientras suena. El sonido sigue siendo el de la canción."
     ),
@@ -106,6 +111,14 @@ val NOVEDADES = listOf(
         "Una extensión también puede ser una app aparte: si la instalas, aparece ahí."
     ),
     "Interfaz 0.21.0" to listOf("«Visualizador», en los tres puntos del reproductor. Los temas tienen su propia página en Ajustes."),
+    "Nepantla 0.14.3 Beta" to listOf(
+        "Después de una llamada de más de 10 minutos, la música vuelve sola: Android la había detenido y ya no volvía.",
+        "Si los audífonos pierden el contacto un momento con la pantalla apagada, la música sigue sola, como con la pantalla encendida.",
+        "Si la salida de audio cambia varias veces seguidas, como al conectar Bluetooth, la música insiste hasta un minuto en vez de quedarse en pausa.",
+        "«Exportar reporte» dice por qué se detuvo la música las últimas 40 veces.",
+        "Conectar teléfonos: con la pantalla apagada, el teléfono que comparte sigue despierto para mandar las canciones, y si la conexión se corta vuelve en segundos.",
+        "Al desconectarse ya no se queda buscando: descansa a los 5 minutos sin nadie, o a los 30 segundos si fue a propósito. Al abrir la app busca otra vez."
+    ),
     "Nepantla 0.14.1 Beta" to listOf(
         "La versión rápida de la app ya abre: se cerraba al iniciar.",
         "El temporizador de apagado funciona con la pantalla apagada: ahí nunca pausaba la música. En «Fin de la canción» para justo al terminar, y si escoges otra canción vale para esa.",
@@ -256,7 +269,12 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.41.1" to listOf("Junta los visualizadores con los arreglos del USB directo de la 0.40.2."),
     "Motor 0.41.0" to listOf("Para los visualizadores, mide el volumen de cada canal, las bandas y la velocidad de lo que se oye. El sonido no cambia."),
+    "Motor 0.40.2" to listOf(
+        "En USB directo, una canción ya no se queda quieta si al empezar otra le cambió la frecuencia al DAC. Pasaba muy rara vez, al saltar muy rápido.",
+        "El registro cuenta también los cortes del USB directo que pasan justo cuando empieza la música."
+    ),
     "Motor 0.40.1" to listOf("Al volver a entrar al modo directo después de un cierre de golpe, recuerda el volumen y el reloj que tenía el DAC."),
     "Motor 0.40.0" to listOf("Para la vibración, encuentra también los golpes de la voz o de todo, con más o menos detalle. El sonido no cambia."),
     "Motor 0.39.1" to listOf("Junta la vibración con el registro que dice qué frenó al teléfono en cada corte."),

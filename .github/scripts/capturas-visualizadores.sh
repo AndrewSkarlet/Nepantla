@@ -5,7 +5,7 @@ set -uo pipefail
 PAQUETE=com.project.nepantla
 SALIDA="${SALIDA:-${RUNNER_TEMP:-/tmp}/capturas}"; mkdir -p "$SALIDA"
 MUSICA=$(mktemp -d)
-source "$(dirname "$0")/comun-capturas.sh"
+source "$(dirname "$0")/comun-emulador.sh"
 
 # Bombo a 128 por minuto a la izquierda y más flojo a la derecha, con un acorde y ruido: se tiene que notar en los dos VU
 ffmpeg -v error -f lavfi -i "gradients=s=1200x1200:c0=0xff5a3c:c1=0x2a6bff:x0=0:y0=0:x1=1200:y1=1200:n=2" -frames:v 1 -y "$MUSICA/portada.png"

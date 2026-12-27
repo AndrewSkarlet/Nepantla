@@ -166,6 +166,61 @@ class NodoTest {
         esperar("vuelve", 15_000) { a.conectadoA(b) && b.conectadoA(a) }
     }
 
+    // Se quedaba buscando para siempre, con su notificación
+    @Test
+    fun sin_nadie_un_rato_descansa_y_al_abrir_la_app_vuelve() {
+        val (a, b) = pareja()
+        a.adelanto += Nodo.SIN_NADIE_MS - 10_000
+        Thread.sleep(2_500)
+        assertTrue("con alguien conectado no descansa", a.foto.escuchando && a.conectadoA(b))
+        val g = b.guardado
+        b.close()
+        esperar("se fue") { a.foto.conectados.isEmpty() }
+        Thread.sleep(2_500)
+        assertTrue("un corte se espera, contando desde que se fue", a.foto.escuchando && a.descubridor.buscando)
+        a.nodo.mirar(true)
+        a.adelanto += Nodo.SIN_NADIE_MS + 1_000
+        Thread.sleep(2_500)
+        assertTrue("con la pantalla de conectar a la vista, tampoco", a.foto.escuchando)
+        a.nodo.mirar(false)
+        a.adelanto += Nodo.SIN_NADIE_MS + 1_000
+        esperar("descansa") { !a.foto.escuchando && !a.descubridor.anunciando && !a.descubridor.buscando }
+        assertTrue("sin olvidar nada", a.foto.datos.encendida && a.foto.datos.compartir && a.foto.datos.emparejados.size == 1)
+        val otra = telefono("Cocina", b.identidad, g)
+        a.nodo.despertar()
+        esperar("sin código", 15_000) { a.conectadoA(otra) && otra.conectadoA(a) }
+    }
+
+    @Test
+    fun si_se_despide_descansa_enseguida() {
+        val (a, b) = pareja(Permiso.CONTROL)
+        b.nodo.dejar(Permiso.CONTROL)
+        esperar("se suelta") { a.foto.conectados.isEmpty() }
+        assertTrue("todavía no", a.foto.escuchando)
+        a.adelanto += Nodo.TRAS_DESPEDIRSE_MS + 1_000
+        esperar("descansa") { !a.foto.escuchando && !a.descubridor.anunciando && !a.descubridor.buscando }
+        // Encenderlo otra vez a mano también lo despierta
+        a.nodo.dejarControlar(true)
+        assertTrue(a.foto.escuchando)
+        assertTrue(b.nodo.retomar(a.id, Permiso.CONTROL))
+        esperar("otra vez", 15_000) { b.conectadoA(a) }
+    }
+
+    @Test
+    fun tras_un_corte_pedir_una_cancion_lo_llama_ya() {
+        val (a, b) = pareja(Permiso.CONTROL)
+        a.nodo.alPedirArchivo = { _, _ -> throw ErrorRemoto("NO_ESTA") }
+        // El otro no contesta durante varios intentos: el siguiente queda lejos
+        b.sinSalida = true
+        a.nodo.cortar(b.id)
+        esperar("se nota el corte") { b.foto.conectados.isEmpty() }
+        esperar("varios intentos", 12_000) { b.intentosDeSalir >= 2 }
+        b.sinSalida = false
+        val antes = System.nanoTime()
+        b.nodo.abrirCanal(a.id).close()
+        assertTrue("sin esperar al siguiente intento", System.nanoTime() - antes < 3_000_000_000)
+    }
+
     @Test
     fun apagar_todo_y_encender_recuerda_el_papel_de_cada_uno() {
         val (a, b) = pareja(Permiso.CONTROL)

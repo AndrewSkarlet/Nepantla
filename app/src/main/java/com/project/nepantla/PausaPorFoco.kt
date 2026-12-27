@@ -8,6 +8,9 @@ package com.project.nepantla
 // - una pérdida permanente (otra app de música) no se reanuda;
 // - si se desconectaron los audífonos, no se reanuda sola (la reconexión es de ReconexionSalida);
 // - detener, cola nueva, fin de cola, error o liberar también lo cancelan.
+//
+// Mientras se espera, Media3 lo ve como «reproduciendo, pero callado por el foco» y no como una pausa: a los 10 minutos de
+// una pausa quita el servicio de primer plano, y Android lo cerraba. Al terminar una llamada más larga, la música ya no volvía.
 class PausaPorFoco {
     // Core está en pausa por una pérdida transitoria (y por nada más)
     var activa = false
@@ -19,12 +22,7 @@ class PausaPorFoco {
         if (sonaba) activa = true
     }
 
-    // Se perdió el foco para siempre: la pausa es definitiva hasta que el usuario dé play
-    fun perdidaPermanente() {
-        activa = false
-    }
-
-    // Cualquier otra orden o causa de pausa: usuario (play o pausa), audífonos desconectados,
+    // Se perdió para siempre, o cualquier otra orden o causa de pausa: usuario (play o pausa), audífonos desconectados,
     // detener, cola nueva, fin de cola, error, liberar
     fun cancelar() {
         activa = false
