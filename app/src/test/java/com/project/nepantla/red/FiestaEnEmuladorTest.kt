@@ -105,7 +105,7 @@ class FiestaEnEmuladorTest {
         val e = sala.foto.enlaces.getValue(Permiso.FIESTA)
         // Así ve el emulador a esta PC
         val enlace = e.copy(direcciones = listOf(Direccion(InetAddress.getByName("10.0.2.2"), e.direcciones.first().puerto))).texto()
-        File(carpeta, "enlace.tmp").apply { writeText(enlace.replace("&", "\\&")) }.renameTo(File(carpeta, "enlace"))
+        File(carpeta, "enlace.tmp").apply { writeText(enlace) }.renameTo(File(carpeta, "enlace"))
         esperar("que entre", 120_000) { a.gente().isNotEmpty() }
         println("Fiesta: entró ${a.gente().values}")
         fila.pedir("otro", 40, mias[39]); a.contar(suena())
