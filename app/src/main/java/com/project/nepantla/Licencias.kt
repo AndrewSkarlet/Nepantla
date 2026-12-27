@@ -244,6 +244,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "Las demás extensiones son aplicaciones aparte, aunque Nepantla las muestre y las abra. Cada una tiene su autor, sus permisos y su propia política de privacidad.",
         "Instalar y usar una extensión es responsabilidad de quien la instala. Nepantla no las revisa ni responde por lo que hagan, por lo que descarguen ni por los datos que recojan.",
         "Nepantla no les presta sus permisos ni les entrega tu biblioteca, tu historial o tus listas. Una extensión puede hacer lo que tú le permitas en Android, igual que cualquier otra aplicación.",
+        "Están apagadas hasta que las activas. Antes, Nepantla te enseña quién firmó la extensión y qué permisos pide, y vuelve a preguntarte si cambia la firma. Eso te ayuda a decidir, pero no detecta programas maliciosos. En tu teléfono se guarda cuáles activaste y la huella de su firma.",
         "Antes de instalar una, comprueba quién la hizo y qué permisos pide. Puedes quitarle permisos o desinstalarla desde los ajustes de Android."
     ),
     "Lo que compartes" to listOf(

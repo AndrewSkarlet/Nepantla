@@ -27,6 +27,7 @@ import java.io.File
 //  · Las que trae la app: visualizadores. Se encienden y se apagan, y de fábrica están apagadas.
 //  · Las de otras apps: cada una es una APK aparte con una pantalla que responde a ACCION_EXTENSION. Nepantla la enseña y la
 //    abre, y no le da ningún permiso: solo puede hacer lo que Android le deje a ella. Cómo se hace una: docs/EXTENSIONES.md.
+//    Está apagada hasta que la persona la acepta viendo quién la firmó y qué pide (FirmaDeExtension.kt).
 
 const val ACCION_EXTENSION = "com.project.nepantla.EXTENSION"
 
@@ -36,12 +37,16 @@ enum class Visualizador(val clave: String, val titulo: String, val detalle: Stri
     BANDAS("bandas", "Bandas", "Barras que suben y bajan, de los graves a los agudos", R.drawable.ic_equalizer)
 }
 
-class ExtensionExterna(val nombre: String, val detalle: String?, val componente: ComponentName)
+// `firma` null = no se pudo leer: así no se puede aceptar
+class ExtensionExterna(val nombre: String, val detalle: String?, val componente: ComponentName, val firma: FirmaDeExtension?, val permisos: List<PermisoPedido>)
 
 object Extensiones {
     const val CLAVE = "extensiones_encendidas"
+    const val CLAVE_ACEPTADAS = "extensiones_aceptadas"
 
     private var encendidas by mutableStateOf(emptySet<String>())
+    // Las de otras apps: paquete → la huella de la firma que se aceptó
+    private var aceptadas by mutableStateOf(emptyMap<String, String>())
     private var prefs: SharedPreferences? = null
 
     // En el orden de la app, no en el que se encendieron
@@ -52,6 +57,7 @@ object Extensiones {
         val p = context.applicationContext.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
         prefs = p
         encendidas = p.getStringSet(CLAVE, null)?.toSet().orEmpty()
+        aceptadas = leerAceptadas(p.getStringSet(CLAVE_ACEPTADAS, null).orEmpty())
     }
 
     fun encendida(v: Visualizador): Boolean = v.clave in encendidas
@@ -59,6 +65,17 @@ object Extensiones {
     fun cambiar(v: Visualizador, si: Boolean) {
         encendidas = if (si) encendidas + v.clave else encendidas - v.clave
         prefs?.edit()?.putStringSet(CLAVE, encendidas)?.apply()
+    }
+
+    fun confianza(e: ExtensionExterna): Confianza = confianzaEn(aceptadas[e.componente.packageName], e.firma?.huella)
+
+    fun aceptar(e: ExtensionExterna) { e.firma?.let { guardarAceptadas(aceptadas + (e.componente.packageName to it.huella)) } }
+
+    fun apagar(e: ExtensionExterna) = guardarAceptadas(aceptadas - e.componente.packageName)
+
+    private fun guardarAceptadas(nuevas: Map<String, String>) {
+        aceptadas = nuevas
+        prefs?.edit()?.putStringSet(CLAVE_ACEPTADAS, nuevas.map { (paquete, huella) -> "$paquete=$huella" }.toSet())?.apply()
     }
 
     // Las instaladas que se anuncian como extensión. Bloqueante
@@ -71,7 +88,10 @@ object Extensiones {
                 .map { r ->
                     val a = r.activityInfo
                     val detalle = if (a.descriptionRes != 0) pm.getText(a.packageName, a.descriptionRes, a.applicationInfo)?.toString() else null
-                    ExtensionExterna(recortar(r.loadLabel(pm).toString(), 60), detalle?.let { recortar(it, 160) }, ComponentName(a.packageName, a.name))
+                    ExtensionExterna(
+                        recortar(r.loadLabel(pm).toString(), 60), detalle?.let { recortar(it, 160) }, ComponentName(a.packageName, a.name),
+                        firmaDe(pm, a.packageName), permisosDe(pm, a.packageName)
+                    )
                 }.sortedBy { it.nombre.lowercase() }
         }.getOrDefault(emptyList())
     }
@@ -79,8 +99,10 @@ object Extensiones {
     // El nombre lo pone otra app: ni varios renglones ni uno larguísimo
     internal fun recortar(texto: String, maximo: Int): String = texto.replace(Regex("""\s+"""), " ").trim().let { if (it.length <= maximo) it else it.take(maximo - 1) + "…" }
 
+    // La firma se mira otra vez: pudieron cambiar la app con esta lista a la vista
     fun abrir(context: Context, e: ExtensionExterna): Boolean =
-        runCatching { context.startActivity(Intent(ACCION_EXTENSION).setComponent(e.componente)) }.isSuccess
+        confianzaEn(aceptadas[e.componente.packageName], firmaDe(context.packageManager, e.componente.packageName)?.huella) == Confianza.ACEPTADA &&
+            runCatching { context.startActivity(Intent(ACCION_EXTENSION).setComponent(e.componente)) }.isSuccess
 }
 
 // La imagen del visualizador: una copia, para no depender de que la original siga en su lugar

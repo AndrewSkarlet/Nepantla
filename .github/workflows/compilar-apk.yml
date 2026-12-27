@@ -18,7 +18,7 @@ on:
       capturas:
         description: 'Además, recorrer la app con música generada y dejar capturas en el registro'
         type: choice
-        options: ['no', temas, visualizadores, video, fiesta]
+        options: ['no', temas, visualizadores, video, fiesta, extensiones]
         default: 'no'
       llamada:
         description: 'Además, probar que la música sigue después de una llamada de 11 minutos (tarda unos 25)'
@@ -242,7 +242,7 @@ jobs:
 
       - name: Abrirla
         env:
-          GUION: ${{ inputs.llamada && '.github/scripts/llamada-larga.sh' || inputs.capturas == 'temas' && '.github/scripts/capturas.sh' || inputs.capturas == 'visualizadores' && '.github/scripts/capturas-visualizadores.sh' || inputs.capturas == 'video' && '.github/scripts/capturas-video.sh' || inputs.capturas == 'fiesta' && '.github/scripts/fiesta.sh' || '' }}
+          GUION: ${{ inputs.llamada && '.github/scripts/llamada-larga.sh' || inputs.capturas == 'temas' && '.github/scripts/capturas.sh' || inputs.capturas == 'visualizadores' && '.github/scripts/capturas-visualizadores.sh' || inputs.capturas == 'video' && '.github/scripts/capturas-video.sh' || inputs.capturas == 'extensiones' && '.github/scripts/capturas-extensiones.sh' || inputs.capturas == 'fiesta' && '.github/scripts/fiesta.sh' || '' }}
         run: bash .github/scripts/abrir-en-emulador.sh "$(find "$RUNNER_TEMP/apk" -name '*.apk' | head -1)" "$GUION"
 
   # Solo a mano (pestaña Actions › Compilar APK › Run workflow)

@@ -1,6 +1,7 @@
 # Cómo hacer una extensión para Nepantla
 
-Una extensión es **una app aparte**, con su propia APK. Nepantla la encuentra si está instalada, la enseña en Ajustes › Extensiones y la abre al tocarla.
+Una extensión es **una app aparte**, con su propia APK. Nepantla la encuentra si está instalada y la enseña en Ajustes › Extensiones, apagada. Cuando la persona la activa, se abre
+al tocarla.
 
 ## Lo único obligatorio
 
@@ -22,6 +23,11 @@ Una pantalla (`Activity`) que responda a la acción `com.project.nepantla.EXTENS
 - `android:label` es el nombre que se ve en la lista. Se corta a 60 letras.
 - `android:description` dice qué hace, en una frase. Tiene que ser un recurso (`@string/…`); se corta a 160.
 - `android:exported="true"`, o Android no deja que Nepantla la abra.
+
+## Lo que ve la persona antes de activarla
+
+Desde Nepantla 0.20.0: el nombre que lleva tu llave (`CN` y `O` del certificado), su huella, y los permisos que pide tu app, con el nombre que les pone Android. **Pon tu nombre al crear
+la llave**, y no pidas permisos de más. Si un día firmas con otra llave, Nepantla vuelve a preguntar.
 
 ## Qué puede hacer
 
@@ -55,7 +61,7 @@ código de Nepantla. Lo que conviene mirar:
 1. En Android Studio, crea un proyecto vacío, o copia el ejemplo.
 2. Pon **tu propio** `applicationId`: Android no deja instalar dos apps con el mismo, y nadie más debe usar `com.project.nepantla`.
 3. Agrega a tu pantalla el `intent-filter` de arriba, con su nombre y su descripción.
-4. Instálala y ábrela desde Nepantla, en Ajustes › Extensiones.
+4. Instálala y ábrela desde Nepantla, en Ajustes › Extensiones: ahí se activa.
 
 ## Empaquetarla
 
