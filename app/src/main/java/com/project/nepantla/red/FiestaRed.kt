@@ -92,8 +92,9 @@ class FiestaRed(
         }
         val estan = f.conectados.filter { (id, _) -> f.datos[id]?.let { Permiso.FIESTA in f.datos.dejoA(it) } == true }.keys
         if (estan.isNotEmpty()) p.sinNadieDesde = ahora()
-        // El que se fue o lo sacaron. Quien solo se desconectó sigue: quizá se le apagó la pantalla
-        for (id in p.anfitrion.gente().keys) if (f.datos[id]?.let { Permiso.FIESTA in f.datos.dejoA(it) } != true) p.anfitrion.seFue(id, sacado = echados.remove(id))
+        // El que se fue o lo sacaron. Quien solo se desconectó sigue: quizá se le apagó la pantalla. Se le pregunta al Nodo y no a la foto: esta
+        // pudo esperar su turno, y uno que acaba de entrar y ya saludó no sale en ella (se quedaba fuera de la fiesta, y su canción también)
+        for (id in p.anfitrion.gente().keys) if (nodo?.let { Permiso.FIESTA in it.leDejo(id) } != true) p.anfitrion.seFue(id, sacado = echados.remove(id))
         _estado.update {
             it.copy(propia = (it.propia ?: FiestaPropia()).copy(codigo = f.codigos[Permiso.FIESTA], qr = f.enlaces[Permiso.FIESTA]?.texto(), nombre = nombre(), invitados = invitados(p), conectados = estan, ajustes = p.fila.ajustes))
         }
