@@ -29,12 +29,15 @@ adb install -r -g "$APK"
 adb logcat -c
 adb shell am start -W -n "$PAQUETE/.MainActivity"
 sleep 20
-CAIDA=$(adb logcat -d -b crash)
-if [ -n "$(echo "$CAIDA" | grep -v '^-' || true)" ] || [ -z "$(adb shell pidof "$PAQUETE" || true)" ]; then
+# Solo lo de Nepantla: en el emulador también se caen otras apps (la de Google, al arrancar)
+CAIDA=$(adb logcat -d -b crash | grep -E "Process: $PAQUETE|>>> $PAQUETE" || true)
+if [ -n "$CAIDA" ] || [ -z "$(adb shell pidof "$PAQUETE" || true)" ]; then
   echo "::error::La app se cerró al iniciar"
-  echo "$CAIDA" | tail -150
+  adb logcat -d -b crash | tail -150
   adb logcat -d | grep -E "AndroidRuntime|$PAQUETE|DEBUG  " | tail -80
   exit 1
 fi
+# Con el motor sin cargar, la app abre igual y avisa al tocar play
+adb logcat -d -s NepantlaMotor | head -20 || true
 echo "La app sigue abierta a los 20 segundos"
 if [ -n "$GUION" ]; then bash "$GUION"; fi

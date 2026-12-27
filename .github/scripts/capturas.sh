@@ -71,6 +71,6 @@ for tema in $TEMAS; do
   adb shell input swipe 540 1800 540 700 400; sleep 2; captura "$tema-6-album-abajo"
 done
 case " $TEMAS " in *" nepantlafy "*) abrir_con nepantlafy true; captura "nepantlafy-7-claro" ;; esac
-if [ -z "$(adb shell pidof $PAQUETE)" ] || [ -n "$(adb logcat -d -b crash | grep -v '^-')" ]; then
+if [ -z "$(adb shell pidof $PAQUETE)" ] || [ -n "$(adb logcat -d -b crash | grep -E "Process: $PAQUETE|>>> $PAQUETE")" ]; then
   echo "::error::La app se cerró durante el recorrido"; adb logcat -d -b crash | tail -80; exit 1
 fi
