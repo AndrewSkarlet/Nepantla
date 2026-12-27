@@ -36,7 +36,7 @@ AJUSTES=/data/data/$PAQUETE/shared_prefs/nepantla_ajustes.xml
 ajustar() { # texto|boolean clave valor
   local linea="<string name=\"$2\">$3</string>"
   [ "$1" = texto ] || linea="<boolean name=\"$2\" value=\"$3\" />"
-  adb shell cat $AJUSTES | tr -d '\r' | grep -v "name=\"$2\"" | sed "s#</map>#$linea</map>#" > "$MUSICA/ajustes.xml"
+  adb shell cat $AJUSTES | tr -d '\r' | grep -v "name=\"$2\"" | sed "s#</map>#$linea\n</map>#" > "$MUSICA/ajustes.xml"
   adb push "$MUSICA/ajustes.xml" /data/local/tmp/ajustes.xml > /dev/null
   # Con cat el archivo sigue siendo de la app: uno nuevo sería de root, y no lo podría leer
   adb shell "cat /data/local/tmp/ajustes.xml > $AJUSTES"
@@ -56,7 +56,14 @@ adb shell input tap $EN_MEDIO; sleep 3; adb shell input tap $IMAGEN; sleep 10; c
 tocar "Photo taken"; sleep 12; captura "imagen-escogida"
 adb shell input tap $EN_MEDIO; sleep 3; adb shell input tap $OPCIONES; sleep 8; captura "opciones"
 cerrar_app; adb shell rm -f /data/data/$PAQUETE/files/visualizador.jpg
-for t in CHISPAS LLUVIA ARENA NIEVE; do
+# «Siempre activado»: en el reproductor, con los controles y a los 5 segundos sin ellos
+ajustar boolean visual_siempre true
+for v in imagen agujero; do
+  ajustar texto visual_ultimo $v; abrir_reproductor; captura "siempre-$v-1"; sleep 12; captura "siempre-$v-2"
+  adb shell input tap $EN_MEDIO; sleep 3; captura "siempre-$v-3-tocado"; [ $v = agujero ] || cerrar_app
+done
+cerrar_app; ajustar boolean visual_siempre false
+for t in LLUVIA ARENA NIEVE; do
   ajustar texto visual_particulas $t; abrir_visualizador; sleep 12; captura "particulas-$t"; cerrar_app
 done
 for v in agujero bandas; do
@@ -66,13 +73,6 @@ done
 # Un atrás avisa; el segundo sale
 adb shell input keyevent KEYCODE_BACK; sleep 2; captura "atras-1"; sleep 4
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 5; captura "atras-2"
-cerrar_app
-# «Siempre activado»: en el reproductor, con los controles y a los 5 segundos sin ellos
-ajustar boolean visual_siempre true
-for v in imagen agujero; do
-  ajustar texto visual_ultimo $v; abrir_reproductor; captura "siempre-$v-1"; sleep 12; captura "siempre-$v-2"
-  adb shell input tap $EN_MEDIO; sleep 3; captura "siempre-$v-3-tocado"; [ $v = agujero ] || cerrar_app
-done
 if [ -z "$(adb shell pidof $PAQUETE)" ] || [ -n "$(adb logcat -d -b crash | grep -E "Process: $PAQUETE|>>> $PAQUETE")" ]; then
   echo "::error::La app se cerró durante el recorrido"; adb logcat -d -b crash | tail -80; exit 1
 fi

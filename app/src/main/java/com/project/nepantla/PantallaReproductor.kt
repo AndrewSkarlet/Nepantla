@@ -1172,7 +1172,8 @@ private fun PantallaDeSoloVer(encendida: Boolean, sinBarras: Boolean) {
         vista.keepScreenOn = encendida
         onDispose { vista.keepScreenOn = false }
     }
-    if (sinBarras) DisposableEffect(vista) {
+    // También al volver a la app: Android las deja puestas
+    if (sinBarras) DisposableEffect(vista, androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused) {
         val barras = (vista.context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, vista) }
         barras?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         barras?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())

@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -216,13 +217,16 @@ private fun PantallaLimpiaYEncendida() {
             layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-        ventana?.let {
-            WindowCompat.getInsetsController(it, vista).apply {
-                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                hide(WindowInsetsCompat.Type.systemBars())
-            }
-        }
         onDispose { vista.keepScreenOn = false }
+    }
+    // Al volver de las fotos o de cerrar la hoja de opciones, Android las deja puestas: se esconden cada vez que esta ventana vuelve a estar al frente
+    val alFrente = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(vista, alFrente) {
+        val ventana = generateSequence(vista.parent) { it.parent }.filterIsInstance<DialogWindowProvider>().firstOrNull()?.window
+        if (alFrente && ventana != null) WindowCompat.getInsetsController(ventana, vista).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
     }
 }
 
