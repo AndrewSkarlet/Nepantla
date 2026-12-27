@@ -16,8 +16,8 @@ abrir_con ninguno false
 tocar "Biblioteca" && tocar "Canciones" && tocar "Canción número 1"
 tocar "Ajustes" && tocar "Conectar teléfonos" && tocar "Modo fiesta" && captura "fiesta-1-pestana"
 tocar "Empezar una fiesta"; sleep 4; captura "fiesta-2-empieza"
-adb shell uiautomator dump /sdcard/v.xml > /dev/null 2>&1; adb pull /sdcard/v.xml "$SALIDA/v.xml" > /dev/null
-CODIGO=$(grep -oE 'Código [0-9]( [0-9]){5}' "$SALIDA/v.xml" | tr -cd '0-9')
+CODIGO=""
+for _ in 1 2 3 4 5 6 7 8; do ver && CODIGO=$(grep -oE 'Código [0-9]( [0-9]){5}' "$SALIDA/v.xml" | tr -cd '0-9'); [ -n "$CODIGO" ] && break; sleep 1; done
 [ ${#CODIGO} = 6 ] || terminar "Sin código en la pantalla"
 adb shell ip -4 addr | grep inet
 adb emu redir add tcp:47815:47815

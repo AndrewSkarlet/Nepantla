@@ -8,12 +8,16 @@ captura() {
   ffmpeg -v error -i "$SALIDA/$1.png" -vf scale=420:-1 -q:v 5 -y "$SALIDA/$1.jpg"
   echo "INICIO_CAPTURA $1"; base64 -w 2000 "$SALIDA/$1.jpg"; echo "FIN_CAPTURA"
 }
+# Lo que hay en la pantalla, en $SALIDA/v.xml. Se borra antes: si uiautomator falla, el de la vez pasada diría lo que ya no está
+ver() {
+  rm -f "$SALIDA/v.xml"; adb shell "rm -f /sdcard/v.xml; uiautomator dump /sdcard/v.xml" > "$SALIDA/v.txt" 2>&1
+  adb pull /sdcard/v.xml "$SALIDA/v.xml" > /dev/null 2>&1
+}
 # Toca lo que tenga ese texto o esa descripción. Con algo que se mueve sin parar, uiautomator puede no contestar: se intenta varias veces
 tocar() {
   local punto=""
-  for _ in 1 2 3 4; do
-    adb shell uiautomator dump /sdcard/v.xml > /dev/null 2>&1
-    adb pull /sdcard/v.xml "$SALIDA/v.xml" > /dev/null 2>&1
+  for _ in 1 2 3 4 5 6 7 8; do
+    ver || { sleep 1; continue; }
     punto=$(python3 - "$SALIDA/v.xml" "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 try: raiz = ET.parse(sys.argv[1]).getroot()
@@ -29,7 +33,9 @@ PY
     [ -n "$punto" ] && break
     sleep 2
   done
-  if [ -z "$punto" ]; then echo "No encontré «$1»"; captura "no-encontre-$RANDOM"; return 1; fi
+  if [ -z "$punto" ]; then
+    echo "No encontré «$1». uiautomator dijo: $(cat "$SALIDA/v.txt"). Había: $(grep -oE '(text|content-desc)="[^"]+"' "$SALIDA/v.xml" 2> /dev/null | cut -d'"' -f2 | tr '\n' '|')"
+    captura "no-encontre-$RANDOM"; return 1; fi
   # shellcheck disable=SC2086
   adb shell input tap $punto; sleep 3
 }
