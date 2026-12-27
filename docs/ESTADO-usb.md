@@ -130,6 +130,8 @@ En Ajustes › Audio y salida. **Sin probar en un teléfono.**
 - **Si otra canción le cambia la frecuencia al DAC antes de que esta empiece** (motor 0.40.2, 27 dic 2026), la vuelve a poner; si no puede, lo dice y la app reabre la salida. Antes se
   quedaba quieta 8 s, sin error, hasta que se saltaba. Además, una sesión a la que ya le pidieron parar no abre la salida. Probado con un DAC simulado, no en un teléfono.
 - Tras cambiar la frecuencia se pone otra vez el volumen, antes de mandar nada: un DAC puede volver a su máximo. Si no obedece, no suena.
+- **Qué es un corte** (motor 0.40.2, 27 dic 2026): que Nepantla tarde más de lo que había en camino con el envío anterior. Antes se comparaba siempre con 200 ms, y al empezar la música
+  solo van 50: una traba ahí no se contaba. Solo cambia la cuenta, no el sonido. Probado con un DAC simulado.
 - **En pausa larga** no se manda nada.
 - **Registro**, en Nepantla Depuración y en su reporte: formato, búfer, paquetes perdidos, veces que el DAC se quedó sin música y lo más que tardó un envío.
 - **Si la app se cierra de golpe con el modo encendido** (Andrew, 26 dic 2026, en el Motorola): al abrirla y volver a activarlo, sí suena. Cuadra con lo de arriba: el directo no pasa por

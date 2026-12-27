@@ -245,7 +245,8 @@ val NOVEDADES = listOf(
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
     "Motor 0.40.2" to listOf(
-        "En USB directo, una canción ya no se queda quieta si al empezar otra le cambió la frecuencia al DAC. Pasaba muy rara vez, al saltar muy rápido."
+        "En USB directo, una canción ya no se queda quieta si al empezar otra le cambió la frecuencia al DAC. Pasaba muy rara vez, al saltar muy rápido.",
+        "El registro cuenta también los cortes del USB directo que pasan justo cuando empieza la música."
     ),
     "Motor 0.40.1" to listOf("Al volver a entrar al modo directo después de un cierre de golpe, recuerda el volumen y el reloj que tenía el DAC."),
     "Motor 0.40.0" to listOf("Para la vibración, encuentra también los golpes de la voz o de todo, con más o menos detalle. El sonido no cambia."),

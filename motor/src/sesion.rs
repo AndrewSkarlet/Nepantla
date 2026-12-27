@@ -1714,7 +1714,7 @@ impl Vigia {
                     Some(c) => {
                         let dato = |x: Option<u32>| x.map_or("no se sabe".to_string(), |n| n.to_string());
                         format!("El DAC se quedó sin música ({nuevos} {}): Nepantla tardó {} ms en mandarle más, y tenía para {}. Milisegundos sin turno de CPU: {}. Lecturas de memoria: {}",
-                            if nuevos == 1 { "vez" } else { "veces" }, c.espera_ms, crate::usb::exclusivo::BUFER_MS, dato(c.sin_turno_ms), dato(c.lecturas_de_memoria))
+                            if nuevos == 1 { "vez" } else { "veces" }, c.espera_ms, c.tenia_ms, dato(c.sin_turno_ms), dato(c.lecturas_de_memoria))
                     }
                     None => format!("{quien} reporta {nuevos} subdesbordamientos nuevos"),
                 };
@@ -3940,7 +3940,7 @@ mod pruebas {
         struct Flujo(i32);
         impl crate::salida::FlujoActivo for Flujo {
             fn subdesbordamientos_backend(&self) -> Option<i32> { Some(self.0) }
-            fn ultimo_corte(&self) -> Option<crate::salida::Corte> { Some(crate::salida::Corte { espera_ms: 263, sin_turno_ms: Some(240), lecturas_de_memoria: None }) }
+            fn ultimo_corte(&self) -> Option<crate::salida::Corte> { Some(crate::salida::Corte { espera_ms: 263, tenia_ms: 55, sin_turno_ms: Some(240), lecturas_de_memoria: None }) }
         }
         let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
         s.fijar_plan(Some(PlanSalida { frecuencias_dac: vec![48_000], ..Default::default() }));
@@ -3948,7 +3948,7 @@ mod pruebas {
         let mut v = Vigia::nuevo();
         for cortes in [2, 2, 0, 1] { v.revisar_ya(&s, Some(&Flujo(cortes)), 0); }
         let textos: Vec<_> = registro().de_sesion(s.id).iter().filter(|e| e.codigo == codigo::SUBDESBORDAMIENTO_SISTEMA).map(|e| e.descripcion.clone()).collect();
-        assert_eq!(textos, ["2 veces", "1 vez"].map(|n| format!("El DAC se quedó sin música ({n}): Nepantla tardó 263 ms en mandarle más, y tenía para 200. Milisegundos sin turno de CPU: 240. Lecturas de memoria: no se sabe")));
+        assert_eq!(textos, ["2 veces", "1 vez"].map(|n| format!("El DAC se quedó sin música ({n}): Nepantla tardó 263 ms en mandarle más, y tenía para 55. Milisegundos sin turno de CPU: 240. Lecturas de memoria: no se sabe")));
         let f = s.foto();
         assert_eq!((f["backend"].as_str(), s.ruta_salida()["ruta"].as_str()), (Some("USB_EXCLUSIVO"), Some("USB_EXCLUSIVO")));
         assert!(!f["metricas"].to_string().contains("AAudio"), "{}", f["metricas"]);

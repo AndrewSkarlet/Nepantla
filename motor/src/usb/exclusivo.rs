@@ -489,11 +489,11 @@ impl Testigo {
     }
 
     /// Cuenta desde la última lectura: hasta medio segundo antes del corte
-    fn corte(&mut self, espera_ms: u32) -> Corte {
+    fn corte(&mut self, espera_ms: u32, tenia_ms: u32) -> Corte {
         let (antes, ahora) = (self.antes, self.leer());
         (self.antes, self.envios) = (ahora, 0);
         let mas = |a: Option<u64>, b: Option<u64>| Some(b?.saturating_sub(a?).min(u32::MAX as u64) as u32);
-        Corte { espera_ms, sin_turno_ms: mas(antes.0, ahora.0), lecturas_de_memoria: mas(antes.1, ahora.1) }
+        Corte { espera_ms, tenia_ms, sin_turno_ms: mas(antes.0, ahora.0), lecturas_de_memoria: mas(antes.1, ahora.1) }
     }
 }
 
@@ -522,7 +522,8 @@ fn bombear(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, lect
     let (mut en_camino, mut callados) = (0, 0);
     // Los últimos envíos que fueron puro silencio
     let mut en_silencio = 0;
-    let mut ultimo = None::<Instant>;
+    // Cuándo salió el último envío, y para cuántos ms había en camino con él
+    let mut ultimo = None::<(Instant, u32)>;
     let mut testigo = Testigo::nuevo();
     loop {
         let termina = parar.load(Relaxed) || !e.vivo.load(Relaxed);
@@ -546,18 +547,21 @@ fn bombear(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, lect
             if roto { compartido.metricas.errores_salida.fetch_add(1, Relaxed); compartido.error_backend.store(crate::salida::ERROR_BACKEND_PANICO, Relaxed); }
             // SAFETY: los `suyos` bytes caben en `datos`, y cualquier i32 se puede leer como bytes
             let bytes = unsafe { std::slice::from_raw_parts(datos.as_ptr().cast::<u8>(), suyos) };
+            // Antes de mandar: lo que se trabe ahí dentro también cuenta
+            let ahora = Instant::now();
             if anchos.is_empty() { iso.enviar(&largos, bytes)?; } else {
                 ensanchar(bytes, &mut anchos[..muestras * 4]);
                 iso.enviar(&largos, &anchos[..muestras * 4])?;
             }
             en_camino += 1;
-            // Con todos en camino hay `BUFER_MS`: si pasó más desde el envío anterior, el DAC se quedó sin nada. Si lo anterior era silencio, no se oyó
-            let antes = ultimo.replace(Instant::now()).filter(|_| en_silencio == 0);
+            // Si pasó más de lo que había en camino con el envío anterior, el DAC se quedó sin nada. Al empezar la música aún no hay `BUFER_MS`.
+            // Si lo anterior era silencio, no se oyó
+            let antes = ultimo.replace((ahora, en_camino as u32 * ENVIO_MS)).filter(|_| en_silencio == 0);
             en_silencio = if bytes.iter().all(|b| *b == 0) { en_silencio + 1 } else { 0 };
-            if let Some(espera) = antes.map(|u| u.elapsed().as_millis() as u32) {
+            if let Some((espera, tenia)) = antes.map(|(u, tenia)| (ahora.duration_since(u).as_millis() as u32, tenia)) {
                 e.peor_espera_ms.fetch_max(espera, Relaxed);
                 // Antes que la cuenta: quien la ve subir lee este
-                if espera > BUFER_MS { *e.corte.lock().unwrap_or_else(|p| p.into_inner()) = Some(testigo.corte(espera)); e.vaciados.fetch_add(1, Release); }
+                if espera > tenia { *e.corte.lock().unwrap_or_else(|p| p.into_inner()) = Some(testigo.corte(espera, tenia)); e.vaciados.fetch_add(1, Release); }
             }
             testigo.pasar();
         }

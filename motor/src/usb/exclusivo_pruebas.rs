@@ -248,6 +248,46 @@ fn solo_es_un_corte_si_se_acaba_lo_que_iba_en_camino() {
     }
 }
 
+/// Al empezar la música solo van los 50 ms del silencio: una traba de 120 ms ahí sí deja al DAC sin nada, y ya con los 200 ms no
+#[test]
+fn un_corte_al_empezar_la_musica_tambien_se_cuenta() {
+    /// Gasta un envío cada 5 ms, como un DAC. La música empieza en el envío 31, y el `traba` tarda `tarda` ms
+    struct Ritmico<'a> { c: &'a Compartido, parar: &'a AtomicBool, traba: usize, tarda: u64, enviados: usize, terminan: VecDeque<Instant>, ultimo: Instant }
+    impl Isocrono for Ritmico<'_> {
+        fn enviar(&mut self, _: &[u32], _: &[u8]) -> Result<(), Perdido> {
+            self.enviados += 1;
+            if self.enviados == self.traba { std::thread::sleep(Duration::from_millis(self.tarda)); }
+            self.ultimo = self.ultimo.max(Instant::now()) + Duration::from_millis(ENVIO_MS as u64);
+            self.terminan.push_back(self.ultimo);
+            if self.enviados == 30 { self.c.listo.store(true, Relaxed); }
+            if self.enviados == 100 { self.parar.store(true, Relaxed); }
+            Ok(())
+        }
+        fn esperar(&mut self, _: u32) -> Result<Option<u32>, Perdido> {
+            let Some(t) = self.terminan.pop_front() else { return Ok(None) };
+            std::thread::sleep(t.saturating_duration_since(Instant::now()));
+            Ok(Some(0))
+        }
+    }
+    let casos = [(31, 120, 1), (32, 120, 1), (35, 120, 1), (90, 120, 0), (90, 260, 1), (20, 120, 0)];
+    std::thread::scope(|h| for (traba, tarda, cortes) in casos {
+        h.spawn(move || {
+            let (p, _) = falso(true, usize::MAX);
+            let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+            let (mut escritor, mut l) = bufer::crear(96_000, FRECUENCIA);
+            escritor.escribir(&vec![0.5; 96_000], false);
+            let c = Compartido::nuevo(Default::default());
+            let (parar, quieto) = (AtomicBool::new(false), AtomicBool::new(false));
+            let mut dac = Ritmico { c: &c, parar: &parar, traba, tarda, enviados: 0, terminan: VecDeque::new(), ultimo: Instant::now() };
+            bombear(&e, e.salida_de(FRECUENCIA).unwrap(), FRECUENCIA, &mut dac, &mut l, &c, &parar, &quieto).unwrap();
+            assert_eq!(e.vaciados.load(Relaxed), cortes, "{tarda} ms en el envío {traba}");
+            let corte = *e.corte.lock().unwrap();
+            assert_eq!(corte.is_some(), cortes > 0);
+            if let Some(c) = corte { assert!(c.espera_ms > c.tenia_ms && c.espera_ms as u64 >= tarda && (c.tenia_ms < 100) == (traba < 40), "{c:?}"); }
+        });
+    });
+}
+
 #[test]
 fn los_24_bits_van_arriba_en_4_bytes() {
     let mut a = [9u8; 8];
@@ -427,8 +467,8 @@ fn se_lee_por_que_hubo_un_corte() {
     assert_eq!((lecturas("77 (a) S 1"), lecturas("")), (None, None));
     let mut t = Testigo::nuevo();
     t.antes = (Some(0), None);
-    let c = t.corte(263);
-    assert_eq!((c.espera_ms, c.lecturas_de_memoria), (263, None));
+    let c = t.corte(263, 200);
+    assert_eq!((c.espera_ms, c.tenia_ms, c.lecturas_de_memoria), (263, 200, None));
     #[cfg(target_os = "linux")]
     assert!(t.antes.1.is_some(), "de este hilo sí se puede leer");
 }
