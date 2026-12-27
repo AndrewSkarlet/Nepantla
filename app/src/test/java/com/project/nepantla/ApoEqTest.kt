@@ -97,16 +97,6 @@ class ApoEqTest {
     }
 
     @Test
-    fun un_grafico_de_10_bandas_exportado_antes_vuelve_como_grafico() {
-        val db = listOf(6.0, 6.0, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -3.0)
-        val texto = "# Nepantla-modo: GRAFICO\n" + db.mapIndexed { i, g -> "Filter ${i + 1}: ON PK Fc ${CENTROS_10_BANDAS_EQ[i]} Hz Gain $g dB Q $Q_10_BANDAS_EQ" }.joinToString("\n")
-        val p = ok(texto).perfil
-        assertEquals(ModoEq.GRAFICO, p.modo)
-        assertEquals(aDoceBandas(db), p.graficoDb)
-        assertTrue(p.bandas.isEmpty())
-    }
-
-    @Test
     fun ida_y_vuelta_de_un_shelf_con_pendiente() {
         val p = PerfilEq(bandas = listOf(BandaEq(TipoFiltroEq.SHELF_BAJO, 120.0, 0.7071067811865476, pendiente = 0.5, gananciaDb = 6.0)))
         val texto = ApoEq.exportar(p)

@@ -11,32 +11,21 @@ import org.junit.Test
 class OrigenColaTest {
     private val estado = EstadoCola(VERSION_COLA_GUARDADA, indice = 1, mediaIdActual = 20, posicionMs = 1234, repeticion = 2, aleatorio = true)
 
-    // ----- SQLite real (JDBC): migración de la cola guardada -----
+    // ----- SQLite real (JDBC) -----
 
     @Test
-    fun migra_una_cola_v1_sin_perderla() {
+    fun una_base_de_otra_version_se_hace_de_nuevo() {
         BaseSqlPrueba().use { b ->
-            // Como la dejó 0.14.0 (versión 1 de nepantla_cola.db, sin `playlist`)
-            b.ejecutar("CREATE TABLE cola (pos INTEGER PRIMARY KEY, media_id INTEGER NOT NULL, uri TEXT, pos_original INTEGER)")
-            b.ejecutar("CREATE TABLE estado (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, indice INTEGER NOT NULL, media_id INTEGER, posicion_ms INTEGER NOT NULL, repeticion INTEGER NOT NULL, aleatorio INTEGER NOT NULL, firma INTEGER, guardado_ms INTEGER NOT NULL)")
-            b.ejecutar("INSERT INTO cola VALUES (0, 10, NULL, 1), (1, 20, NULL, 0), (2, -5, 'content://propia/5', 2)")
-            val viejas = listOf(FilaCola(10, null, 1), FilaCola(20, null, 0), FilaCola(-5, "content://propia/5", 2))
-            b.ejecutar("INSERT INTO estado VALUES (1, 1, 1, 20, 1234, 2, 1, ?, 99)", firmaCola(viejas))
-            TablasCola.migrar(b, anterior = 1)
-            val (filas, e, firma) = TablasCola(b).leer()
-            // Las colas viejas: sin playlist, igual que antes
-            assertEquals(viejas, filas)
-            assertTrue(filas.all { it.playlist == null })
-            assertEquals(estado, e)
-            // La firma de una cola sin origen no cambió: no se reescribe por la migración
-            assertEquals(firmaCola(viejas), firma)
-            assertEquals(firmaCola(filas), firma)
-            // Y se restaura como siempre
-            val plan = planRestauracion(filas, e) { true }!!
-            assertEquals(1, plan.indice)
-            // Migrar dos veces no rompe
-            TablasCola.migrar(b, anterior = 1)
-            assertEquals(viejas, TablasCola(b).leer().first)
+            b.ejecutar("CREATE TABLE cola (pos INTEGER PRIMARY KEY, media_id INTEGER NOT NULL)")
+            b.ejecutar("CREATE TABLE sobra (id INTEGER PRIMARY KEY AUTOINCREMENT)") // AUTOINCREMENT crea sqlite_sequence, que no se puede borrar
+            b.ejecutar("INSERT INTO cola VALUES (0, 10)")
+            desdeCero(b, TablasCola::crear)
+            assertTrue(b.consultar("SELECT name FROM sqlite_master WHERE name = 'sobra'").isEmpty())
+            val t = TablasCola(b)
+            assertTrue(t.leer().first.isEmpty())
+            val filas = listOf(FilaCola(10, null, null, "Rock"))
+            t.escribir(filas, estado, firmaCola(filas), ahora = 1)
+            assertEquals(filas, t.leer().first)
         }
     }
 
@@ -54,7 +43,6 @@ class OrigenColaTest {
             assertEquals(2, t.leer().second!!.indice)
             t.escribirPosicion(5_000, ahora = 3)
             assertEquals(5_000L, t.leer().second!!.posicionMs)
-            assertEquals(2, TablasCola.VERSION)
         }
     }
 

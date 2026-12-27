@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,8 +40,8 @@ import kotlinx.coroutines.withContext
 
 // ---------- Listas Estándar y Personalizadas (Interfaz 1.2.0 #14) ----------
 //
-// Avanzada: la lista tiene sus propios ajustes de sonido, que valen solo mientras suena esa lista. Hoy solo existe el
-// ecualizador por lista (PantallaEcualizador.kt). Lo demás avisa «Próximamente».
+// Avanzada: la lista tiene sus propios ajustes de sonido, que valen solo mientras suena esa lista: el ecualizador
+// (PantallaEcualizador.kt) y, en SonidoDeLista.kt, velocidad y tono, cambio de canción y volumen parejo.
 
 // También es personalizada la que ya tenía ecualizador antes de que existiera este interruptor
 fun esPersonalizada(marcadaAvanzada: Boolean, conEcualizador: Boolean) = marcadaAvanzada || conEcualizador
@@ -96,8 +97,10 @@ fun EtiquetaLista(personalizada: Boolean, modifier: Modifier = Modifier) {
 
 // Simple · Avanzada y, en Avanzada, los ajustes de la lista (en Editar lista)
 @Composable
-fun AjustesDeLista(avanzada: Boolean, onAvanzada: (Boolean) -> Unit, perfil: PerfilGuardado?, onEcualizador: () -> Unit) {
-    val context = LocalContext.current
+fun AjustesDeLista(
+    avanzada: Boolean, onAvanzada: (Boolean) -> Unit, perfil: PerfilGuardado?, sonido: SonidoDeLista, onSonido: (SonidoDeLista) -> Unit, onEcualizador: () -> Unit
+) {
+    var hoja by remember { mutableStateOf<ParteDeLista?>(null) }
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         GrupoConectado(listOf("Simple", "Avanzada"), if (avanzada) 1 else 0, { onAvanzada(it == 1) })
         Text(
@@ -106,17 +109,62 @@ fun AjustesDeLista(avanzada: Boolean, onAvanzada: (Boolean) -> Unit, perfil: Per
         )
         AnimatedVisibility(visible = avanzada) {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                FilaDeLista(0, "Ecualizador de esta lista", perfil?.nombre ?: USAR_EL_GENERAL, R.drawable.ic_equalizer, pronto = false, onEcualizador)
-                listOf("Velocidad y tono" to R.drawable.ic_speed, "Cambio de canción" to R.drawable.ic_playlist_play, "Volumen parejo" to R.drawable.ic_volume_up)
-                    .forEachIndexed { i, (titulo, icono) -> FilaDeLista(i + 1, titulo, USAR_EL_GENERAL, icono, pronto = true) { avisarProximamente(context) } }
+                FilaDeLista(0, "Ecualizador de esta lista", perfil?.nombre ?: USAR_EL_GENERAL, R.drawable.ic_equalizer, onEcualizador)
+                ParteDeLista.entries.forEach { p -> FilaDeLista(p.ordinal + 1, p.titulo, p.texto(sonido), p.icono) { hoja = p } }
             }
+        }
+    }
+    hoja?.let { HojaParteDeLista(it, sonido, onSonido) { hoja = null } }
+}
+
+private enum class ParteDeLista(val titulo: String, @param:DrawableRes val icono: Int, val texto: (SonidoDeLista) -> String) {
+    TEMPO("Velocidad y tono", R.drawable.ic_speed, { textoTempoDeLista(it.tempo) }),
+    MEZCLA("Cambio de canción", R.drawable.ic_playlist_play, { textoMezclaDeLista(it.crossfadeS) }),
+    VOLUMEN("Volumen parejo", R.drawable.ic_volume_up, { textoVolumenDeLista(it.modoRg) })
+}
+
+// El general o uno propio, que empieza como está el general. No se oye aquí: vale al guardar la lista
+@Composable
+private fun HojaParteDeLista(parte: ParteDeLista, sonido: SonidoDeLista, onSonido: (SonidoDeLista) -> Unit, onCerrar: () -> Unit) {
+    val propio = when (parte) {
+        ParteDeLista.TEMPO -> sonido.tempo != null
+        ParteDeLista.MEZCLA -> sonido.crossfadeS != null
+        ParteDeLista.VOLUMEN -> sonido.modoRg != null
+    }
+    fun cambiarA(suyo: Boolean) = onSonido(when (parte) {
+        ParteDeLista.TEMPO -> sonido.copy(tempo = AjustesAudio.tempoPedido.takeIf { suyo })
+        ParteDeLista.MEZCLA -> sonido.copy(crossfadeS = AjustesAudio.crossfadeS.takeIf { suyo })
+        ParteDeLista.VOLUMEN -> sonido.copy(modoRg = AjustesAudio.modoRg.takeIf { suyo })
+    })
+    HojaConTitulo(parte.titulo, subtitulo = "Solo mientras suena esta lista", onCerrar = onCerrar) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            GrupoConectado(listOf(USAR_EL_GENERAL, "Propio de la lista"), if (propio) 1 else 0, { if ((it == 1) != propio) cambiarA(it == 1) }, fondoSinElegir = colorTarjeta())
+            sonido.tempo?.takeIf { parte == ParteDeLista.TEMPO }?.let { t -> ControlesVelocidadTono(t, bloqueado = false) { onSonido(sonido.copy(tempo = it.acotado())) } }
+            sonido.crossfadeS?.takeIf { parte == ParteDeLista.MEZCLA }?.let { s ->
+                TarjetaFuncion("Entre canciones", if (s == 0) "Pasa a la siguiente sin silencios." else "El final de una canción se mezcla con el inicio de la otra.", lados = 0.dp) {
+                    GrupoConectado(listOf("Sin pausas", "Mezclar"), if (s == 0) 0 else 1, {
+                        if (it == 0) onSonido(sonido.copy(crossfadeS = 0)) else if (s == 0) onSonido(sonido.copy(crossfadeS = MEZCLA_PREDETERMINADA_S))
+                    }, fondoSinElegir = colorSobreTarjeta())
+                    if (s > 0) DuracionDeMezcla("Duración de la mezcla", minimo = 1, elegidos = s) { onSonido(sonido.copy(crossfadeS = it)) }
+                }
+            }
+            sonido.modoRg?.takeIf { parte == ParteDeLista.VOLUMEN }?.let { modo ->
+                TarjetaFuncion("Cómo se empareja", "${ayudaModoRg(modo)}.", lados = 0.dp) {
+                    val modos = ModoRg.entries - ModoRg.APAGADO
+                    GrupoConDesactivado(modos.map { Opcion(it.nombre) }, modos.indexOf(modo)) { onSonido(sonido.copy(modoRg = modos.getOrElse(it) { ModoRg.APAGADO })) }
+                }
+            }
+            Text(
+                "Se aplica al guardar la lista." + if (AjustesAudio.bitPerfect) " Con bit perfect encendido no se usa: la música sale sin tocar." else "",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp)
+            )
         }
     }
 }
 
 // Con el mismo aspecto que la fila «Orden» de Editar lista
 @Composable
-private fun FilaDeLista(i: Int, titulo: String, valor: String, @DrawableRes icono: Int, pronto: Boolean, onClick: () -> Unit) {
+private fun FilaDeLista(i: Int, titulo: String, valor: String, @DrawableRes icono: Int, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().clip(formaEnGrupo(i, 4)).background(colorTarjeta()).clickable(onClick = onClick)
@@ -129,7 +177,6 @@ private fun FilaDeLista(i: Int, titulo: String, valor: String, @DrawableRes icon
             Text(titulo, style = MaterialTheme.typography.labelMedium, color = tenue)
             Text(valor, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (pronto) Text(PROXIMAMENTE, style = MaterialTheme.typography.labelMedium, color = tenue)
-        else Icon(painterResource(R.drawable.ic_chevron_right), null, tint = tenue)
+        Icon(painterResource(R.drawable.ic_chevron_right), null, tint = tenue)
     }
 }

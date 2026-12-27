@@ -1,0 +1,150 @@
+# Estado de USB exclusivo (motor 0.38.1)
+
+Al **26 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Fuera de la RC, por decisión de Andrew (25 dic 2026). Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
+
+| # | Bloque | Estado |
+|---|---|---|
+| 1 | Leer el DAC: formatos, volumen y si sirve, en Nepantla Depuración | Hecho. Probado por Andrew con los EarPods y el KT (25 dic 2026) |
+| 2 | Sonar: prototipo a 24 bits y 48 kHz, siempre apagado al abrir la app | Suena en el Motorola con los EarPods, visto por adb (24 dic): a su velocidad, sin cortes al reproducir y al saltar, y las teclas mueven el volumen. Con la pantalla apagada 20 s siguió a su paso, pero no se leyeron los cortes. **Falta que Andrew lo escuche**, y el KT y el G8 |
+| 3 | Desconexión y salida | Hecho, sin probar en un teléfono. Si se va el DAC, pausa y no pasa a la bocina; al salir pide reconectarlo, y ni la música, ni la radio, ni PlaylistDJ suenan hasta entonces |
+| 4 | Más formatos, y el registro de formato, búfer y cortes | Hecho, probado solo con un DAC simulado. Cada canción va en su frecuencia, a 16, 24 o 32 bits |
+| 5 | DAC que llevan su propio reloj (asíncronos): leer su retorno | Falta, y sin aprobar. Hoy suenan sin hacerle caso, y con el tiempo puede haber cortes. Los de Andrew no lo piden |
+
+Después: AudioTrack, DoP y UPnP/DLNA, cada uno con su plan.
+
+## Decisiones de Andrew
+
+- **Botón de bit perfect** (26 dic 2026): enciende el USB exclusivo y deja todo en neutro. Qué hace y qué dice, abajo.
+- **Plan en cuatro bloques**, con su OK (24 dic 2026). La rama empezó al unirse `motor/dsp-64` a `main`.
+- **Los formatos se leen del DAC**, no van fijos en el código.
+- **Volumen seguro**: empieza bajo y nunca salta al máximo.
+- **Si se desconecta o falla, pausa**, y no pasa a la bocina. Al salir, el DAC se devuelve a Android.
+- **Al salir del modo exclusivo**, Nepantla pausa y pide desconectar y conectar el DAC (25 dic 2026). No suena nada hasta entonces. Desde el 26 dic, solo donde hace falta (abajo).
+- **«Preguntarle más» se quitó** (25 dic 2026): las frecuencias y el volumen se leen al entrar al modo exclusivo, donde el DAC ya se toma.
+- **DoP** solo con ruta exacta y un DAC que lo acepte; si no, DSD a PCM.
+
+## Código propio, sin libusb
+
+- libusb es LGPL. `nusb` (Rust, Apache/MIT) no tiene envíos isócronos, los que usa el audio: solo control, bulk e interrupt (mirado en la 0.2.10).
+- Se habla con usbfs de Linux por el descriptor que da Android (`UsbDeviceConnection.fileDescriptor`), con lo que hace falta para un DAC.
+- Los descriptores se leen con la especificación pública de USB Audio 1 y 2 (`motor/src/usb/`). USB Audio 3 se reconoce, y se dice que no se sabe usar.
+
+## Lo que se sabe de Android
+
+Leído en su código fuente el 25 dic 2026. Lo de tomar y devolver ya se vio en los teléfonos (abajo):
+
+- Tomar el DAC le quita el controlador a Android, y devolverlo se lo vuelve a conectar (`releaseInterface`).
+- Se toman todas las interfaces de audio, la de control primero, y se devuelven al revés. Por lo que se conoce del controlador de Linux, tomar solo una lo deja a
+  medias y no puede recuperar el DAC.
+- Un DAC con micrófono no pide el permiso de grabar: Android solo avisa. Con el micrófono apagado en los ajustes de privacidad, no deja abrirlo.
+
+## Los DAC de Andrew
+
+Leídos con el bloque 1:
+
+| | EarPods USB-C (en el Motorola) | KT USB Audio (en el Motorola) |
+|---|---|---|
+| Clase | USB Audio 2 | USB Audio 1 |
+| Formatos | 24 y 16 bits, estéreo, 44.1 y 48 kHz | 24 y 16 bits, estéreo, 44.1, 48 y 96 kHz |
+| Quién lleva el ritmo | El reloj del USB (síncrono, sin retorno) | El teléfono (adaptativo) |
+| Volumen propio | Uno por canal, de −60 a 0 dB | Uno por canal, de −50 a 0 dB |
+| Sirve para el prototipo | Sí | Sí |
+
+- **Los dos estaban en 0 dB, su máximo**, al leerlos: Android baja el volumen antes, en el teléfono. En modo exclusivo eso ya no pasa, así que mandar la música tal cual
+  sonaría a todo volumen. El bloque 2 tiene que bajar el volumen **antes** de mandar la primera muestra.
+- Ninguno de los dos pide retorno: a 48 kHz bastan paquetes del mismo tamaño; a 44.1 kHz no son todos iguales.
+- **Quitarle el DAC a Android deja mudo todo el teléfono hasta reconectarlo**, aunque se le devuelva. Pasa en el Motorola y en el G8, con los dos DAC, y lo hacía el botón
+  «Preguntarle más», que se quitó.
+- **La causa, vista por adb en el Motorola** (MediaTek mt6878, Android 17, con los EarPods): Linux sí recupera el DAC (misma tarjeta, con sus archivos nuevos) y Android lo da por
+  bueno, pero manda la música por un camino que ahorra batería (`usb_offload`) y ese ya no arranca: `AudioUSBOffload: enableUSBStream(), ioctl enable playback fail! ret -1 errno 14`.
+  Se queda mudo todo el sistema, y la app no tiene cómo enterarse. Desconectar y conectar el DAC lo arregla.
+- **Reiniciar el puerto (`USBDEVFS_RESET`) no lo arregla**. Probado por adb el 24 dic, con los EarPods recién conectados, sonando bien y en reposo: Linux lo reinicia, Android lo ve, y
+  `usb_offload` da el mismo error 14. Lo más probable es que ese módulo solo se prepare cuando Android ve conectar el DAC, y una app no puede mandar ese aviso.
+- **La salida para el Motorola** (interfaz 0.9.0, aprobada por Andrew el 26 dic 2026; **sin probar todavía desde Nepantla**): avisarle a Android que el DAC se fue y volvió, con
+  `setWiredDeviceConnectionState`. El otro hilo lo hizo por adb, una vez y con el KT: el error 14 se quitó, y Andrew lo oyó sonar. Pide un permiso que tiene adb y no una app, así que
+  va por Shizuku (`AvisoDac.kt`), y solo en teléfonos con MediaTek y Android 13 o más nuevo. Sin Shizuku, sin permiso o si falla, se sigue pidiendo reconectar.
+  - Orden: soltar el DAC, esperar a que Linux recupere la tarjeta, quitar la salida, 100 ms, quitar el micrófono, 600 ms, poner la salida, 100 ms, poner el micrófono. Solo con la salida no
+    bastó en el KT. Por adb fueron unos 420 ms de espera; el mínimo no se midió.
+  - Todo va en pausa: entre medias Android enciende la bocina cerca de medio segundo. No se reanuda sola.
+  - El tipo, la dirección y el nombre se leen de Android cada vez. Con dos DAC conectados y sin saber cuál es, no se toca ninguno.
+  - Si algo falla a la mitad, se intenta ponerlo de todos modos, salvo que el DAC ya no esté.
+  - La app no puede ver el error 14: dice que Android volvió a ver el DAC, no que suena.
+  - Falta: probarlo con los EarPods, y con un DAC sin micrófono, donde no se sabe si basta con la salida.
+- **En el G8 la causa es otra** (Qualcomm, LineageOS, con el KT; medido por adb el 26 dic 2026 con el motor 0.35.0): Android sí recupera el DAC y le manda la música, sin errores,
+  pero el volumen propio del DAC se quedaba donde lo dejó Nepantla (52 de 100, unos −24 dB) hasta reconectarlo. Desde la 0.35.1 se leen su volumen y su silencio antes de tocarlos,
+  y se devuelven al salir, ya callado, y también si no se pudo entrar. Con los EarPods pasaba lo mismo: de −8 dB antes de entrar a −40 al salir. Falta comprobar el arreglo en el teléfono.
+- **Visto por Andrew en el G8 con la 0.35.1** (26 dic 2026): el volumen ya regresa, pero después se oye un ruido rasposo, como de grabación vieja. Es continuo, sale en otras apps y se quita al
+  reconectar. Android abre los EarPods igual antes y después (48 kHz, 16 bits), así que la causa no se sabe todavía. Lo más probable es
+  que el reloj del DAC se quede en la frecuencia de la última canción: la 0.35.2 también lo guarda y lo devuelve. Si no basta, en Nepantla Depuración hay una prueba para reiniciar
+  el DAC al salir (`USBDEVFS_RESET`), apagada al abrir la app.
+- **Medido por el otro hilo en el G8** (26 dic 2026, EarPods, 0.35.1): el volumen vuelve a 104 de 120, el que tenía. Tras una canción de 44.1 y tras una de 48, todo lo que se ve desde
+  Android es igual y sin errores, pero Andrew lo oye **raspar solo tras la de 44.1**: Android abre a 48 kHz y el DAC se queda en 44.1. El reloj no se ve desde ahí: desde la 0.35.3 se lee después de devolverlo y queda en el diagnóstico (`USB_RELOJ`). Si no contestó cuál tenía, se deja en 48 kHz.
+- **Reconectar ya solo se pide en los teléfonos con MediaTek** (Andrew pidió quitarlo el 26 dic 2026, para probar en el G8). Se reconocen por el fabricante del procesador (`quedaMudoAlSalir`).
+- Si Android mata la app con el modo encendido, el volumen no se devuelve: hay que reconectar el DAC.
+
+## Probado por Andrew con la APK única (26 dic 2026)
+
+Motorola con el KT, Nepantla 0.8.0 Beta y motor 0.37.0:
+
+- «En general va bien». De 96 a 48 kHz se oye bien; de 48 a 44.1, un corte minúsculo: el registro dice 76 y 77 ms sin audio, por el cambio de reloj.
+- El registro y la pantalla de Audio decían «mezclador» y «AAudio» aunque la música iba directo al DAC. **Era solo el texto**: corregido en el motor 0.37.1 y la interfaz 0.12.1.
+- Tres cortes (20:07:19, 20:08:45 y 20:10:48), que Andrew relaciona con cambiar de aplicación o regresar a Nepantla. **La cuenta es de Nepantla, no de AAudio**: pasaron más de 50 ms
+  entre dos envíos, que era todo lo que había en camino, así que el DAC sí se quedó sin música. El búfer del motor (1 s) no se vació: se atrasó el hilo que manda al USB. Lo más
+  probable es que Android lo dejara sin turno en ese momento; no se ha medido.
+- **Corregido en la 0.37.1, sin probar en un teléfono**: van 200 ms en camino, y 50 mientras hay silencio, para que la canción siguiente no espere más. A cambio, la pausa tarda hasta
+  200 ms en oírse, y el volumen también si lo baja Nepantla (si lo baja el DAC, no). El registro anota cuánto tardó cada corte, la prioridad que Android le dejó al hilo y
+  cuándo Nepantla entra y sale de la pantalla (`APP_AL_FRENTE`, `APP_ATRAS`).
+- **Ecualizador encendido y plano**: el motor lo salta y la música sale exacta, comprobado de punta a punta con una salida de mentira (`por_usb_un_ecualizador_encendido_y_plano_no_toca_nada`). Un preamp
+  manual distinto de 0 dB sí la cambia. También la cambian el volumen parejo, el crossfeed, el crossfade, la velocidad, el tono, y remuestrear si el DAC no tiene la frecuencia.
+- Más datos de Andrew (26 dic): no pasa siempre. Con la app abierta y la pantalla encendida, no; sí al volver después de un rato fuera o al sacar las ventanas
+  recientes, sobre todo si el teléfono se traba. **Falta saber si fue con la 0.37.0 (50 ms) o con la 0.37.1 (200 ms).** Desde la 0.38.1, cada corte dice cuánto
+  esperó el hilo un turno de CPU y cuántas veces hubo que traer su memoria del almacenamiento. Si ninguna lo explica, el aviso del USB llegó tarde.
+- Un corte se repetía en el registro de la canción siguiente si se abría otra sesión, como si fuera nuevo. Corregido en la 0.37.1.
+
+## Botón de bit perfect (interfaz 0.13.0)
+
+En Ajustes › Audio y salida. **Sin probar en un teléfono.**
+
+- Los ajustes no se borran ni se guardan cambiados: solo dejan de regir mientras está encendido. Siempre empieza apagado, como el USB exclusivo, y con el volumen bajo.
+- Si BitperfectXMixed ya estaba encendido, al apagar bit perfect se vuelve a él. Si lo encendió el botón, se suelta el DAC, con lo mismo de siempre en los MediaTek.
+- Core dice por cada canción si llega intacta (`cadena.cambios`). No llega: si el DAC no tiene su frecuencia o sus bits, si es DSD o de un formato con pérdida, si tiene más de dos canales, o si el volumen
+  lo tiene que bajar Nepantla.
+- **En dorado mientras está encendido** (Andrew, 26 dic 2026). Creía que ya había una propiedad para eso: no apareció ninguna en el código ni en su historial, y se usa el ámbar de Nepantla (`AMBAR_NEPANTLA`).
+- **«BitperfectXMixed»** (Andrew, 26 dic 2026; interfaz 0.14.0): directo al DAC con todos los ajustes permitidos. Afirma que al audio solo lo procesó Nepantla, no que llegue intacto, y solo lo dice
+  con una canción que va por USB. Es el modo exclusivo que estaba en Depuración: el interruptor de allá se quitó. No se puede tener a la vez que Bit perfect, y pasar de uno a otro no suelta el DAC.
+- **«Nativo»** (Andrew, 26 dic 2026): desactivado, con «Próximamente», para teléfonos con un DAC interno dedicado.
+- Reemplaza el interruptor «Regla de BitPerfect (prueba)».
+
+## Cómo suena (bloque 2)
+
+- `motor/src/usb/exclusivo.rs`: entrar, mandar el audio y el volumen. `usbfs.rs`: hablar con Linux. `UsbDac.kt`: el permiso, tomar el DAC y soltarlo.
+- La cadena no cambia: el USB entra donde se abre la salida (`salida::abrir`). Con el modo encendido, es el DAC o nada.
+- **Volumen**: antes de abrir la salida se pone el del DAC en −40 dB y se lee otra vez. Si no obedeció, lo baja Nepantla. Sube 25 dB por segundo como mucho y baja enseguida. Va de
+  mudo a 0 dB en pasos de 2 dB, y lo mueven las teclas, la barra del reproductor y Nepantla Depuración. Si lo baja el DAC, la música sale exacta.
+- **Envíos** de 5 ms, con 200 ms en camino (50 en silencio).
+- **Frecuencia**: la de cada canción, si el DAC la tiene (`la_del_dac`, en `salida/plan.rs`). Si no: un múltiplo suyo; si no, la siguiente más alta; y si el DAC no llega, la que la
+  divide exacto o la más alta. Entre canciones de la misma frecuencia sigue el gapless; al cambiar de frecuencia hay un corte corto, porque el DAC se calla para cambiar el reloj.
+- **Bits**: siempre los mismos en un DAC, los que tengan más frecuencias (`descriptores::modos`). Una canción de 16 bits cabe exacta en 24.
+- Tras cambiar la frecuencia se pone otra vez el volumen, antes de mandar nada: un DAC puede volver a su máximo. Si no obedece, no suena.
+- **En pausa larga** no se manda nada.
+- **Registro**, en Nepantla Depuración y en su reporte: formato, búfer, paquetes perdidos, veces que el DAC se quedó sin música y lo más que tardó un envío.
+- Si Android cierra la app con el modo encendido, al abrirla no se sabe que falta reconectar el DAC.
+
+## Cómo probar los bloques 2 a 4
+
+**Sin los audífonos puestos la primera vez.** Ajustes › Nepantla Depuración › DAC USB:
+
+1. Encender «BitperfectXMixed» (Ajustes › Audio y salida) y dar play. Acercarse poco a poco: debe oírse bajo.
+2. Subir y bajar con las teclas y con la barra. Pausar, saltar, cambiar de canción, y apagar la pantalla unos minutos: sin cortes ni ruidos.
+3. Poner seguidas una de 44.1 kHz, otra de 48 y, en el KT, una de 96: la fila «Ahora» dice la de cada una, suenan a su velocidad y el volumen no salta.
+4. Desconectar el DAC con la música sonando: pausa, y nada sale por la bocina.
+5. Apagar el modo y dar play sin reconectar. En el G8 debe sonar limpio y con su volumen, en Nepantla y en otra app. En el Motorola no suena, y dice por qué: ahí, reconectar.
+   Con Shizuku iniciado y con permiso (fila «Devolver el DAC sin reconectarlo»), en el Motorola debe sonar en unos segundos sin tocar el cable.
+6. Al final, «Exportar reporte».
+
+## Cómo probar el bloque 1
+
+En Ajustes › Nepantla Depuración › DAC USB, con el KT y con los EarPods, en los dos teléfonos:
+
+1. «Leer el DAC», y dar el permiso. Sale qué es y sus formatos. La música no se corta.
+2. «Exportar reporte» lleva todo.

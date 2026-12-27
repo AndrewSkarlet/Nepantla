@@ -42,22 +42,24 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
     "nepantla_ajustes" to
         deTipo(
             TipoAjuste.SI_NO, "audioAvanzado", "volumenVisible", "portadaLigera", "remuestreo_empinado", "limitador_suave", AjustesAudio.CLAVE_AHORRO,
-            AjustesAudio.CLAVE_CROSSFADE_LINEAL, AjustesAudio.CLAVE_CROSSFADE_ALBUMES, AjustesAudio.CLAVE_BITPERFECT_PRUEBA, AjustesAudio.CLAVE_MANTENER_TONO,
-            "negro_amoled", "fondo_con_portada", "animaciones", "mostrar_ajolote", "acepto_avanzado"
+            AjustesAudio.CLAVE_CROSSFADE_LINEAL, AjustesAudio.CLAVE_CROSSFADE_ALBUMES, AjustesAudio.CLAVE_MANTENER_TONO,
+            "negro_amoled", "fondo_con_portada", "animaciones", "mostrar_ajolote", "acepto_avanzado", Vibracion.CLAVE
         ) +
-        deTipo(TipoAjuste.ENTERO, "remuestreo_longitud_sinc", "frecuencia_salida", AjustesAudio.CLAVE_CROSSFADE) +
+        deTipo(TipoAjuste.ENTERO, "remuestreo_longitud_sinc", "frecuencia_salida", AjustesAudio.CLAVE_CROSSFADE, Vibracion.CLAVE_INTENSIDAD, Vibracion.CLAVE_DETALLE) +
         deTipo(TipoAjuste.DECIMAL, "rg_preamp", "rg_referencia", "margen_remuestreo", AjustesAudio.CLAVE_VELOCIDAD, AjustesAudio.CLAVE_SEMITONOS) +
         deTipo(
-            TipoAjuste.TEXTO, "modo_audio", "remuestreo_tipo", "remuestreo_calidad", "remuestreo_fase", "bits_salida", "rg_modo", AjustesAudio.CLAVE_CROSSFEED,
-            "perfilNombre", "estiloColor", "tema", "origen_color", "backend_salida"
+            TipoAjuste.TEXTO, "modo_audio", "remuestreo_tipo", "remuestreo_calidad", "remuestreo_fase", "bits_salida", AjustesAudio.CLAVE_RG_MODO, AjustesAudio.CLAVE_CROSSFEED, Vibracion.CLAVE_FUENTE,
+            "perfilNombre", "color_app", "intensidad_color", "tema", "backend_salida", "letra_app"
         ),
+    // Cada tema se vuelve a revisar al abrir la app (TemasUsuario)
+    "nepantla_temas" to deTipo(TipoAjuste.TEXTO, "guardados", "elegido"),
     "nepantla_biblioteca" to deTipo(TipoAjuste.TEXTO, "orden_albumes", "orden_canciones", "orden_artistas") +
         deTipo(TipoAjuste.ENTERO, "col_albumes", "col_canciones", "col_artistas"),
     "nepantla_artistas" to deTipo(TipoAjuste.SI_NO, "portadasDeAlbum"),
     "nepantla_carpetas" to deTipo(TipoAjuste.SI_NO, "omitir_grabaciones"),
     "nepantla_analisis" to deTipo(TipoAjuste.SI_NO, "solo_cargando"),
     "nepantla_radio" to deTipo(TipoAjuste.TEXTO, "estaciones"),
-    COLECCIONES_NEP to deTipo(TipoAjuste.CONJUNTO, "favoritos", "listas_avanzadas") + deTipo(TipoAjuste.TEXTO, "listas", "ordenes"),
+    COLECCIONES_NEP to deTipo(TipoAjuste.CONJUNTO, "favoritos", "listas_avanzadas") + deTipo(TipoAjuste.TEXTO, "listas", "ordenes", "sonido_listas"),
     // Las claves que acaban en «*» llevan detrás un id o un mes
     HISTORIAL_NEP to deTipo(TipoAjuste.TEXTO, "recientes", "mes_*") + deTipo(TipoAjuste.ENTERO, "veces_*"),
     CORRECCIONES_NEP to deTipo(TipoAjuste.TEXTO, "*"),
@@ -73,6 +75,7 @@ val AJUSTES_FUERA: Map<String, String> = mapOf(
     "nepantla_carpetas/arboles" to "el permiso de Android no se puede pasar",
     "nepantla_carpetas/solo_estas" to "sin sus carpetas, la biblioteca saldría vacía",
     "nepantla_analisis/activo" to "analizar gasta batería: se empieza a mano",
+    "nepantla_temas/fuente_pruebas" to "cuántas veces no abrió la app con una fuente, en este teléfono",
     "nepantla_red/*" to "la llave de los teléfonos emparejados no sale del teléfono",
     "nepantla_depuracion/*" to "diagnóstico",
     "nepantla_consumo/*" to "diagnóstico",
@@ -371,7 +374,7 @@ class Respaldo(
         }
 
         // org.json baja por recursión y sin tope: uno muy anidado acabaría con la pila
-        private fun pocoProfundo(texto: String): Boolean {
+        internal fun pocoProfundo(texto: String): Boolean {
             var nivel = 0
             var enTexto = false
             var i = 0
@@ -404,7 +407,8 @@ fun textoDeError(l: LecturaNep): String = when (l) {
 }
 
 // La única forma que puede tener el nombre de una imagen: así un archivo hecho a propósito no escribe fuera de su carpeta
-private val IMAGEN_NEP = Regex("""imagenes/(perfil|(listas|artistas)/[A-Za-z0-9_-]{1,250})\.jpg""")
+// También las fuentes de los temas, que se llaman como su huella
+private val IMAGEN_NEP = Regex("""imagenes/(perfil|(listas|artistas)/[A-Za-z0-9_-]{1,250})\.jpg|fuentes/[0-9a-f]{64}\.ttf""")
 
 // `imagenes`: «imagenes/perfil.jpg», «imagenes/listas/….jpg» → cómo abrirla
 fun escribirNep(salida: OutputStream, r: Respaldo, imagenes: Map<String, () -> InputStream>) {

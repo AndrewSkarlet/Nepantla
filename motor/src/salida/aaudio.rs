@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use super::aaudio_ffi::{self as af, ffi};
 use super::bufer::Lector;
 use super::codigos::*;
-use super::{llenar_crudo, ClaveFlujo, Compartido, FlujoActivo, Peticion, Retirados, ESPERA_ESTACIONADO_MS};
+use super::{llenar_crudo, ClaveFlujo, Compartido, FlujoActivo, Peticion, Retirados, ESPERA_ANTES_DE_CERRAR, ESPERA_ESTACIONADO_MS};
 use crate::contratos::{ErrorMotor, InfoSalida};
 
 /// Lo que el callback lee de la sesión que suena. Se cambia al reutilizar el flujo.
@@ -81,9 +81,6 @@ impl Drop for Crudo {
     }
 }
 
-/// Entre parar y cerrar un flujo (lo mismo que espera Oboe)
-const ESPERA_ANTES_DE_CERRAR: Duration = Duration::from_millis(10);
-
 /// Los datos de un flujo ya cerrado. Al soltarlos se libera su memoria
 struct DatosRetirados(*mut DatosFlujo);
 
@@ -128,6 +125,21 @@ impl FlujoActivo for FlujoAAudio {
             let ahora = ffi::AAudioStream_setBufferSizeInFrames(flujo, pedido);
             (ahora > antes).then_some(super::BuferAgrandado { antes, ahora })
         }
+    }
+    /// AAudio dice qué frame salió y a qué hora: lo escrito menos eso es lo que falta por oír. Con Bluetooth cuenta lo que
+    /// el teléfono sepa de los audífonos
+    fn retraso_ms(&self) -> Option<f64> {
+        let flujo = self.crudo().flujo;
+        let (mut frame, mut hora) = (0i64, 0i64);
+        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: el flujo vive mientras `self`, y los punteros son de variables de aquí
+        let (escritos, hz) = unsafe {
+            if ffi::AAudioStream_getTimestamp(flujo, libc::CLOCK_MONOTONIC as _, &mut frame, &mut hora) != 0
+                || libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t) != 0 { return None; }
+            (ffi::AAudioStream_getFramesWritten(flujo), ffi::AAudioStream_getSampleRate(flujo))
+        };
+        let pasados_ms = (t.tv_sec as i64 * 1_000_000_000 + t.tv_nsec as i64 - hora) as f64 / 1e6;
+        (hz > 0).then(|| (escritos - frame) as f64 * 1_000.0 / hz as f64 - pasados_ms)
     }
     fn pausar_salida(&self) -> Result<(), String> {
         let r = unsafe { ffi::AAudioStream_requestPause(self.crudo().flujo) };

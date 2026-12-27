@@ -9,6 +9,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 
 // ---------- Día, noche y negro AMOLED (Interfaz 1.2.0 #7) ----------
 
@@ -44,7 +45,9 @@ fun prepararVentana(activity: Activity) {
     val sistema = activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
     val oscuro = PreferenciasVisuales.tema.oscuro(sistema)
     val negro = PreferenciasVisuales.amoled
-    activity.window.setBackgroundDrawable(ColorDrawable(if (!oscuro) 0xFFF6F5F8.toInt() else if (negro) 0xFF000000.toInt() else 0xFF111114.toInt()))
+    activity.window.setBackgroundDrawable(ColorDrawable(
+        if (oscuro && negro) 0xFF000000.toInt() else fondoDeTema(oscuro)?.toArgb() ?: if (oscuro) 0xFF111114.toInt() else 0xFFF6F5F8.toInt()
+    ))
     if (Build.VERSION.SDK_INT >= 31) runCatching {
         activity.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(
             when (PreferenciasVisuales.tema) {

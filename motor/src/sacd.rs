@@ -69,7 +69,7 @@ pub fn abrir(fuente: Box<dyn MediaSource>, opciones: OpcionesDsd) -> Result<(Box
     }
     let cabecera = CabeceraDsd {
         frecuencia: SAMPLE_RATE, canales, bits_canal: frames * FRAME_BYTES as u64 * 8, datos: 0, metadatos: 0,
-        posiciones: crate::codecs::en_wav(channels),
+        posiciones: crate::codecs::en_wav(channels), dst: None,
     };
     let danos = Arc::new(AtomicU32::new(0));
     let dst = dst.then(|| dst::Decoder::new(canales, FRAME_BYTES));
@@ -77,7 +77,7 @@ pub fn abrir(fuente: Box<dyn MediaSource>, opciones: OpcionesDsd) -> Result<(Box
     let flujo = Flujo { lector, dst, tamano: canales * FRAME_BYTES, hay, pos: 0, trama: None, otra: None, danos: danos.clone() };
     let (dsd, mut d) = crate::dsd::abrir_flujo(Box::new(flujo), &cabecera, "SACD", opciones)?;
     d.decodificador = format!("{}{con_dst} + {}", crate::codecs::BIBLIOTECA, d.decodificador);
-    Ok((Box::new(DsdConDanos { dsd, danos }), d))
+    Ok((Box::new(DsdConDanos { dsd, danos, final_a_mano: true }), d))
 }
 
 /// Las tramas del área, como un solo archivo de datos DSD
@@ -219,7 +219,7 @@ fn texto(t: &Text) -> Option<String> {
 }
 
 #[cfg(test)]
-mod pruebas {
+pub mod pruebas {
     use super::*;
     use crate::decodificador::{self, FinDecodificacion, SIN_BUSQUEDA};
     use crate::dsd::pruebas::{dff, senal};
@@ -237,7 +237,7 @@ mod pruebas {
     }
 
     /// Un codificador de DST con lo justo: un filtro y una tabla para los dos canales, sin comprimir
-    fn a_dst(trama: &[u8]) -> Vec<u8> {
+    pub fn a_dst(trama: &[u8]) -> Vec<u8> {
         const FILTRO: [i32; 13] = [-243, -250, -238, -144, -74, 28, 99, 146, 174, 158, 136, 90, 48];
         let tabla: Vec<u32> = (0..64).map(|i| (110 * (64 - i) / 64).max(1)).collect();
         let numero = |bits: &mut Vec<bool>, x: u32, n: u32| bits.extend((0..n).rev().map(|i| x >> i & 1 == 1));
@@ -350,7 +350,7 @@ mod pruebas {
     }
 
     /// Un DFF, y solo sus datos
-    fn senal_dff(segundos: f64) -> (Vec<u8>, Vec<u8>) {
+    pub fn senal_dff(segundos: f64) -> (Vec<u8>, Vec<u8>) {
         let v = dff(SAMPLE_RATE, &senal(SAMPLE_RATE, segundos, [1_000.0, 500.0], 0.4));
         let en = v.windows(4).rposition(|w| w == b"DSD ").unwrap() + 12;
         let datos = v[en..].to_vec();

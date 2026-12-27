@@ -42,6 +42,7 @@ object RespaldosNep {
     private fun imagenesDeAqui(c: Context): Map<String, () -> InputStream> = buildMap {
         PerfilUsuario.archivoFoto(c).let { f -> if (f.isFile) put("imagenes/perfil.jpg") { f.inputStream() } }
         for ((nombre, dir) in carpetasDeImagenes(c)) for (f in dir.listFiles().orEmpty()) if (f.isFile) put("imagenes/$nombre/${f.name}") { f.inputStream() }
+        for (h in TemasUsuario.guardados.mapNotNullTo(HashSet()) { it.fuente }) FuentesTema.archivo(h)?.let { f -> put("fuentes/${f.name}") { f.inputStream() } }
     }
 
     // La biblioteca de aquí: sus canciones y las pistas de sus discos
@@ -193,5 +194,7 @@ object RespaldosNep {
             dir.listFiles().orEmpty().forEach { it.delete() }
             File(raiz, nombre).listFiles().orEmpty().forEach { it.copyTo(File(dir, it.name), overwrite = true) }
         }
+        // Puede ser el respaldo de otra persona: se revisan como al elegirlas. Las de aquí se quedan; las que sobren se limpian solas
+        File(de, "fuentes").listFiles().orEmpty().forEach { f -> if (f.length() <= MAXIMO_FUENTE + 2_000L) (revisarFuente(f.readBytes()) as? LecturaFuente.Bien)?.let { FuentesTema.guardar(it.datos) } }
     }
 }

@@ -23,6 +23,7 @@ use crate::sesion::{correr_cadena, Fuente, Sesion};
 mod crossfeed;
 mod cruce;
 mod tempo;
+mod vibracion;
 mod virtuales;
 
 // ---------- Archivos de prueba ----------
@@ -3077,6 +3078,47 @@ fn a_24_bits_los_archivos_de_24_y_16_salen_exactos() {
     let en_24 = |f: Option<&str>, bits| exacta_en_formato(f, bits, crate::salida::codigos::FORMATO_I24);
     assert!(en_24(Some("ENTERO_24"), Some(24)) && en_24(Some("SIN_SIGNO_8"), Some(8)) && en_24(None, Some(16)));
     assert!(!en_24(Some("ENTERO_32"), Some(32)) && !en_24(Some("FLOTANTE_32"), Some(32)) && !en_24(None, None) && !en_24(None, Some(32)));
+}
+
+/// Con el ecualizador encendido y todo en 0 dB, al DAC por USB le llega lo mismo que hay en el archivo. Un preamp distinto de 0 sí cuenta
+#[test]
+fn por_usb_un_ecualizador_encendido_y_plano_no_toca_nada() {
+    let a = wav_24(48_000, &(0..60_000).map(|i| ((i * 7_919) % 16_777_216) as f64 / 8_388_608.0 - 1.0).collect::<Vec<_>>());
+    let esperado = decodificado(&a, "wav");
+    for (preamp, exacta) in [(r#"{"modo":"AUTOMATICO"}"#, true), (r#"{"modo":"MANUAL","db":-3}"#, false)] {
+        let eq = format!(r#"{{"version":1,"activo":true,"modo":"PARAMETRICO","preamp":{preamp},"parametrico":{{"bandas":[{{"tipo":"PICO","frecuencia_hz":1000,"ganancia_db":0,"q":1}}]}}}}"#);
+        let perfiles = crate::ecualizador::FuentePerfil::nueva();
+        perfiles.fijar(crate::ecualizador::leer_perfil(&eq).unwrap());
+        let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, perfiles);
+        s.fijar_plan(Some(PlanSalida { frecuencias_dac: vec![48_000], ..plan_24() }));
+        let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        assert_eq!(reg.lock().unwrap()[0].consumido == esperado, exacta, "{preamp}");
+        assert_eq!(s.informe().bit_perfecta, Some(exacta), "{preamp}");
+        assert_eq!(s.cadena()["cambios"], if exacta { serde_json::json!([]) } else { serde_json::json!(["ECUALIZADOR"]) });
+    }
+}
+
+/// Se dice todo lo que la cambia, y por el mezclador de Android no se afirma que llegue intacta aunque Core no la toque
+#[test]
+fn se_dice_por_que_no_llega_intacta() {
+    let cambios = |hz: u32, bits_24: bool, plan: PlanSalida, rg: &str| {
+        let a = if bits_24 { wav_24(hz, &(0..40_000).map(|i| ((i * 7_919) % 16_777_216) as f64 / 33_554_432.0).collect::<Vec<_>>()) } else { wav(hz, 40_000, 5, None) };
+        let s = con_plan(plan);
+        let mut f = fuente(1, a, "wav");
+        f.ganancia = Some(peticion_con_eq(rg));
+        let (_, h) = arrancar(&s, f, Some(48_000));
+        esperar_fin(&s, h);
+        s.cadena()["cambios"].clone()
+    };
+    let usb = |plan: PlanSalida| PlanSalida { frecuencias_dac: vec![48_000], ..plan };
+    let sin = r#"{"modo":"APAGADO","preamp_db":-3}"#;
+    assert_eq!(cambios(48_000, true, usb(plan_24()), sin), serde_json::json!([]));
+    assert_eq!(cambios(48_000, true, plan_24(), sin), serde_json::json!(["ANDROID"]));
+    assert_eq!(cambios(44_100, false, usb(plan_24()), sin), serde_json::json!(["REMUESTREO"]));
+    let medida = r#"{"modo":"PISTA","analisis":{"pista_lufs":-8,"pista_pico":0.9}}"#;
+    assert_eq!(cambios(48_000, false, usb(plan_24()), medida), serde_json::json!(["VOLUMEN_PAREJO"]));
+    assert_eq!(cambios(48_000, true, usb(PlanSalida { bits_24: false, bits_16: true, ..plan_24() }), sin), serde_json::json!(["FORMATO"]));
 }
 
 /// Remuestreada (y con la siguiente, otra familia), sale lo mismo que a 32 bits con un solo dither TPDF. La mezcla

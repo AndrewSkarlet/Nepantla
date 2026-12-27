@@ -582,3 +582,39 @@ fn la_onda_de_cerca_dice_donde_esta_cada_cosa() {
     assert_eq!((en(&todo, 0.5), en(&graves, 0.5)), (0.0, 0.0));
     assert!((en(&todo, 2.5) - 0.5).abs() < 0.03 && en(&graves, 1.5) > 0.3 && en(&graves, 2.5) < 0.03);
 }
+
+/// Android puede llamar al callback después de cerrar la salida, cuando el mezclador ya pasó a otra
+#[test]
+fn un_callback_atrasado_encuentra_silencio() {
+    let (c, m) = con(440.0);
+    c.mandar("sonar", 0, 1.0);
+    let datos = Arc::new(super::datos::Datos::nuevos(m));
+    let (atrasado, parar) = (datos.clone(), Arc::new(AtomicBool::new(false)));
+    let (mut antes, p) = (vec![1.0f32; 48_000], parar.clone());
+    datos.llenar(&mut antes);
+    assert!(antes.iter().any(|x| x.abs() > 0.1) && !datos.fallo());
+    let hilo = std::thread::spawn(move || {
+        let mut v = vec![1.0f32; 384];
+        while !p.load(std::sync::atomic::Ordering::Relaxed) { atrasado.llenar(&mut v); }
+        v.fill(1.0);
+        atrasado.llenar(&mut v);
+        v
+    });
+    // Se quita mientras el otro hilo lo está usando, y sigue sirviendo para otra salida
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let mut m = datos.quitar().unwrap();
+    assert!(datos.quitar().is_none());
+    parar.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(hilo.join().unwrap().iter().all(|x| *x == 0.0));
+    // El otro hilo pide sin pausa: en una PC cargada, los 20 ms alcanzan para acabarse la canción
+    c.mandar("saltar", 0, 0.0);
+    c.mandar("sonar", 0, 1.0);
+    assert!(correr(&mut m, 0.1).iter().any(|x| x.abs() > 0.1));
+
+    // Con la salida caída también es silencio
+    let datos = super::datos::Datos::nuevos(m);
+    datos.marcar_fallo();
+    let mut v = vec![1.0f32; 384];
+    datos.llenar(&mut v);
+    assert!(datos.fallo() && v.iter().all(|x| *x == 0.0));
+}

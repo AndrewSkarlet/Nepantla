@@ -48,7 +48,7 @@ class AcercaTest {
         mapOf(
             "Jetpack Compose" to "androidx.compose:compose-bom", "Media3 Session" to "androidx.media3:media3-session",
             "Material Components" to "com.google.android.material:material", "Haze, de Chris Banes" to "dev.chrisbanes.haze:haze",
-            "Bouncy Castle" to "org.bouncycastle:bcprov-jdk18on", "ZXing" to "com.google.zxing:core"
+            "Bouncy Castle" to "org.bouncycastle:bcprov-jdk18on", "ZXing" to "com.google.zxing:core", "Shizuku API" to "dev.rikka.shizuku:api"
         ).forEach { (nombre, modulo) -> comparar(nombre, delApk[modulo].orEmpty().toSet()) }
         assertTrue(mal.joinToString("\n"), mal.isEmpty())
     }

@@ -10,6 +10,7 @@
 pub mod analisis;
 pub mod contratos;
 pub mod decodificador;
+mod dff_dst;
 pub mod dsd;
 pub mod en_vivo;
 pub mod crossfeed;
@@ -35,7 +36,9 @@ pub mod metadatos;
 pub mod salida;
 pub mod sesion;
 pub mod tempo;
+pub mod usb;
 pub mod virtuales;
+pub mod vibracion;
 #[cfg(test)]
 mod pruebas_cadena;
 #[cfg(test)]
@@ -50,7 +53,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use jni::objects::{JObject, JString};
+use jni::objects::{JByteArray, JObject, JString};
 use jni::sys::{jboolean, jbyteArray, jfloat, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::{Env, EnvUnowned, Outcome};
 use serde_json::json;
@@ -332,6 +335,7 @@ fn reproducir(
     sesion.fijar_plan(plan);
     aplicar_crossfade(&sesion);
     aplicar_crossfeed(&sesion);
+    aplicar_vibracion(&sesion);
     aplicar_tempo(&sesion);
     // 0.15.0 #3: reabre la canción que sonaba (otra configuración): entra con fundido
     if fundido_entrada {
@@ -380,6 +384,7 @@ fn publicar(sesion: Arc<Sesion>, hilo: JoinHandle<()>) {
     }
     aplicar_crossfade(&sesion);
     aplicar_crossfeed(&sesion);
+    aplicar_vibracion(&sesion);
     aplicar_tempo(&sesion);
 }
 
@@ -543,6 +548,30 @@ fn cambiar_crossfeed(nivel: u32) {
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCrossfeed(mut env: EnvUnowned, _yo: JObject, nivel: jint) {
     nativa(&mut env, "nativeCrossfeed", || (), |_| cambiar_crossfeed(nivel.max(0) as u32))
+}
+
+/// 0.39.0: vibrar con la música. Encendida, la sesión busca los golpes graves; no cambia nada de lo que suena
+/// (None = apagada)
+static VIBRACION: Mutex<Option<vibracion::Ajuste>> = Mutex::new(None);
+
+fn aplicar_vibracion(s: &Sesion) {
+    if let Ok(g) = VIBRACION.lock() { s.compartido.vibracion.activar(g.is_some(), g.unwrap_or_default()); }
+}
+
+fn cambiar_vibracion(a: Option<vibracion::Ajuste>) {
+    if let Ok(mut g) = VIBRACION.lock() { *g = a; }
+    if let Some(s) = sesion_actual() { aplicar_vibracion(&s); }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVibracion(mut env: EnvUnowned, _yo: JObject, si: jboolean, fuente: jint, detalle: jint) {
+    nativa(&mut env, "nativeVibracion", || (), |_| cambiar_vibracion((si == JNI_TRUE).then(|| vibracion::Ajuste::de(fuente, detalle))))
+}
+
+/// Más de 0 = vibra ya, con esa fuerza (1 a 100). Si no, en cuántos ms volver a preguntar, en negativo
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeSiguienteGolpe(mut env: EnvUnowned, _yo: JObject, adelanto_ms: jint) -> jint {
+    nativa(&mut env, "nativeSiguienteGolpe", || -100, |_| sesion_actual().map_or(-100, |s| s.compartido.vibracion.siguiente(adelanto_ms as f64)))
 }
 
 /// Los segundos de crossfade de Ajustes en ms (0 = apagado; más de 12 000 se queda en 12 000) y si la
@@ -771,6 +800,82 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeMetadatos(m
             { let _ = extension; error_json("SOLO_ANDROID", "Solo en Android") }
         })
     })
+}
+
+/// Qué es un DAC USB y qué acepta (usb/mod.rs), de sus descriptores. Con `fd` (la conexión que abrió la app, que la sigue
+/// cerrando ella) se le preguntan además sus frecuencias y su volumen; -1 = solo los descriptores
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbLeer(mut env: EnvUnowned, _yo: JObject, descriptores: JByteArray, fd: jint) -> jstring {
+    let interno = error_json("PANICO_ATRAPADO", "Error interno del motor");
+    nativa_texto(&mut env, "nativeUsbLeer", interno.clone(), |env| {
+        let bytes = match env.convert_byte_array(&descriptores) {
+            Ok(b) => b,
+            Err(e) => {
+                if env.exception_check() { env.exception_clear(); }
+                return error_json("ARGUMENTO_INVALIDO", &format!("descriptores: {e}"));
+            }
+        };
+        protegido("nativeUsbLeer", interno, move || {
+            #[cfg(target_os = "android")]
+            if fd >= 0 { return usb::consultar(&bytes, &mut usb::usbfs::Usbfs(fd)).to_string(); }
+            let _ = fd;
+            usb::leer(&bytes).to_string()
+        })
+    })
+}
+
+/// Entra al modo USB exclusivo (usb/exclusivo.rs) con un DAC que la app ya tomó. `fd` es suyo: no lo cierra hasta después de
+/// nativeUsbSalir. Devuelve el estado, o el error
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbEntrar(mut env: EnvUnowned, _yo: JObject, descriptores: JByteArray, fd: jint) -> jstring {
+    let interno = error_json("PANICO_ATRAPADO", "Error interno del motor");
+    nativa_texto(&mut env, "nativeUsbEntrar", interno.clone(), |env| {
+        let bytes = match env.convert_byte_array(&descriptores) {
+            Ok(b) => b,
+            Err(e) => {
+                if env.exception_check() { env.exception_clear(); }
+                return error_json("ARGUMENTO_INVALIDO", &format!("descriptores: {e}"));
+            }
+        };
+        protegido("nativeUsbEntrar", interno, move || {
+            #[cfg(target_os = "android")]
+            return match usb::exclusivo::Exclusivo::preparar(&bytes, Arc::new(usb::usbfs::Usbfs(fd))) {
+                Ok(e) => { let j = e.estado().to_string(); usb::exclusivo::entrar(e); j }
+                Err(e) => error_json("USB_NO_ENTRO", &e),
+            };
+            #[cfg(not(target_os = "android"))]
+            { let _ = (bytes, fd); error_json("SOLO_ANDROID", "Solo en Android") }
+        })
+    })
+}
+
+/// Calla el DAC y suelta el modo. Al volver, la app ya puede cerrar la conexión. Dice cómo quedó el reloj del DAC, o "" si no tiene
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbSalir(mut env: EnvUnowned, _yo: JObject) -> jstring {
+    nativa_texto(&mut env, "nativeUsbSalir", String::new(), |_| protegido("nativeUsbSalir", String::new(), usb::exclusivo::salir))
+}
+
+/// Reinicia el DAC después de nativeUsbSalir y de soltar sus interfaces, con la conexión todavía abierta. "" = bien; si no, por qué no
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbReiniciar(mut env: EnvUnowned, _yo: JObject, fd: jint) -> jstring {
+    nativa_texto(&mut env, "nativeUsbReiniciar", "Error interno del motor".into(), |_| protegido("nativeUsbReiniciar", "Error interno del motor".into(), move || {
+        #[cfg(target_os = "android")]
+        return usb::usbfs::reiniciar(fd).err().unwrap_or_default();
+        #[cfg(not(target_os = "android"))]
+        { let _ = fd; "Solo en Android".into() }
+    }))
+}
+
+/// En centésimas de dB, 0 o menos; el mínimo de un entero = mudo. Sube poco a poco y baja enseguida
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbVolumen(mut env: EnvUnowned, _yo: JObject, centesimas: jint) {
+    nativa(&mut env, "nativeUsbVolumen", || (), |_| protegido("nativeUsbVolumen", (), || { if let Some(e) = usb::exclusivo::activo() { e.fijar_volumen(centesimas); } }))
+}
+
+/// Cómo va el modo exclusivo; "" = apagado
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbEstado(mut env: EnvUnowned, _yo: JObject) -> jstring {
+    nativa_texto(&mut env, "nativeUsbEstado", String::new(), |_| protegido("nativeUsbEstado", String::new(), || usb::exclusivo::activo().map(|e| e.estado().to_string()).unwrap_or_default()))
 }
 
 /// Bytes de la portada incrustada (JPEG/PNG tal cual), o null si no hay

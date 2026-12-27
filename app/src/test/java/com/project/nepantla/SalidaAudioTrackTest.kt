@@ -17,7 +17,7 @@ class SalidaAudioTrackTest {
         val pedidas = Regex("""jni_str!\("(\w+)"\),\s*jni_sig!\("([^"]+)"\)""").findAll(rust).map { it.groupValues[1] to it.groupValues[2] }.toSet()
         val clase = SalidaAudioTrack::class.java
         val hay = clase.declaredMethods.filter { Modifier.isPublic(it.modifiers) }.associate { it.name to it.parameterTypes.joinToString("", "(", ")") { p -> firma(p) } + firma(it.returnType) }
-        assertEquals(setOf("abrir", "error", "datos", "trozo", "escribir", "cortes", "pausar", "cerrar"), pedidas.map { it.first }.toSet())
+        assertEquals(setOf("abrir", "error", "datos", "trozo", "escribir", "cortes", "retraso", "pausar", "cerrar"), pedidas.map { it.first }.toSet())
         for ((nombre, firma) in pedidas) assertEquals(nombre, firma, hay[nombre])
         assertTrue(Modifier.isStatic(clase.getMethod("abrir", Int::class.java, Int::class.java, Int::class.java).modifiers))
         assertTrue("\"${clase.name.replace('.', '/')}\"" in rust)
@@ -66,5 +66,11 @@ class SalidaAudioTrackTest {
         val nativa = panelSalida(cadena("AAUDIO_NATIVO"), 48_000, false, null)
         assertEquals("AAudio", por(nativa))
         assertTrue(nativa.avisos.single().contains("Android reconvierte"))
+        // Directo al DAC: el mezclador de Android no convierte nada
+        val usb = panelSalida(cadena("USB_EXCLUSIVO"), 48_000, true, "KT (USB exclusivo)")
+        assertEquals("USB directo", por(usb))
+        assertTrue(usb.avisos.isEmpty())
+        assertEquals("44.1 kHz", usb.filas.first { it.etiqueta == "Frecuencia" }.salida?.texto)
+        assertEquals("USB directo 96 kHz · KT", textoRuta(JSONObject().put("ruta", "USB_EXCLUSIVO").put("frecuencia", 96_000).put("dispositivo", "KT")))
     }
 }

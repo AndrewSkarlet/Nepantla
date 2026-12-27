@@ -16,7 +16,7 @@ Después, en otra rama y con esta ya en `main`: `motor/usb-exclusivo`. AudioTrac
 
 - **Ramas en orden**: USB exclusivo espera a que esta esté en `main`. Ahí se revisa libusb contra código propio.
 - **EQ**: 25, 45, 80, 140, 250, 450, 800, 1400, 2500, 4500, 8000 y 14 000 Hz, Q 1.71 (12 bandas a la misma distancia).
-- **Perfiles de 10 bandas**: se convierten a 12. No hace falta conservar el sonido anterior.
+- **Perfiles de 10 bandas**: se convertían a 12. Desde la app 0.12.1 ya no se leen (`ESTADO-versiones.md`).
 - **Crossfeed**: apagado de fábrica. Se permite con cable y audífonos USB; en lo demás, solo si el dispositivo se marca como audífonos.
 - **Bocinas**: el efecto que abre el estéreo queda para después (ver Pendientes), no va en el bloque 3.
 - **Botones**: se agregan en sus secciones, y Andrew los acomoda.

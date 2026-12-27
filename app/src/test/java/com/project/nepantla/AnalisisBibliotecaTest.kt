@@ -28,7 +28,7 @@ class AnalisisBibliotecaTest {
         """{"estado":"DANADO","motivo":"DATOS_DANADOS","detalles":["Datos dañados en 5851 ms: se perdieron 105 ms","otro"],"danos":2,"parcial":false,
         "lufs":-9.5,"rango_sonoridad_lu":4.25,"pico_real":1.02,"pico_muestra":0.99,"muestras_recortadas":12,"rango_dinamico_db":7.5,"energia":0.81,
         "huella":"AQAA_-","bpm":119.98,"bpm_confianza":0.42,"tonalidad":"Am","tonalidad_confianza":0.65,"detector":"stratum-dsp 2.2.0",
-        "bpm_etiqueta":null,"tonalidad_etiqueta":"C"}"""
+        "bpm_otro":59.99,"bpm_confianza_cuenta":0.8,"bpm_etiqueta":null,"tonalidad_etiqueta":"C"}"""
     )
 
     @Test
@@ -43,7 +43,7 @@ class AnalisisBibliotecaTest {
         )
         assertEquals(SonoridadMedida(-9.5, 4.25, 1.02, 0.99), leerSonoridad(a.getValue(ClaseAnalisis.SONORIDAD)))
         assertEquals(listOf("12", "7.5", "0.81", "AQAA_-"), listOf(ClaseAnalisis.RECORTE, ClaseAnalisis.RANGO, ClaseAnalisis.ENERGIA, ClaseAnalisis.HUELLA).map { a[it] })
-        assertEquals(Deteccion(119.98, 0.42, null, "stratum-dsp 2.2.0"), leerBpm(a.getValue(ClaseAnalisis.BPM)))
+        assertEquals(Deteccion(119.98, 0.42, null, "stratum-dsp 2.2.0", 59.99, 0.8), leerBpm(a.getValue(ClaseAnalisis.BPM)))
         assertEquals(Deteccion(Tonalidad(9, true), 0.65, Tonalidad(0, false), "stratum-dsp 2.2.0"), leerTonalidad(a.getValue(ClaseAnalisis.TONALIDAD)))
         assertEquals(listOf(1L to MotivoDano.DATOS_DANADOS), tablas.danados().map { (f, r) -> f.id to r.motivo })
         assertEquals(mapOf(1L to "0.81"), tablas.analisis(ClaseAnalisis.ENERGIA))
@@ -53,14 +53,15 @@ class AnalisisBibliotecaTest {
     }
 
     @Test
-    fun un_bpm_detectado_menor_de_70_vale_el_doble() {
-        fun bpm(s: String) = leerBpm("$s;0.3;;x").valor
-        assertEquals(listOf(93.5, 139.8, 70.0, 128.0), listOf("46.75", "69.9", "70.0", "128.0").map(::bpm))
-        assertNull(bpm(""))
-        assertEquals("la etiqueta, tal cual", Deteccion(120.0, 0.3, 60.0, "x"), leerBpm("60.0;0.3;60.0;x"))
-        // Lo corregido a mano manda y no se toca
-        assertEquals(Dato(60.0, 1.0, OrigenDato.MANO), perfilMusical(CorreccionMusical(bpm = 60.0), "46.75;0.3;;x", null, null).bpm)
-        assertEquals(Dato(93.5, 0.3, OrigenDato.DETECTADO), perfilMusical(null, "46.75;0.3;;x", null, null).bpm)
+    fun el_bpm_vale_lo_que_dijo_core_tambien_en_las_lentas() {
+        assertEquals(Deteccion(60.0, 0.8, null, "x", 120.0, 0.55), leerBpm("60.0;0.8;;x;120.0;0.55"))
+        // Una fila de antes, sin la segunda opción
+        assertEquals(Deteccion(46.75, 0.3, 60.0, "x"), leerBpm("46.75;0.3;60.0;x"))
+        assertNull(leerBpm(";;;;;").valor)
+        assertEquals(Dato(60.0, 0.8, OrigenDato.DETECTADO), perfilMusical(null, "60.0;0.8;;x;120.0;0.55", null, null).bpm)
+        // Lo corregido a mano manda, y la etiqueta va antes que lo detectado
+        assertEquals(Dato(61.0, 1.0, OrigenDato.MANO), perfilMusical(CorreccionMusical(bpm = 61.0), "120.0;0.8;;x;60.0;0.5", null, null).bpm)
+        assertEquals(OrigenDato.ETIQUETA, perfilMusical(null, "120.0;0.8;60.0;x;60.0;0.5", null, null).bpm?.origen)
     }
 
     @Test

@@ -252,6 +252,9 @@ Pasan por `reaplicarConfiguracion()` (#3): se oyen ya en la canción que suena, 
 cambios seguidos (arrastrar el control del margen) reabren una sola vez. Motivo en el
 diagnóstico: `AJUSTE_GANANCIA`.
 
+`AjustesAudio.modoRg`: `AUTOMATICO` (de fábrica), `ALBUM`, `PISTA` o `APAGADO`. Automático se resuelve en la app
+para cada canción (`modoAutomatico`): a Core solo le llegan los otros tres.
+
 ### Rubato Sinc: los mismos niveles que SoXR
 
 | Nivel | Interpolación | Puntos | Peor caso medido (15 kHz, 44.1 → 48) | Comparable a |
@@ -386,6 +389,19 @@ reproductor muestra la ruta de salida en vez del formato del archivo. Misma pref
 (`audioAvanzado`), así que no se pierde lo guardado. En Ajustes → Salidas la fila se llama «Ruta
 de salida en el reproductor».
 
+### Bit perfect (motor 0.38.0, interfaz 0.13.0)
+
+- `UsbDac.encenderBitPerfect(context)` (suspendida) y `UsbDac.apagarBitPerfect()`, en el hilo principal. Encenderlo entra al USB exclusivo; si no se puede, se queda apagado y `UsbDac.aviso` dice por qué.
+- `UsbDac.encenderXMixed(context)` (0.14.0, suspendida): BitperfectXMixed, directo al DAC con todos los ajustes. Está encendido si `UsbDac.exclusivo != null` y `AjustesAudio.bitPerfect` es false; se apaga
+  con `UsbDac.salir()`. `estadoXMixed(cadena, dac)` afirma que solo lo procesa Nepantla únicamente si `cadena.backend` es `USB_EXCLUSIVO`.
+- `AjustesAudio.bitPerfect`: encendido, no rigen el ecualizador (ni el de cada canción), el volumen parejo (`modoRgVigente`), el crossfade, el crossfeed, la velocidad ni el tono. **Los
+  ajustes guardados no se tocan**, así que al apagarlo, o si la app se cierra, siguen como estaban. No se guarda: empieza apagado, y se apaga si se va el DAC.
+- La burbuja del reproductor (0.17.1): `textoPildora(info)`. «EarPods · 24-bit · 48 kHz», sin el formato del archivo. Directo al DAC, `modoDirecto` y la calidad del archivo: «BitPerfect · 24-bit · 48 kHz» solo si
+  `cadena.cambios` está vacía, o «BitperfectXMixed · …». Si la canción no llega intacta, el nombre del DAC.
+- `cadena.cambios` (`CadenaCore.cambios`): todo lo que cambia la canción que suena antes de llegar al DAC. `[]` = llega intacta; null = no se sabe. Claves: `REMUESTREO`, `FORMATO` (no cabe exacta
+  en los bits de la salida), `VOLUMEN_PAREJO`, `CANALES`, `ECUALIZADOR`, `CROSSFEED`, `MEZCLA`, `VELOCIDAD_Y_TONO`, `ANDROID` (no va directo por USB) y `VOLUMEN` (lo baja Nepantla y no el DAC).
+- `estadoBitPerfect(cadena, dac)` lo pone en palabras. Es lo que Core entrega: que el DAC no le haga nada después no se puede saber.
+
 ### La cadena real: `RutaSalidaActual.cadena`
 
 El motor manda en cada sondeo el objeto **`cadena`** (`Sesion::cadena`, también en la foto
@@ -469,7 +485,7 @@ Rubato convierten).
 | AudioTrack | ✓ desde la 0.34.6. Vale en todos los modos, y «Restablecer a automático» vuelve a AAudio |
 
 Al cambiarla, la canción que suena se reabre en la misma posición. Si AudioTrack no abre, el motor sale por AAudio: por dónde sale de
-verdad lo dice `cadena.backend` (`AAUDIO_NATIVO`, `AUDIOTRACK` o null), y `cadena.mezclador_hz`, a qué va el mezclador que le tocó.
+verdad lo dice `cadena.backend` (`AAUDIO_NATIVO`, `AUDIOTRACK`, `USB_EXCLUSIVO` desde la 0.37.1, o null), y `cadena.mezclador_hz`, a qué va el mezclador que le tocó.
 
 ### Remuestreador
 
@@ -634,8 +650,7 @@ dos álbumes con el mismo nombre y el mismo artista de álbum comparten EQ.
 - `fijar…` con un perfil que no existe → `PERFIL_INEXISTENTE` y no cambia nada.
 - `PerfilesEq.borrar(id)` quita también sus asignaciones (las cuatro tablas).
 - `AlmacenEq.efectivo(context, contexto)` → el `EqEfectivo` y el `PerfilGuardado` que suena.
-- **Migración**: `EsquemaEq.migrar(base, anterior)` (desde `onUpgrade`): 2 → 3 agrega `eq_album`
-  sin tocar lo guardado (probado con una base del esquema 2).
+- Una base de otra versión se borra y se hace de nuevo (`desdeCero`, app 0.12.1).
 
 ### Qué falta para conectar a la interfaz
 
@@ -787,12 +802,9 @@ D (conexión en la app).
 `MediaItem` (`mediaItemDe(cancion, playlist)`), leído con `MediaItem.playlistOrigen`. Viaja con la
 canción: mezclar, mover o restaurar la cola no lo pierde.
 
-**Cola guardada** — `nepantla_cola.db` versión 2: columna `playlist` en `cola` (`FilaCola.playlist`).
+**Cola guardada** — `nepantla_cola.db` versión 3: columna `playlist` en `cola` (`FilaCola.playlist`).
 
-- Migración 1 → 2: `ALTER TABLE … ADD COLUMN`; las colas guardadas antes se conservan y quedan
-  **sin playlist**. `VERSION_COLA_GUARDADA` (el formato de la fila de estado) no cambia: una cola
-  vieja se sigue restaurando.
-- La firma de una cola sin origen es la misma que antes (no se reescribe por la migración).
+- Una cola guardada por otra versión de las tablas se descarta (`desdeCero`, app 0.12.1).
 - El SQL de la cola pasó a `TablasCola` (sobre `BaseSql`): mismo comportamiento, ahora probado con
   SQLite real.
 
@@ -924,23 +936,6 @@ Desde #4D el reproductor manda **siempre** el campo `eq` en la petición de cada
 **solo si cambió el hash**. Un cambio de nivel o de nombre con el mismo contenido no toca el audio.
 Core cambia la actual con rampa o fundido y la siguiente empieza con lo nuevo (#4C).
 
-**Migración del EQ global temporal** (`migrarGlobalTemporal`, al abrir `nepantla_eq.db` por primera
-vez, antes de cualquier lectura). El texto de la pantalla temporal (`ecualizador_perfil_v1`) se
-guarda como perfil «Global» y se asigna como global:
-
-| Situación | Resultado |
-|---|---|
-| Ya hecha (marcada en `eq_migraciones`) | `YA_HECHA`: nada |
-| Sin texto guardado | `SIN_PERFIL` |
-| Ya hay un global asignado | `GLOBAL_YA_ASIGNADO`: no se toca |
-| Texto inválido | `INVALIDO` |
-| No existe «Global» | `CREADO` y asignado |
-| Existe «Global» con lo mismo | `EXISTENTE_IGUAL`: se asigna |
-| Existe «Global» distinto | `CREADO_COPIA`: «Global (copia)», asignado; el existente **no** se sobrescribe |
-
-Se marca en la misma transacción (en todos los casos): no se repite en cada arranque. Esquema de
-`nepantla_eq.db`: **v4** (`eq_migraciones`).
-
 **La pantalla temporal del EQ** (deslizadores y perfiles fijos del Laboratorio) edita el perfil
 **asignado como global** (si no hay, usa o crea «Global» y lo asigna; «Sin EQ» = sin global). Guarda
 solo el último de una serie de cambios seguidos. `AjustesAudio.reflejarEcualizadorGlobal(texto)`:
@@ -968,9 +963,7 @@ el EQ de la pantalla temporal como un perfil nuevo. Se va con la interfaz defini
 
 **Pruebas** (`EqPorPistaTest`): petición con `eq` y memoria del perfil de la canción, contexto desde
 el `MediaItem`, solo se manda a Core si cambia el hash, caché invalidada por la generación, avisos de
-cada cambio, playlist renombrada (mismo hash) y borrada, cola guardada que sigue a la playlist,
-migración idempotente (todos los casos de la tabla), esquema v3 → v4 y la pantalla temporal que
-edita el global.
+cada cambio, playlist renombrada (mismo hash) y borrada, cola guardada que sigue a la playlist.
 
 ### #4D · Correcciones tras la prueba en el teléfono
 
@@ -1165,7 +1158,6 @@ El motor mezcla el final de una canción con el principio de la otra **en la mis
 | Duración | `crossfade_s` | `0` | Segundos, de 0 (gapless) a 12 |
 | Curva | `crossfade_lineal` | `false` | `false`: potencia constante (el volumen se mantiene). `true`: lineal (a la mitad baja 3 dB) |
 | Respetar álbumes | `crossfade_respeta_albumes` | `true` | Gapless entre pistas seguidas de un álbum (mismo álbum y número siguiente) |
-| Regla de BitPerfect (prueba) | `bitperfect_prueba` | `false` | Anula el crossfade. La app no tiene un modo BitPerfect: cuando exista, su valor entra en `AjustesAudio.crossfadeMs` |
 
 ## Entre qué canciones
 
@@ -1385,8 +1377,11 @@ la tabla `analisis`. Entra lo que se ve como música; los audiolibros, no. Nunca
 
 - **Leer**: `TablasBiblioteca.analisis(clase)` (toda la biblioteca), `analisisDe(id)`, `danados()`. Se interpretan con
   `leerRevision`, `leerSonoridad`, `leerBpm` y `leerTonalidad`. Siempre en un hilo de fondo.
-- **BPM menor de 70**: `leerBpm` da el doble de lo detectado. En la tabla queda lo que dijo Core, así que no hay que volver a
-  analizar. No cambia ni la etiqueta ni lo corregido a mano.
+- **La segunda opción de BPM** (motor 0.34.7): `leerBpm(...).otro` es el BPM que sigue si se contó mal (el doble, la mitad, o tres por cada
+  dos), y `confianzaCuenta`, de 0 a 1, qué tan seguro es que `valor` sea el bueno. `confianza` solo dice qué tan marcado está el ritmo. Son
+  null en lo analizado antes. En las canciones lentas, `confianzaCuenta` sale alta aunque se haya contado el doble. Ninguna pantalla los usa.
+  Para corregir, «÷2» y «×2» en «Corregir BPM y tonalidad» (`bpmPorVeces`): Andrew los pidió el 26 de diciembre de 2026.
+- **BPM menor de 70**: vale lo que dijo Core. Hasta el motor 0.34.6, `leerBpm` lo doblaba.
 - **Rango dinámico 0.0 es un valor válido**: una canción tan comprimida que su nivel llega al pico (daría un poco menos de cero, y se
   deja en 0). Lo que no se pudo medir queda vacío.
 - **Cuándo se repite**: si cambian el tamaño o la fecha del archivo, o si sube la `version` de una clase. Lo que salió como
@@ -1396,6 +1391,7 @@ la tabla `analisis`. Entra lo que se ve como música; los audiolibros, no. Nunca
   se comprueban: FLAC (cada bloque y el MD5 del audio), WavPack, APE y Ogg (cada bloque).
 - **Un video sin audio** (`cover.mp4`, la portada animada de un disco), o una ISO que no es de SACD (0.31.0), no es una canción ni está dañado: Core lo dice en
   `nativeMetadatos` (`sin_audio`) y no entra en la biblioteca. Los que ya estaban salen solos al volver a leer las carpetas.
+- **Un FLAC con su hoja `.cue` dentro** (0.36.0, etiqueta CUESHEET) trae `cue`: el texto de la hoja, sin tocar. Sin ella, el campo no está.
 - **La ISO de un SACD** (0.34.4) trae además `pistas`: `[{"numero","titulo","artista","inicio","fin"}]`, en cuadros (75 por segundo). `titulo` y `artista` pueden
   ser `null`. Sin índice que se entienda, el campo no está. La interfaz no lo lee: las pistas llegan como `Cancion` con `tramo`, igual que las de un `.cue`, en todas las
   listas de `DatosBiblioteca`. El archivo entero está en `DatosBiblioteca.cue` y en `porId`.
@@ -1443,12 +1439,13 @@ Ya cumplió: se quitó con `InformeMusical.kt`, `pedirInforme`, `informe` y `com
 
 - `nativeMetadatos` lleva `bpm` (número) y `tonalidad` (como la escribió el archivo).
 - `nativeCancelarAnalisisBiblioteca` detiene solo el de la biblioteca; `nativeCancelarAnalisis`, solo el de ReplayGain.
+  Al medir la canción que suena, `TurnoDeAnalisis` cancela el de la biblioteca, que repite esa canción después.
 - **WavPack**: un bloque cuya suma no coincide da `PAQUETE_DANADO`, también al reproducir. Antes pasaba sin aviso.
 - **Librerías nuevas**, con la versión fija en `Cargo.toml`:
 
 | Librería | Versión | Licencia | Para |
 |---|---|---|---|
-| `nepantla-cuiclatl` | 0.3.0 (por hash) | Nuestra; su licencia, por escoger | BPM y tonalidad. Hasta la 0.34, `stratum-dsp` |
+| `nepantla-cuiclatl` | 0.4.0 (por hash) | Nuestra; su licencia, por escoger | BPM y tonalidad. Hasta la 0.34, `stratum-dsp` |
 | `rusty-chromaprint` | 0.3.0 | MIT | Huella |
 
 - **Cambiar de detector**: `analisis/musical.rs` define `DetectorMusical` (recibe mono a 44.1 kHz, devuelve BPM y tonalidad con su
@@ -1481,6 +1478,10 @@ Media3 solo conoce tres; `ModoRepeticion` (`ModosRepeticion.kt`) tiene seis. El 
 
 `Depuracion` (activa, grabación) y `ConsolaDepuracion`: lo que pasa por `DiagnosticoReproduccion.registrar` se ve ahí aunque no se grabe. Core no
 mide cuánto tarda cada callback: se muestra cuántos frames pide.
+
+«Exportar reporte» es `InformeDiagnostico.crear(contexto, cancion, carga, lineas, secciones)` y después `compartir`, con `DialogoExportar`. Para agregarle una
+parte se pasa una `SeccionReporte(titulo, lineas)`. En `registrar`, el título de una canción va en `datos.cancion` (`cancionDe`), nunca en la descripción: solo
+así se puede quitar. Los campos, en `app/ESQUEMA_DIAGNOSTICO_REPRODUCCION.md`.
 
 Core conserva la última sesión al detenerse, así que hay foto aunque no suene nada: `momentoDelMotor(foto)` dice si está activo, en pausa o sin nada. En
 pausa el búfer se queda como está y la velocidad de decodificación es «—»; sin nada en reproducción, también el búfer, la carga y la latencia.
@@ -1531,12 +1532,29 @@ tres de muestra (`ejemplo`), que se borran como las demás y no vuelven. `enlace
 
 `Colecciones.avanzadas` guarda cuáles son «Avanzada» (sigue a la lista al renombrarla o borrarla). También cuenta como personalizada la que ya tenía
 ecualizador (`AsignacionesEqSql.playlists()`). Su ecualizador se pone en la pantalla del EQ, con «Establecer a esta lista»; al guardarla como Simple se
-quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volumen parejo por lista aún no existen: avisan «Próximamente».
+quita la asignación, no el perfil.
+
+Velocidad y tono, cambio de canción y volumen parejo propios: `Colecciones.sonido(nombre)` y `fijarSonido` (`SonidoDeLista`; `null` en una parte = usa el
+general). Se guardan al guardar la lista, y como Simple se quitan.
+
+- **Rigen** mientras suena una canción elegida desde esa lista (`playlistOrigen`). `AjustesAudio.sonidoDeLista` y `listaQueSuena` dicen lo que rige ahora;
+  `tempoPedido`, `crossfadeS` y `modoRg` siguen siendo los generales. Con bit perfect no se aplica nada.
+- **Velocidad y tono** en el reproductor muestra `tempoElegido`: si la lista tiene los suyos, `cambiarTempo` cambia los de la lista.
+- **Mezcla:** manda la de la canción que termina. «No mezclar dentro de un álbum» y la curva son siempre los generales.
+- **De una velocidad a otra no se encadena:** si la siguiente de la fila lleva otra velocidad u otro tono, abre su propia sesión, con un silencio breve.
+
+Con el ecualizador apagado (`PerfilEq.activo` en `false`) sus controles, los perfiles, «Importar» y «Restablecer» están bloqueados. Siguen el interruptor, a qué se aplica
+y guardar.
 
 ## Apariencia
 
-- **Color** (`OrigenColor`): de la portada, del sistema (Android 12 o más) o el ámbar de Nepantla. Los dos últimos valen en todas las pantallas
-  (`semillaFija`). La **intensidad** son tres de los `EstiloColor` que ya había; los seis siguen en «Estilo de color».
+- **Color** (`PreferenciasVisuales.color`): Clásico, Vibrante (los dos, de la portada) o Sistema (Android 12 o más, igual en todas las pantallas). La **intensidad**
+  (`.intensidad`: Suave, Fiel, Vivo) vale en los dos primeros. Con un tema puesto no se pueden cambiar.
+- **Letra** (`PreferenciasVisuales.letra`): Google Sans, de fábrica, o la del sistema. Llega sola por `MaterialTheme.typography`: no se pone `fontFamily` a mano.
+- **Temas** (`TemasUsuario.elegido`; `null`, de fábrica: «Nepantla Expresive»): los colores, la letra y las formas llegan solos por `MaterialTheme`. Una tarjeta con esquinas propias usa
+  `esquina(24)` en vez de `24.dp`. Una pantalla que calcule su fondo mira antes `fondoDeTema(oscuro)`, y su acento, `acentoDeTema(oscuro)`. El formato, en `FORMATO_NEPTEMA.md`.
+  El acomodo del reproductor, el mini y la barra de abajo está en `elegido.reproductor`, `.mini` y `.navegacion` (`null` en una propiedad: como viene). Para cambiar
+  de tema desde una pantalla, `CambioDeTema.con(context) { … }`: hace el cambio y lo anima.
 - **Animaciones** (`EscalaAnimaciones`): apagadas, la escala de duración de Compose es 0 en toda la app y `RelojAnimacion` no avanza. Encendidas, se
   respeta la del sistema. Una animación nueva hecha con Compose no necesita nada más.
 - **Mostrar al ajolote** (`PreferenciasVisuales.ajolote`): todo dibujo de la mascota debe mirarlo.
@@ -1584,7 +1602,6 @@ canción (`DestinoEq`), o el de un dispositivo. Solo arma el perfil v1 de `Perfi
 - **Por dispositivo** (25 dic 2026): ocupa el lugar del global mientras suena por esa salida. La clave es `claveSalida`, en la tabla `eq_dispositivo`.
   `DetectorSalida.detectar` avisa la salida a `AlmacenEq.fijarSalida`, y la canción que suena y la siguiente se recalculan. Se pone en Perfil › Mis dispositivos o al
   guardar un perfil del global («Usar en»). Si Android no dice por dónde suena (antes de Android 13), vale el global.
-- **`EsquemaEq.VERSION` sigue en 4** aunque hay tres tablas nuevas: se crean al abrir, y así una APK anterior todavía abre la base.
 - **`LocalEcualizarCancion`** abre el EQ de una canción desde cualquier menú. Las de carpetas elegidas (id negativo) ya pueden tener el suyo.
 
 # Motor dsp-64
@@ -1618,14 +1635,13 @@ canción (`DestinoEq`), o el de un dispositivo. Solo arma el perfil v1 de `Perfi
 ## Ecualizador gráfico de 12 bandas (0.32.0)
 
 - `BANDAS_GRAFICO_EQ` es 12 y `CENTROS_GRAFICO_EQ` va de 25 Hz a 14 kHz, con `Q_GRAFICO_EQ` = 1.71. Son los de Core; lo comprueba `PerfilEqTest`.
-- Un perfil de 10 bandas se convierte **al leerlo** (`aDoceBandas`), también al importarlo. Lo guardado no se reescribe hasta que se vuelva a guardar, así
-  que una APK anterior lo abre. Uno ya guardado con 12 no: la APK anterior lo omite.
+- Un perfil de 10 bandas ya no se lee (desde la app 0.12.1).
 - Core rechaza cualquier otra cantidad (`BANDAS_NO_ADMITIDAS`).
 
 ## Crossfeed para audífonos (0.32.0)
 
 - `AjustesAudio.crossfeed` y `cambiarCrossfeed(nivel)` (`NivelCrossfeed`: `APAGADO`, `SUAVE`, `MEDIO`, `FUERTE`); clave `crossfeed`, apagado de fábrica.
-- Solo se manda a Core si la salida son audífonos (`crossfeedVigente`) y sin la regla de BitPerfect. Se revisa cada vez que se detecta la salida.
+- Solo se manda a Core si la salida son audífonos (`crossfeedVigente`) y sin bit perfect. Se revisa cada vez que se detecta la salida.
 - `Audifonos.fijar(clave, si)` marca una salida; `esAudifonos(clave, marca)` dice qué cuenta. Las marcas no entran en la copia de seguridad.
 - Un cambio se oye cuando termina lo que ya estaba en el búfer: 1 s o menos.
 

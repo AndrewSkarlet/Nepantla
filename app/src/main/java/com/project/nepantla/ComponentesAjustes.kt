@@ -115,6 +115,15 @@ fun GrupoOpciones(opciones: List<Opcion>, seleccion: Int, habilitado: Boolean = 
     }
 }
 
+// Las opciones arriba y, debajo, «Desactivado» a todo lo ancho. −1 = desactivado
+@Composable
+fun GrupoConDesactivado(opciones: List<Opcion>, seleccion: Int, onSeleccion: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        GrupoOpciones(opciones, seleccion, onSeleccion = onSeleccion)
+        GrupoOpciones(listOf(Opcion("Desactivado")), if (seleccion < 0) 0 else -1) { onSeleccion(-1) }
+    }
+}
+
 // Lo mismo, pero se pueden elegir varias (filtros): cada una se prende y se apaga
 @Composable
 fun GrupoOpcionesVarias(opciones: List<Opcion>, elegidas: Set<Int>, habilitado: Boolean = true, onAlternar: (Int) -> Unit) {
@@ -151,7 +160,7 @@ fun TarjetaFuncion(titulo: String, ayuda: String? = null, lados: Dp = 16.dp, con
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         // `lados`: 0 dentro de una hoja, que ya pone sus márgenes
-        modifier = Modifier.padding(horizontal = lados, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colorTarjeta()).padding(16.dp)
+        modifier = Modifier.padding(horizontal = lados, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().clip(RoundedCornerShape(esquina(24))).background(colorTarjeta()).padding(16.dp)
     ) {
         Text(titulo, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         contenido()
@@ -215,7 +224,7 @@ fun BotonReiniciar(
 fun DialogoPregunta(titulo: String, texto: String, aceptar: String, rechazar: String, peligro: Boolean = false, onRechazar: () -> Unit, onAceptar: () -> Unit) {
     Dialog(onDismissRequest = onRechazar) {
         BarrasDeHoja(ajustarBordes = false)
-        Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(max = 420.dp)) {
+        Surface(shape = RoundedCornerShape(esquina(32)), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(max = 420.dp)) {
             Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(titulo, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Text(texto, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)

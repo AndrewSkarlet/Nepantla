@@ -54,7 +54,7 @@ fun leerComponentes(json: String): List<Componente> {
 // «MIT OR Apache-2.0» → «MIT o Apache 2.0»
 fun nombreDeLicencia(spdx: String): String = spdx
     .replace(" WITH LLVM-exception", " con la excepción de LLVM").replace(" OR ", " o ").replace("-or-later", " o posterior")
-    .replace(Regex("(Apache|LGPL|MPL)-"), "$1 ").replace("BSD-3-Clause", "BSD de 3 cláusulas")
+    .replace(Regex("(Apache|LGPL|MPL|OFL)-"), "$1 ").replace("BSD-3-Clause", "BSD de 3 cláusulas")
 
 // Vienen cortados a 80 columnas, y en un teléfono cada renglón se partiría en dos. Se unen los de un mismo párrafo; tras uno corto
 // (un título, un copyright) o antes de una viñeta se respeta el salto. No cambia ninguna palabra
@@ -174,12 +174,13 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- El historial de reproducción, favoritos y listas de reproducción.",
         "- Tus ecualizadores, ajustes de audio y preferencias.",
         "- Las estaciones de radio y sus enlaces.",
+        "- Los temas que creas o abres, con el nombre de autor que les pongas y su fuente, si le agregas una. Solo salen de tu teléfono si los compartes.",
         "- El nombre y la fotografía de tu perfil, si los configuras.",
         "- Las imágenes de artistas, álbumes y otros elementos que eliges.",
         "- Los nombres de los dispositivos vinculados y sus preferencias de conexión.",
         "- Información técnica necesaria para el funcionamiento de la aplicación.",
         "Los informes de diagnóstico y reproducción se generan únicamente cuando habilitas las funciones correspondientes.",
-        "Nepantla guarda el último error en tu teléfono, con su modelo, su versión de Android y, si corresponde, la canción que falló. No se envía a nadie.",
+        "Nepantla guarda el último error y el último cierre inesperado en tu teléfono, con su modelo, su versión de Android y, si corresponde, la canción que falló. No se envía a nadie.",
         "Tu biblioteca musical y tus archivos de audio no se cargan automáticamente a servidores de Nepantla."
     ),
     "MusicBrainz" to listOf(
@@ -266,6 +267,8 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Dispositivos cercanos o red local: para detectar y conectar dispositivos compatibles.",
         "- Notificaciones: para informar sobre el estado de reproducción, conexión y análisis.",
         "- Internet: para MusicBrainz, fotos y descripciones, radio por internet y conexión entre dispositivos en tu red local.",
+        "- Vibración: para vibrar con la música, si lo enciendes. Está apagado de fábrica, y Android no lo pregunta.",
+        "- Shizuku: opcional, y solo si tú lo instalaste y lo autorizas. Nepantla lo usa para avisarle a Android que un DAC USB se desconectó y volvió, al dejar el modo exclusivo. No lo usa para leer datos tuyos.",
         "Los permisos pueden variar según la versión de Android y las funciones disponibles.",
         "Nepantla no utiliza la cámara para tomar fotografías ni almacena imágenes capturadas durante el escaneo de códigos QR."
     ),
@@ -277,10 +280,13 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Versión de Nepantla y su motor de reproducción.",
         "- Formato, frecuencia de muestreo y características técnicas del audio.",
         "- Información del dispositivo de salida.",
-        "- Detalles del error detectado.",
+        "- Detalles del error detectado y por qué se cerró la app las últimas veces, según Android.",
+        "- Tus ajustes de audio, y el estado de la batería, la memoria y el ahorro de energía.",
+        "- Cuántos archivos hay de cada formato en tu biblioteca, sin sus nombres.",
+        "- El registro reciente de lo que hizo la app y, si las tomaste, tus mediciones de consumo.",
         "- Información de la canción que se encontraba reproduciéndose, cuando sea necesaria para el diagnóstico.",
-        "Los informes se generan o guardan cuando habilitas las funciones correspondientes. Aparte, el último error se guarda siempre en tu teléfono, sin enviarse a nadie.",
-        "Su almacenamiento y transmisión dependen del mecanismo de diagnóstico que utilices. Antes de compartirlos, puedes quitar los títulos de las canciones y los nombres de tus dispositivos Bluetooth. Esos datos son opcionales, pero ayudan a encontrar el problema."
+        "Los informes se generan o guardan cuando habilitas las funciones correspondientes. Aparte, el último error y el último cierre inesperado se guardan siempre en tu teléfono, sin enviarse a nadie.",
+        "Su almacenamiento y transmisión dependen del mecanismo de diagnóstico que utilices. Antes de compartirlos, puedes quitar los títulos de las canciones y los nombres de tus dispositivos Bluetooth. Las rutas de tus archivos nunca se incluyen. Esos datos son opcionales, pero ayudan a encontrar el problema."
     ),
     "Almacenamiento y eliminación de datos" to listOf(
         "La información local de Nepantla puede eliminarse desde los ajustes de Android mediante la opción «Borrar almacenamiento» o su equivalente.",

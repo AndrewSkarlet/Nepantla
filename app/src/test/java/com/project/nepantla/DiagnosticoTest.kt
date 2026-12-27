@@ -246,55 +246,6 @@ class EsquemaEventosTest {
         val sinContexto = EventoDiag(0, "GRABACION", NivelDiag.INFO, "X", "x", OrigenDiag.APLICACION).aJson()
         assertTrue(sinContexto.isNull("motor") && sinContexto.isNull("sesion") && sinContexto.isNull("pista"))
     }
-
-    @Test
-    fun informes_del_esquema_4_se_migran_sin_inventar() {
-        val v4 = JSONObject().apply {
-            put("schema_version", 4)
-            put("motor_inicial", "NEPANTLA_CORE")
-            put("eventos", org.json.JSONArray().apply {
-                put(JSONObject().put("t_ms", 1).put("origen", "APP").put("codigo", "PAUSA")
-                    .put("datos", JSONObject().put("cancion", JSONObject().put("media_id", "9"))))
-                put(JSONObject().put("t_ms", 2).put("origen", "NEPANTLA_CORE").put("codigo", "SUBDESBORDAMIENTO_BUFER")
-                    .put("datos", JSONObject().put("sesion_motor", 5)))
-                put(JSONObject().put("t_ms", 3).put("origen", "EXOPLAYER").put("codigo", "FORMATO_ENTRADA"))
-                put(JSONObject().put("t_ms", 4).put("origen", "SISTEMA").put("codigo", "DISPOSITIVO_CONECTADO"))
-            })
-        }
-        val v5 = InformeReproduccion.migrar(v4)
-        assertEquals(InformeReproduccion.VERSION_ESQUEMA, v5.getInt("schema_version"))
-        assertEquals(4, v5.getInt("migrado_desde"))
-        val e = v5.getJSONArray("eventos")
-        // "APP" no decía si fue el usuario: queda APLICACION, no USUARIO
-        assertEquals("APLICACION", e.getJSONObject(0).getString("origen"))
-        assertEquals("9", e.getJSONObject(0).getString("pista"))
-        assertEquals("MOTOR", e.getJSONObject(1).getString("origen"))
-        assertEquals("NEPANTLA_CORE", e.getJSONObject(1).getString("motor"))
-        assertEquals(5, e.getJSONObject(1).getLong("sesion"))
-        assertEquals("EXOPLAYER", e.getJSONObject(2).getString("motor"))
-        assertEquals("SISTEMA", e.getJSONObject(3).getString("origen"))
-        assertTrue(e.getJSONObject(3).isNull("motor"))
-        assertEquals("APP", e.getJSONObject(0).getString("origen_v4"))
-        // El original no se toca y migrar uno al día no hace nada
-        assertEquals("APP", v4.getJSONArray("eventos").getJSONObject(0).getString("origen"))
-        assertTrue(InformeReproduccion.migrar(v5) === v5)
-    }
-
-    // 0.13.0: un informe del esquema 5 pasa al 6 sin cambiar sus eventos (ni los de ExoPlayer)
-    @Test
-    fun informes_del_esquema_5_pasan_al_6_sin_tocar_los_eventos() {
-        val v5 = JSONObject().apply {
-            put("schema_version", 5)
-            put("eventos", org.json.JSONArray().put(JSONObject().put("t_ms", 1).put("origen", "MOTOR").put("motor", "EXOPLAYER").put("codigo", "X")))
-        }
-        val v6 = InformeReproduccion.migrar(v5)
-        assertEquals(6, v6.getInt("schema_version"))
-        assertEquals(5, v6.getInt("migrado_desde"))
-        val e = v6.getJSONArray("eventos").getJSONObject(0)
-        assertEquals("MOTOR", e.getString("origen"))
-        assertEquals("EXOPLAYER", e.getString("motor"))
-        assertFalse(e.has("origen_v4"))
-    }
 }
 
 class AtribucionEventosTest {

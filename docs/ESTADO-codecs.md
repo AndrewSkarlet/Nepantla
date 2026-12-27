@@ -17,11 +17,13 @@ Al **25 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 |---|---|---|
 | Nepantla | `motor/0.29.0` | Este trabajo, ya con `main` (`190e6b5`). Conserva el nombre, aunque la versión es la 0.31.0 |
 | Nepantla | `motor/0.33.0` | DST en las ISO de SACD. Sale de `main` (`2d162b9`). [PR 30](https://github.com/AndrewSkarlet/Nepantla/pull/30), unido a `main` |
+| Nepantla y Nepantla-Codecs | `adrcldev/project-thread-olb4nr` | Motor 0.36.0 y Codecs 0.2.0: [lo del 26 de diciembre](#motor-0360-26-dic-2026). Sin PR |
 | Nepantla | `motor/0.34.0` | Los siete arreglos. Sale de `motor/0.33.0`, que ya está en `main`. Sin PR |
 | Nepantla-Codecs | `adrcldev/bold-maxwell-h5fwkq` | DST y lo de la 0.34.0. [PR 2](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/2), unido a `main` |
 | Nepantla-Codecs | `adrcldev/happy-hawking-7igos8` | La librería. Su [PR 1](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/1) a `main` ya está unido |
 
-**Commit fijado de Nepantla-Codecs:** `e2d35bf8f749e9c71e9097609b220bbbe8cfd85c`, en `motor/Cargo.toml` (la 0.33.0 usa `928d1af`, y la 0.34.0, `94707b4`). Para cambiarlo: se cambia `rev`, se corre
+**Commit fijado de Nepantla-Codecs:** `459c7ff69ac0ec93d9d061ca21095179410e6d9d`, en `motor/Cargo.toml` (la 0.33.0 usa `928d1af`; la 0.34.0, `94707b4`; la 0.34.3, `e2d35bf`). Está en la
+rama `adrcldev/project-thread-olb4nr`, **sin unir a su `main`**: se une antes que la de aquí. Para cambiarlo: se cambia `rev`, se corre
 `cargo update -p nepantla-codecs` y toda la suite. Ese commit no se puede
 perder, o el motor no compila: su PR se une con «Create a merge commit», no con «squash».
 
@@ -62,6 +64,8 @@ perder, o el motor no compila: su PR se une con «Create a merge commit», no co
 | DTS y DTS-HD Master Audio | `dts`, `dtshd`, y dentro de MKA y de un WAV de CD | Nepantla Codecs | `3a5d021` |
 | ISO de SACD, sin comprimir | `iso` | Nepantla Codecs la lee, y se convierte lo mismo que un DFF | `2355a1f` |
 | ISO de SACD con DST | `iso` | Nepantla Codecs la lee y la descomprime | 0.33.0 |
+| DFF con DST | `dff` | Nepantla Core lo lee y Nepantla Codecs lo descomprime | 0.36.0 |
+| AMR y AMR-WB en 3GP o MP4 | `3gp`, `mp4` | Nepantla Codecs | 0.36.0 |
 | WAV de más de 4 GB (RF64 y BW64) | `wav` | Nepantla Codecs lo lee | 0.34.0 |
 
 - **Symphonia sin fork** (`91ba669`): es la 0.6.1 publicada. Los 13 parches los reemplaza Nepantla Codecs; cuál a cuál, en
@@ -130,8 +134,33 @@ En el servidor, con archivos generados y una prueba para cada una. **Sin probar 
 
 - En los MP3 pegados, una parte de menos de 32 tramas (unos 0,8 s) se toma como un daño y no suena.
 - **Falta probar en un teléfono:** buscar en un WavPack, una grabación de radio en Ogg, un HE-AAC de verdad y unos MP3 pegados.
-- **Propuesta, sin aprobar:** que medir el volumen de la canción que suena no espere a que el análisis de la biblioteca acabe con la suya. Hoy esa medida se usa desde
-  la siguiente vez que suena, así que no cambia lo que se oye, y habría que repetir la canción que se deja a medias.
+- **Hecho el 26 dic 2026 (lo aprobó Andrew):** medir el volumen de la canción que suena ya no espera a que el análisis de la biblioteca acabe con la suya. La biblioteca
+  la deja a medias y la repite después (`TurnoDeAnalisis.kt`). Solo cede ante la que suena: el resto del álbum espera su turno. La medida se sigue usando desde la
+  siguiente vez que suena. Hay prueba en la JVM; **falta en un teléfono:** con el análisis de la biblioteca en marcha, poner una canción sin etiquetas y ver que se mide pronto.
+- **ReplayGain automático, hecho el 26 dic 2026 (lo pidió Andrew):** es el modo de fábrica, y al actualizar queda
+  puesto aunque antes hubiera otro (lo guardado de versiones anteriores y sus `.nep` no cuenta: también lo decidió él). Por álbum cuando se oye un disco en su orden, y por canción al mezclar. En la
+  pantalla, Automático, Por álbum y Por canción arriba, y abajo «Desactivado», a todo lo ancho.
+  - Elegido por Claude, fácil de cambiar: en Simple, «Encendido» usa Automático; y cuenta como disco tener tres o más canciones
+    seguidas del mismo álbum en orden (o dos, si no hay más en la fila), sin aleatorio y con número de pista.
+  - Se decide al preparar cada canción, y al reabrir la que suena se conserva: el volumen no salta a la mitad. Core no cambia: recibe Álbum o Pista.
+  - **Falta en un teléfono:** oír un disco y luego una lista variada, y ver las opciones en Simple, A tu gusto y Avanzado.
+
+### Motor 0.36.0 (26 dic 2026)
+
+Con archivos generados y una prueba para cada cosa. **Sin probar en un teléfono, ni con archivos reales de DFF con DST o de 3GP.**
+
+| Qué | Antes | Ahora |
+|---|---|---|
+| DFF con DST | Avisaba y no sonaba | Suena igual, muestra por muestra, que el mismo DFF sin comprimir, también al saltar. FFmpeg, aparte, saca de los dos el mismo sonido |
+| AMR en 3GP o MP4 | «El archivo no tiene pista de audio» | Idéntico al mismo AMR suelto, y los saltos caen en su sitio |
+| MKA y WebM de ffmpeg | Sin título, álbum, números ni portada, y el artista como el del álbum | Todo en su sitio, también la portada copiada como pista de video |
+
+- **Las etiquetas de Matroska** ya no salen de Symphonia, sino de Nepantla Codecs. ffmpeg no dice de qué nivel son, y la norma manda leerlas como del álbum: aquí, sin nivel,
+  son de la canción. De Symphonia siguen saliendo los capítulos.
+- **DFF con DST sin índice** (`DSTI`, que es opcional): saltar recorre las cabeceras hasta ese punto, y en un disco entero puede tardar. Tampoco se une sin corte con la pista que sigue, porque
+  habría que recorrerlo al abrir.
+- **3GP por fragmentos:** no suena. Si el 3GP lleva AAC, lo sigue leyendo Symphonia.
+- La biblioteca vuelve a leer una vez las etiquetas de toda la música, en segundo plano, por lo de los MKA.
 
 ## Falta
 
@@ -142,10 +171,9 @@ En el servidor, con archivos generados y una prueba para cada una. **Sin probar 
 3. Unir el PR de Nepantla-Codecs a su `main`, para que el commit fijado no dependa de una rama de trabajo.
 
 **Formatos**
-4. **AMR dentro de 3GP o MP4:** dice «El archivo no tiene pista de audio».
+4. ~~AMR dentro de 3GP o MP4~~: hecho en la 0.36.0.
 5. **HE-AAC en MP4 con los canales descritos aparte** (`program config element`): no abre, por un límite de Symphonia.
-6. **MKA hechos con ffmpeg:** no salen el título, el álbum ni la carátula, y el artista aparece como artista del álbum. Es de antes de esta rama.
-7. **DST en un `.dff`:** avisa y no suena. En una ISO de SACD ya suena.
+6. ~~Etiquetas de los MKA hechos con ffmpeg~~ y 7. ~~DST en un `.dff`~~: hechos en la 0.36.0.
 8. **WMA.**
 
 **Para la interfaz:** la etiqueta de calidad trata como sin pérdida a AC-3, DTS, Musepack y los demás formatos nuevos (`CalidadAudio.kt`).
@@ -263,6 +291,8 @@ anótalo como tal.
 | HE-AAC | Ninguno con sonido: hace falta uno real | Suena con agudos, a 44,1 o 48 kHz, sin cortes al buscar | Decodificador de AAC de Android |
 | AC-3 | `tono.ac3`, `cinco1.ac3` | Suena; en 5.1, un tono distinto por canal | Nepantla Codecs |
 | E-AC-3 | `cinco1.eac3`, `cinco1.mp4` | Igual | Nepantla Codecs |
+| AMR en 3GP | `amr.3gp`, `amr_wb.3gp`, y una grabación tuya | Suena, y buscar cae en su sitio | Nepantla Codecs |
+| DFF con DST | Ninguno en el repo: hace falta uno propio | Suena entero, y buscar cae en su sitio | Nepantla Codecs (DST) |
 | Musepack | `musepack.mpc` | Suena medio segundo | Nepantla Codecs |
 | Speex | `speex_estereo.spx` | Suena menos de medio segundo | Nepantla Codecs |
 | AMR | `amr.amr`, `amr_wb.awb` | Tonos con pausas, 8 s | Nepantla Codecs |

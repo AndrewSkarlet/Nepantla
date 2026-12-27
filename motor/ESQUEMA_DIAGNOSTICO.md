@@ -89,7 +89,7 @@ detener y la pista siguiente lista).
 
 ## Esquema 5 (0.13.0, punto D): fuera lo que ya mide la Sonda
 
-`version_esquema` pasa a 5. Se **quitan** (los informes viejos los siguen trayendo; la app los lee igual):
+`version_esquema` pasa a 5. Se **quitan** (la app ya no lee los informes de esquemas anteriores, desde la 0.12.1):
 
 | Campo | Por qué |
 |---|---|
@@ -109,6 +109,9 @@ llegan, se ignoran). Lleva `mezclador_hz`, `dispositivo`, `dispositivo_id` y `bi
 Dejan de aparecer los eventos `RUTA_ALTERNA` y `ESPERA_LIBERACION_SALIDA`, y las notas de la salida sobre la
 espera de liberación y los reintentos por `AAUDIO_ERROR_INVALID_STATE`. Lo de arriba sobre la ruta directa y
 `calidad_directa` queda como historia.
+
+Desde la 0.37.1, en USB exclusivo `backend` es `USB_EXCLUSIVO` (antes decía `AAUDIO_NATIVO`), y `ruta_salida.ruta` y `volumen` también. `SUBDESBORDAMIENTO_SISTEMA` lleva `espera_ms`: lo que
+tardó Nepantla en mandarle más música al DAC (null con AAudio y AudioTrack, que no lo dicen).
 
 ## Motor 0.20.0: ajustes DSD en el diagnóstico
 
@@ -171,6 +174,7 @@ entre los otros hilos con el mismo `Output devices`: suele ser el que dice `DEEP
 
 ## AudioTrack (0.34.6)
 
+- `cadena.cambios` (0.38.0): lista con lo que cambia la canción antes de llegar al DAC; vacía = llega intacta, null = no se sabe. Las claves, en `docs/CONTRATO_INTERFAZ.md`.
 - `backend` y `backend_salida` pueden decir `AUDIOTRACK`. `cadena.backend` y `cadena.mezclador_hz` son null si no hay salida abierta.
 - `AUDIOTRACK_NO_ABRIO` (`frecuencia`, `error`, `mensaje`): se eligió AudioTrack y no abrió; la sesión sale por AAudio. Con el error
   `AUDIOTRACK_FALLO_RECIENTE` no se intentó, porque falló sonando hace menos de 30 s.

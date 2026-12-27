@@ -29,7 +29,7 @@ fun MenuFlotante(abierto: Boolean, onCerrar: () -> Unit, contenido: @Composable 
     DropdownMenu(
         expanded = abierto,
         onDismissRequest = onCerrar,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(esquina(24)),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         offset = DpOffset(0.dp, 8.dp),
         content = contenido

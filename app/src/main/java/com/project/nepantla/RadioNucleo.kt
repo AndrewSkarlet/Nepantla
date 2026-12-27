@@ -64,6 +64,10 @@ object RadioNucleo : FuenteRadio {
         volverConElFoco = null
         // La música primero: pausa y suelta la sesión
         val musica = ReproductorNepantla.activo?.get()?.cederMotor()
+        if (UsbDac.faltaReconectar(context)) {
+            poner(RadioAhora(EstadoRadio.SIN_CONEXION, estacion = estacion, motivo = "$RECONECTAR."))
+            return
+        }
         if (!focoConcedido(audio(context)?.requestAudioFocus(solicitudFoco))) {
             poner(RadioAhora(EstadoRadio.SIN_CONEXION, estacion = estacion, motivo = "Otra app tiene el audio (¿una llamada?)."))
             return
@@ -279,7 +283,7 @@ object RadioNucleo : FuenteRadio {
             generacion = PropiedadesAudio.generacion.value
             ajustes = CambioAsentado(ajustesDeCore())
             plan = runCatching { AjustesAudio.planConAjustes(DetectorSalida.plan(context)) }.getOrNull()
-            val perfil = runCatching { AlmacenEq.eqSinPrueba(context, ContextoEq(null)) }.getOrNull()
+            val perfil = runCatching { ecualizador() }.getOrNull()
             eq = perfil
             val peticion = Sonoridad.peticion(null, null).let { p -> perfil?.let { peticionConEq(p, it, null) } ?: p }
             return conMotor {
@@ -374,10 +378,12 @@ object RadioNucleo : FuenteRadio {
             }
         }
 
+        private fun ecualizador() = if (AjustesAudio.bitPerfect) EqDePista.NINGUNO else AlmacenEq.eqSinPrueba(context, ContextoEq(null))
+
         // Cambió el ecualizador: suena ya
         private fun recalcularEq() {
             if (cancelada || sesion < 0) return
-            val nuevo = AlmacenEq.eqSinPrueba(context, ContextoEq(null))
+            val nuevo = ecualizador()
             if (!cambiaElSonido(eq, nuevo)) return
             if (MotorNepantla.fijarEcualizadorPista(token, nuevo.textoMotor, nuevo.hash ?: "")?.optBoolean("ok") == true) eq = nuevo
         }

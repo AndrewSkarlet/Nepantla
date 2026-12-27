@@ -166,13 +166,12 @@ object RutaSalidaActual {
     fun limpiar() { texto = null; replayGain = false; dispositivo = null; cadena = null }
 }
 
-// «Mezclador 48 kHz · Audífonos con cable». Desde 0.13.0 Core siempre sale por el mezclador;
-// «Directa» solo aparece en informes viejos.
+// «Mezclador 48 kHz · Audífonos con cable». null = no se sabe por dónde sale
 fun textoRuta(ruta: org.json.JSONObject?, dispositivo: String? = ruta?.textoONulo("dispositivo")): String? {
     if (ruta == null) return null
     val nombre = when (ruta.optString("ruta")) {
-        "DIRECTA" -> "Directa"
         "MEZCLADOR" -> "Mezclador"
+        "USB_EXCLUSIVO" -> "USB directo"
         else -> return null
     }
     val hz = ruta.optInt("frecuencia")
@@ -187,7 +186,7 @@ fun textoRuta(ruta: org.json.JSONObject?, dispositivo: String? = ruta?.textoONul
 //
 // La píldora del reproductor muestra la ruta real de Nepantla Core (RutaSalidaActual).
 object AjustesAudio {
-    // La píldora del reproductor muestra la ruta de salida en vez del formato del archivo.
+    // La píldora del reproductor muestra la ruta de salida completa, con el mezclador, y no solo el dispositivo.
     // (0.15.0 #5: antes `modoAvanzado`; chocaba con el modo de salida Avanzado. Misma preferencia.)
     var pildoraMuestraRuta by mutableStateOf(false)
         private set
@@ -222,7 +221,7 @@ object AjustesAudio {
         private set
 
     // ----- ReplayGain (bloque 4) -----
-    var modoRg by mutableStateOf(ModoRg.ALBUM)
+    var modoRg by mutableStateOf(ModoRg.AUTOMATICO)
         private set
     var preampRg by mutableStateOf(0.0)
         private set
@@ -253,27 +252,57 @@ object AjustesAudio {
         private set
     var crossfadeRespetaAlbumes by mutableStateOf(true)
         private set
-    // TEMPORAL: la app aún no tiene un modo BitPerfect. Este interruptor solo prueba su regla: con él no
-    // hay crossfade (solo gapless), ni velocidad ni tono. El día que exista el modo, su valor sale de ahí (crossfadeMs)
-    var bitPerfectPrueba by mutableStateOf(false)
+    // ----- Bit perfect (BitPerfect.kt) -----
+    // Encendido, nada cambia las muestras: ni ecualizador, ni volumen parejo, ni crossfade, crossfeed, velocidad o tono. Los ajustes
+    // no se tocan, solo no rigen: al apagarlo vuelven como estaban. No se guarda: va con el USB exclusivo, que siempre empieza apagado
+    var bitPerfect by mutableStateOf(false)
         private set
+    // El volumen parejo que rige en lo que no viene de una lista con el suyo
+    val modoRgVigente: ModoRg get() = modoRgDe(SonidoDeLista.GENERAL)
+    // Cada canción lleva el suyo en su petición, así que se pregunta por su lista y no por la que suena
+    fun modoRgDe(sonido: SonidoDeLista): ModoRg = if (bitPerfect) ModoRg.APAGADO else sonido.modoRg ?: modoRg
+
+    // ----- El sonido propio de la lista que suena (SonidoDeLista.kt) -----
+    // Lo pone el reproductor al empezar cada canción. No se guarda aquí, y los ajustes generales no se tocan
+    var listaQueSuena by mutableStateOf<String?>(null)
+        private set
+    var sonidoDeLista by mutableStateOf(SonidoDeLista.GENERAL)
+        private set
+    // Velocidad y tono movidos mientras rigen los de una lista: son los de ella (el reproductor los guarda)
+    var alCambiarTempoDeLista: ((lista: String, tempo: AjusteTempo) -> Unit)? = null
+
+    fun fijarSonidoDeLista(lista: String?, sonido: SonidoDeLista) {
+        if (lista == listaQueSuena && sonido == sonidoDeLista) return
+        listaQueSuena = lista
+        sonidoDeLista = sonido
+        aplicarCrossfade()
+        aplicarTempo()
+    }
+
+    // Lo llama UsbDac, que después reabre la canción: ahí entran el volumen parejo y el ecualizador de cada una
+    fun fijarBitPerfect(valor: Boolean) {
+        if (valor == bitPerfect) return
+        bitPerfect = valor
+        MotorNepantla.fijarEcualizador(ecualizadorVigente())
+        aplicarCrossfade()
+        aplicarCrossfeed()
+        aplicarTempo()
+    }
+    private fun ecualizadorVigente() = if (bitPerfect) "" else perfilEcualizador
+
     // Lo que rige ahora, en ms
-    val crossfadeMs: Int get() = crossfadeVigenteMs(crossfadeS, bitPerfectPrueba)
+    val crossfadeMs: Int get() = crossfadeVigenteMs(sonidoDeLista.crossfadeS ?: crossfadeS, bitPerfect)
     // El reproductor vuelve a pedir la siguiente (su crossfade va en la petición)
     var alCambiarCrossfade: (() -> Unit)? = null
 
-    fun cambiarCrossfade(segundos: Int = crossfadeS, lineal: Boolean = crossfadeLineal, respetaAlbumes: Boolean = crossfadeRespetaAlbumes, bitPerfect: Boolean = bitPerfectPrueba) {
+    fun cambiarCrossfade(segundos: Int = crossfadeS, lineal: Boolean = crossfadeLineal, respetaAlbumes: Boolean = crossfadeRespetaAlbumes) {
         crossfadeS = segundos.coerceIn(0, CROSSFADE_MAXIMO_S)
         crossfadeLineal = lineal
         crossfadeRespetaAlbumes = respetaAlbumes
-        bitPerfectPrueba = bitPerfect
         prefs?.edit()?.putInt(CLAVE_CROSSFADE, crossfadeS)?.putBoolean(CLAVE_CROSSFADE_LINEAL, lineal)
-            ?.putBoolean(CLAVE_CROSSFADE_ALBUMES, respetaAlbumes)?.putBoolean(CLAVE_BITPERFECT_PRUEBA, bitPerfect)?.apply()
+            ?.putBoolean(CLAVE_CROSSFADE_ALBUMES, respetaAlbumes)?.apply()
         aplicarCrossfade()
         alCambiarCrossfade?.invoke()
-        // BitPerfect también anula el crossfeed, la velocidad y el tono
-        aplicarCrossfeed()
-        aplicarTempo()
     }
 
     fun aplicarCrossfade() = MotorNepantla.crossfade(crossfadeMs, crossfadeLineal)
@@ -291,19 +320,26 @@ object AjustesAudio {
     // También cada vez que se detecta la salida (DetectorSalida.detectar): al pasar de los audífonos a la bocina se quita solo
     fun aplicarCrossfeed(deteccion: DetectorSalida.Deteccion? = PropiedadesAudio.enCache("deteccion")) {
         val clave = Audifonos.salidaActual(deteccion)?.first
-        MotorNepantla.crossfeed(crossfeedVigente(crossfeed, clave, Audifonos.marca(clave), bitPerfectPrueba).ordinal)
+        MotorNepantla.crossfeed(crossfeedVigente(crossfeed, clave, Audifonos.marca(clave), bitPerfect).ordinal)
     }
 
     // ----- Velocidad y tono (0.23.0): la hoja del reproductor (HojaVelocidadTono) -----
     var tempoPedido by mutableStateOf(AjusteTempo())
         private set
+    // El de la lista que suena, si tiene, o el general
+    val tempoElegido: AjusteTempo get() = sonidoDeLista.tempo ?: tempoPedido
     // Lo que rige ahora (con BitPerfect, normal)
-    val tempo: AjusteTempo get() = tempoVigente(tempoPedido, bitPerfectPrueba)
+    val tempo: AjusteTempo get() = tempoVigente(tempoElegido, bitPerfect)
+    // El que regirá al sonar una canción con ese sonido
+    fun tempoDe(sonido: SonidoDeLista): AjusteTempo = tempoVigente(sonido.tempo ?: tempoPedido, bitPerfect)
     // El reproductor: velocidad que ve Media3 y, si cambia si la hay o no, el plan de salida
     var alCambiarTempo: ((antes: AjusteTempo, ahora: AjusteTempo) -> Unit)? = null
     private var tempoAplicado = AjusteTempo()
 
     fun cambiarTempo(a: AjusteTempo) {
+        val lista = listaQueSuena
+        // El general no se oiría: manda el de la lista
+        if (lista != null && sonidoDeLista.tempo != null) { alCambiarTempoDeLista?.invoke(lista, a.acotado()); return }
         tempoPedido = a.acotado()
         prefs?.edit()?.putFloat(CLAVE_VELOCIDAD, tempoPedido.velocidad)?.putFloat(CLAVE_SEMITONOS, tempoPedido.semitonos)
             ?.putBoolean(CLAVE_MANTENER_TONO, tempoPedido.mantenerTono)?.apply()
@@ -345,7 +381,7 @@ object AjustesAudio {
     fun cambiarModoRg(valor: ModoRg) {
         if (valor == modoRg) return
         modoRg = valor
-        prefs?.edit()?.putString("rg_modo", valor.clave)?.apply()
+        prefs?.edit()?.putString(CLAVE_RG_MODO, valor.clave)?.apply()
         alCambiarGanancia?.invoke()
     }
 
@@ -402,7 +438,7 @@ object AjustesAudio {
     fun reiniciarAudio() {
         reiniciarSalida()
         cambiarCrossfade(segundos = 0, lineal = false, respetaAlbumes = true)
-        cambiarModoRg(ModoRg.ALBUM)
+        cambiarModoRg(ModoRg.AUTOMATICO)
         cambiarPildoraMuestraRuta(false)
     }
 
@@ -457,7 +493,7 @@ object AjustesAudio {
     }
 
     // El plan del detector con lo elegido en Avanzado (lo usa el reproductor)
-    fun planConAjustes(plan: ReglaSalida.Plan): ReglaSalida.Plan =
+    fun planConAjustes(plan: ReglaSalida.Plan): ReglaSalida.Plan = UsbDac.plan() ?:
         planConTempo(planDelModo(plan, modoAudio, bitsSalida, frecuenciaSalida, remuestreo), tempo).copy(audioTrack = backendSalida == BackendSalida.AUDIOTRACK)
 
     // Lo que cambia el plan: si cambió, la canción que suena se reabre con el plan nuevo
@@ -495,17 +531,15 @@ object AjustesAudio {
         val r = MotorNepantla.fijarEcualizador(perfil)
         if (r?.has("error") == true) return r
         perfilEcualizador = perfil
+        // Se guarda, pero no suena mientras dure
+        if (bitPerfect) MotorNepantla.fijarEcualizador("")
         prefs?.edit()?.putString(CLAVE_ECUALIZADOR, perfil)?.apply()
         return r
     }
 
-    // El texto guardado (para la migración al perfil «Global»; puede correr antes de iniciar())
-    fun ecualizadorGuardado(context: Context): String =
-        context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE).getString(CLAVE_ECUALIZADOR, "") ?: ""
-
     // Manda el perfil guardado al motor (al cargarse el motor o los ajustes; repetirlo no cambia nada)
     fun aplicarEcualizador() {
-        if (prefs != null && perfilEcualizador.isNotEmpty()) MotorNepantla.fijarEcualizador(perfilEcualizador)
+        if (prefs != null && ecualizadorVigente().isNotEmpty()) MotorNepantla.fijarEcualizador(ecualizadorVigente())
     }
 
     private var prefs: SharedPreferences? = null
@@ -514,7 +548,6 @@ object AjustesAudio {
         if (prefs != null) return
         val p = context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
         prefs = p
-        borrarPreferenciaMotorVieja(p)
         pildoraMuestraRuta = p.getBoolean("audioAvanzado", false)
         volumenVisible = p.getBoolean("volumenVisible", true)
         portadaLigera = p.getBoolean("portadaLigera", false)
@@ -529,28 +562,25 @@ object AjustesAudio {
         bitsSalida = BitsSalida.desdeClave(p.getString("bits_salida", null))
         frecuenciaSalida = frecuenciaValida(p.getInt("frecuencia_salida", FRECUENCIA_AUTOMATICA))
         backendSalida = BackendSalida.desdeClave(p.getString("backend_salida", null))
-        modoRg = ModoRg.desdeClave(p.getString("rg_modo", null))
+        modoRg = ModoRg.desdeClave(p.getString(CLAVE_RG_MODO, null))
         preampRg = p.getFloat("rg_preamp", 0f).toDouble().coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
         referenciaRg = p.getFloat("rg_referencia", REFERENCIA_RG_PREDETERMINADA.toFloat()).toDouble()
             .takeIf { it in REFERENCIAS_RG } ?: REFERENCIA_RG_PREDETERMINADA
         margenRemuestreo = redondearMargen(p.getFloat(CLAVE_MARGEN, MARGEN_PREDETERMINADO_DB.toFloat()).toDouble())
         limitadorSuave = p.getBoolean("limitador_suave", true)
         ahorro = p.getBoolean(CLAVE_AHORRO, false)
-        // Los dos interruptores temporales de DSD (0.20.0) los reemplaza «Ahorro»
-        p.edit().remove("dsd_ligero").remove("dsd_f32").apply()
         Audifonos.iniciar(context)
         crossfeed = NivelCrossfeed.desdeClave(p.getString(CLAVE_CROSSFEED, null))
         crossfadeS = p.getInt(CLAVE_CROSSFADE, 0).coerceIn(0, CROSSFADE_MAXIMO_S) // TEMPORAL (0.23.0)
         crossfadeLineal = p.getBoolean(CLAVE_CROSSFADE_LINEAL, false)
         crossfadeRespetaAlbumes = p.getBoolean(CLAVE_CROSSFADE_ALBUMES, true)
-        bitPerfectPrueba = p.getBoolean(CLAVE_BITPERFECT_PRUEBA, false)
-        // Pasa por PerfilEq por si es uno de 10 bandas: Core ya solo lee 12. Uno que no se entienda va tal cual, y Core dice por qué
-        perfilEcualizador = (p.getString(CLAVE_ECUALIZADOR, "") ?: "").let { t -> if (t.isBlank()) t else PerfilEq.desdeJson(t).valor?.aJson() ?: t }
+        perfilEcualizador = p.getString(CLAVE_ECUALIZADOR, "") ?: ""
         tempoPedido = AjusteTempo(p.getFloat(CLAVE_VELOCIDAD, 1f), p.getFloat(CLAVE_SEMITONOS, 0f), p.getBoolean(CLAVE_MANTENER_TONO, true)).acotado()
         aplicarEcualizador()
         aplicarCrossfade()
         aplicarCrossfeed()
         aplicarTempo()
+        Vibracion.iniciar(context)
     }
 
     private const val CLAVE_MARGEN = "margen_remuestreo"
@@ -559,8 +589,8 @@ object AjustesAudio {
     // TEMPORAL (0.23.0): crossfade
     const val CLAVE_CROSSFADE = "crossfade_s"
     const val CLAVE_CROSSFADE_LINEAL = "crossfade_lineal"
+    const val CLAVE_RG_MODO = "replaygain_modo"
     const val CLAVE_CROSSFADE_ALBUMES = "crossfade_respeta_albumes"
-    const val CLAVE_BITPERFECT_PRUEBA = "bitperfect_prueba"
     // Velocidad y tono (0.23.0)
     const val CLAVE_VELOCIDAD = "velocidad"
     const val CLAVE_SEMITONOS = "tono_semitonos"
@@ -578,15 +608,27 @@ object AjustesAudio {
 
     // Texto de la píldora central del reproductor
     fun textoPildora(info: InfoAudio): String {
-        val inicio = if (pildoraMuestraRuta) {
-            // La ruta real de Nepantla Core (antes de la primera foto del motor, el formato)
-            RutaSalidaActual.texto ?: info.formato.orEmpty()
-        } else listOfNotNull(info.formato, RutaSalidaActual.dispositivo).filter { it.isNotEmpty() }.joinToString(" · ")
-        return unirPildora(inicio, info.detalle, RutaSalidaActual.replayGain)
+        val ruta = RutaSalidaActual
+        val salida = if (pildoraMuestraRuta) ruta.texto ?: ruta.dispositivo else ruta.dispositivo
+        return textoPildora(info, modoDirecto(ruta.cadena, UsbDac.exclusivo != null, bitPerfect), salida, ruta.replayGain)
     }
 }
 
-// «BitPerfect · 24 bits / 96 kHz · RG»: «RG» solo con ReplayGain aplicado
+// Cómo va directo al DAC. Lo dice Core de la canción que suena, no el botón: con bit perfect encendido, una que no llega intacta no lleva el nombre. null = ninguno
+fun modoDirecto(cadena: CadenaCore?, exclusivo: Boolean, bitPerfect: Boolean): String? = when {
+    !exclusivo || cadena == null || cadena.backend != BACKEND_USB -> null
+    !bitPerfect -> "BitperfectXMixed"
+    cadena.cambios?.isEmpty() == true -> "BitPerfect"
+    else -> null
+}
+
+// Como la pidió Andrew (26 dic 2026): por dónde sale y los números del archivo, sin su formato. Directo al DAC, solo el modo y la calidad
+fun textoPildora(info: InfoAudio, modo: String?, salida: String?, replayGain: Boolean): String =
+    (if (modo != null) unirPildora(modo, info.detalle, false) else unirPildora(salida.orEmpty(), info.detalle, replayGain))
+        // Sin nada que decir quedaría vacía
+        .ifEmpty { info.formato }
+
+// «EarPods · 24-bit · 96 kHz · RG»: «RG» solo con ReplayGain aplicado
 fun unirPildora(inicio: String, detalle: String, replayGain: Boolean): String =
     listOf(inicio, detalle, if (replayGain) "RG" else "").filter { it.isNotEmpty() }.joinToString(" · ")
 

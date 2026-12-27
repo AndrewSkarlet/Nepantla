@@ -8,8 +8,6 @@ import androidx.core.graphics.ColorUtils
 import com.google.android.material.color.utilities.DynamicScheme
 import com.google.android.material.color.utilities.Hct
 import com.google.android.material.color.utilities.QuantizerCelebi
-import com.google.android.material.color.utilities.SchemeContent
-import com.google.android.material.color.utilities.SchemeExpressive
 import com.google.android.material.color.utilities.SchemeFidelity
 import com.google.android.material.color.utilities.SchemeMonochrome
 import com.google.android.material.color.utilities.SchemeTonalSpot
@@ -33,7 +31,7 @@ fun semillaHct(bitmap: Bitmap): Int? = try {
     null
 }
 
-fun esquemaHct(semilla: Color, base: ColorScheme, oscuro: Boolean, estilo: EstiloColor): ColorScheme {
+fun esquemaHct(semilla: Color, base: ColorScheme, oscuro: Boolean, intensidad: IntensidadColor): ColorScheme {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(semilla.toArgb(), hsl)
     val neutra = hsl[1] < 0.06f
@@ -41,10 +39,8 @@ fun esquemaHct(semilla: Color, base: ColorScheme, oscuro: Boolean, estilo: Estil
     // Semilla gris (portada blanco y negro): esquema monocromático
     val esquema: DynamicScheme = when {
         neutra -> SchemeMonochrome(fuente, oscuro, 0.0)
-        estilo == EstiloColor.FIEL -> SchemeFidelity(fuente, oscuro, 0.0)
-        estilo == EstiloColor.CONTENIDO -> SchemeContent(fuente, oscuro, 0.0)
-        estilo == EstiloColor.VIBRANTE -> SchemeVibrant(fuente, oscuro, 0.0)
-        estilo == EstiloColor.EXPRESIVO -> SchemeExpressive(fuente, oscuro, 0.0)
+        intensidad == IntensidadColor.FIEL -> SchemeFidelity(fuente, oscuro, 0.0)
+        intensidad == IntensidadColor.VIVO -> SchemeVibrant(fuente, oscuro, 0.0)
         else -> SchemeTonalSpot(fuente, oscuro, 0.0)
     }
     fun p(t: Int) = Color(esquema.primaryPalette.tone(t))
@@ -53,9 +49,9 @@ fun esquemaHct(semilla: Color, base: ColorScheme, oscuro: Boolean, estilo: Estil
     fun n(t: Int) = Color(esquema.neutralPalette.tone(t))
     fun nv(t: Int) = Color(esquema.neutralVariantPalette.tone(t))
 
-    // En "Fiel" y "Contenido" el contenedor principal es el color de la portada tal cual,
+    // En "Fiel" el contenedor principal es el color de la portada tal cual,
     // con texto claro u oscuro según qué tan luminoso sea
-    val contenedorFiel = (estilo == EstiloColor.FIEL || estilo == EstiloColor.CONTENIDO) && !neutra
+    val contenedorFiel = intensidad == IntensidadColor.FIEL && !neutra
     val sobreContenedorFiel = if (fuente.tone > 60) p(10) else p(95)
 
     return if (oscuro) {

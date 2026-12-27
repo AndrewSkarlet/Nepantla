@@ -2,6 +2,7 @@ package com.project.nepantla
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.os.Build
 import android.os.Process
@@ -19,6 +20,9 @@ import java.nio.ByteOrder
 class SalidaAudioTrack private constructor(private val pista: AudioTrack?, private val fallo: String?, private val formato: Int, bytesTrozo: Int) {
     private val memoria: ByteBuffer = ByteBuffer.allocateDirect(bytesTrozo).order(ByteOrder.nativeOrder())
     private var prioridadPuesta = false
+    private var escritos = 0L
+    // Lo escrito más el trozo que se está escribiendo
+    @Volatile private var entregados = 0L
 
     // null = abrió bien
     @Keep fun error(): String? = fallo
@@ -42,10 +46,20 @@ class SalidaAudioTrack private constructor(private val pista: AudioTrack?, priva
         }
         // Como Buffer: en Android 8, ByteBuffer no tiene sus propios limit() y position(), y la app se cerraría
         (memoria as Buffer).limit(desde + bytes).position(desde)
-        pista?.write(memoria, bytes, AudioTrack.WRITE_BLOCKING) ?: AudioTrack.ERROR_INVALID_OPERATION
+        entregados = (escritos + bytes) / bytesPorFrame(formato)
+        (pista?.write(memoria, bytes, AudioTrack.WRITE_BLOCKING) ?: AudioTrack.ERROR_INVALID_OPERATION).also { if (it > 0) escritos += it }
     } catch (_: Exception) {
         AudioTrack.ERROR
     }
+
+    // Cuántos ms faltan para oír lo último que entregó el motor. −1 = Android todavía no lo dice
+    @Keep fun retraso(): Int = runCatching {
+        val p = pista ?: return -1
+        val t = AudioTimestamp()
+        if (!p.getTimestamp(t)) return -1
+        val pasados = (System.nanoTime() - t.nanoTime) / 1_000_000
+        ((entregados - t.framePosition) * 1_000 / p.sampleRate - pasados).toInt()
+    }.getOrDefault(-1)
 
     @Keep fun cortes(): Int = runCatching { pista?.underrunCount }.getOrNull() ?: -1
 

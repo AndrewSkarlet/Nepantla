@@ -43,6 +43,19 @@ class ParecidasTest {
     }
 
     @Test
+    fun el_doble_y_la_mitad_del_bpm() {
+        // Con el campo vacío parte del que vale hoy; si ya se escribió algo, de eso
+        assertEquals(87.0, bpmPorVeces("", 174.0, 0.5)!!, 0.0)
+        assertEquals(120.0, bpmPorVeces("60", 174.0, 2.0)!!, 0.0)
+        assertEquals(63.75, bpmPorVeces(" 127,5 ", null, 0.5)!!, 0.0)
+        // Nada de dónde partir, algo mal escrito, o un resultado fuera de 20 a 400
+        assertNull(bpmPorVeces("", null, 2.0))
+        assertNull(bpmPorVeces("rápido", 120.0, 2.0))
+        assertNull(bpmPorVeces("", 210.0, 2.0))
+        assertNull(bpmPorVeces("38", null, 0.5))
+    }
+
+    @Test
     fun cada_rasgo_ordena_por_su_lado() {
         val yo = de(1, musica(120.0, "Am", 0.6), setOf("rock"))
         val igual = de(2, musica(121.0, "Am", 0.6), setOf("rock"))

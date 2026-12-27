@@ -27,13 +27,37 @@ import kotlin.math.pow
 // ---------- Ajustes de ReplayGain ----------
 
 enum class ModoRg(val clave: String, val nombre: String) {
-    ALBUM("ALBUM", "Álbum"),
-    PISTA("PISTA", "Pista"),
-    APAGADO("APAGADO", "Apagado");
+    // Core no lo conoce: aquí se decide para cada canción si va por álbum o por canción (modoAutomatico)
+    AUTOMATICO("AUTOMATICO", "Automático"),
+    ALBUM("ALBUM", "Por álbum"),
+    PISTA("PISTA", "Por canción"),
+    APAGADO("APAGADO", "Desactivado");
 
     companion object {
-        fun desdeClave(c: String?) = entries.firstOrNull { it.clave == c } ?: ALBUM
+        // De fábrica, Automático (decisión de Andrew, 26 dic 2026)
+        fun desdeClave(c: String?) = entries.firstOrNull { it.clave == c } ?: AUTOMATICO
     }
+}
+
+// Con menos canciones seguidas de un álbum, una lista de varios artistas pasaría por un disco
+const val SEGUIDAS_PARA_ALBUM = 3
+
+// Automático: ¿la canción `indice` de la fila suena dentro de su disco? Lo es si la rodean otras del mismo álbum en su
+// orden: tres o más, o la fila entera si es un disco de dos. Aunque falten pistas en medio. Con aleatorio nunca, y sin
+// número de pista tampoco: Android pone como «álbum» la carpeta de las canciones sin etiquetas
+fun modoAutomatico(aleatorio: Boolean, cuantas: Int, indice: Int, lugar: (Int) -> LugarEnAlbum?): ModoRg {
+    if (aleatorio || indice !in 0 until cuantas) return ModoRg.PISTA
+    fun enOrden(i: Int): Boolean {
+        val a = lugar(i) ?: return false
+        val b = lugar(i + 1) ?: return false
+        return a.album != null && a.album == b.album && a.pista in 1 until b.pista
+    }
+    var desde = indice
+    while (desde > 0 && indice - desde < SEGUIDAS_PARA_ALBUM && enOrden(desde - 1)) desde--
+    var hasta = indice
+    while (hasta < cuantas - 1 && hasta - desde < SEGUIDAS_PARA_ALBUM && enOrden(hasta)) hasta++
+    val seguidas = hasta - desde + 1
+    return if (seguidas >= SEGUIDAS_PARA_ALBUM || seguidas == 2 && cuantas == 2) ModoRg.ALBUM else ModoRg.PISTA
 }
 
 const val PREAMP_RG_MIN = -6.0
@@ -50,7 +74,8 @@ fun peticionGanancia(
     margenDb: Double = MARGEN_PREDETERMINADO_DB, limitador: Boolean = true
 ): String =
     JSONObject().apply {
-        put("modo", modo.clave)
+        // Sin una fila de donde deducirlo (la radio), por canción
+        put("modo", (if (modo == ModoRg.AUTOMATICO) ModoRg.PISTA else modo).clave)
         put("preamp_db", preampDb.coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX))
         put("referencia_lufs", referenciaLufs)
         analisis?.let { put("analisis", it) }
@@ -77,7 +102,7 @@ fun sonoridadAlbum(pistas: List<Pair<Double, Long>>): Double? {
     return 10.0 * log10(potencia)
 }
 
-// «−6.20 dB · etiqueta de álbum (limitada por el pico)» para el Laboratorio y el informe
+// «−6.20 dB · etiqueta de álbum (limitada por el pico)» para el informe
 fun textoGanancia(g: JSONObject?): String {
     if (g == null) return "Sin datos (sesión sin ReplayGain)"
     val origen = when (g.optString("origen")) {
@@ -97,8 +122,8 @@ fun textoGanancia(g: JSONObject?): String {
 // sirve para esta sesión, pero no se guarda en la base (se vuelve a medir más adelante)
 fun analisisGuardable(resultado: JSONObject): Boolean = !resultado.optBoolean("parcial", false)
 
-// ¿La medida es de este archivo tal como está? Con el tamaño y la fecha que tenía al medirlo. Las de antes de
-// 0.28.0 no los guardaban (tamaño 0): valen si el archivo no se tocó después de medirlo
+// ¿La medida es de este archivo tal como está? Con el tamaño y la fecha que tenía al medirlo. Si se midió antes de
+// leer la biblioteca no se saben (tamaño 0): vale si el archivo no se tocó después
 fun medidaVigente(m: Sonoridad.Medida, f: FilaArchivo): Boolean =
     if (m.tamano > 0) m.tamano == f.tamano && m.modificado == f.modificado
     else (if (f.origen == OrigenArchivo.MEDIASTORE) f.modificado * 1000 else f.modificado) <= m.fecha
@@ -118,13 +143,13 @@ object Sonoridad {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE sonoridad (media_id INTEGER PRIMARY KEY, album TEXT, lufs REAL NOT NULL, " +
-                    "pico_real REAL, duracion_ms INTEGER NOT NULL, version INTEGER NOT NULL, fecha INTEGER NOT NULL)"
+                    "pico_real REAL, duracion_ms INTEGER NOT NULL, version INTEGER NOT NULL, fecha INTEGER NOT NULL, " +
+                    "tamano INTEGER NOT NULL, modificado INTEGER NOT NULL)"
             )
-            onUpgrade(db, 1, 2)
         }
-        // 2 (0.28.0): con qué tamaño y fecha del archivo se midió; 0 = no se sabe
         override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) {
-            for (c in listOf("tamano", "modificado")) db.execSQL("ALTER TABLE sonoridad ADD COLUMN $c INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("DROP TABLE sonoridad")
+            onCreate(db)
         }
     }
 
@@ -132,6 +157,8 @@ object Sonoridad {
     // Pistas de cada álbum según MediaStore (id → duración); solo en memoria
     private val albumes = ConcurrentHashMap<String, Map<Long, Long>>()
     private val pedidas: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    // La última que Core dijo que suena sin etiquetas: solo a ella le cede el turno la biblioteca
+    @Volatile private var laQueSuena: Long? = null
     private val hilo = Executors.newSingleThreadExecutor { r ->
         Thread(r, "nepantla-sonoridad").apply { priority = Thread.MIN_PRIORITY }
     }
@@ -193,8 +220,8 @@ object Sonoridad {
     // ---------- Para el reproductor (hilo principal: solo memoria) ----------
 
     // Petición de ReplayGain de una pista: ajustes actuales y su análisis si lo hay
-    fun peticion(mediaId: Long?, album: String?): String =
-        peticionGanancia(AjustesAudio.modoRg, AjustesAudio.preampRg, AjustesAudio.referenciaRg, analisisJson(mediaId, album),
+    fun peticion(mediaId: Long?, album: String?, modo: ModoRg = AjustesAudio.modoRgVigente): String =
+        peticionGanancia(modo, AjustesAudio.preampRg, AjustesAudio.referenciaRg, analisisJson(mediaId, album),
             AjustesAudio.margenRemuestreo, AjustesAudio.limitadorSuave)
 
     private fun analisisJson(mediaId: Long?, album: String?): JSONObject? {
@@ -226,6 +253,7 @@ object Sonoridad {
     fun cancelar() = MotorNepantla.cancelarAnalisis()
 
     fun pedirAnalisis(mediaId: Long, uri: Uri, album: String?) {
+        laQueSuena = mediaId
         if (medidas.containsKey(mediaId) || !pedidas.add(mediaId)) return
         hilo.execute {
             analizar(mediaId, uri, album)
@@ -264,14 +292,13 @@ object Sonoridad {
         val context = contexto ?: return
         // Antes de leerlo: si cambia mientras se mide, la medida no valdrá
         val archivo = BibliotecaCompartida.fuente(context).tablas.archivo(mediaId)
-        turnoDeAnalisis.acquire()
-        val resultado = try {
+        val resultado = turnoDeAnalisis.tomarParaLaQueSuena(mediaId, sigueSonando = { laQueSuena == mediaId }) {
             // El análisis de la biblioteca la pudo medir mientras se esperaba
-            if (medidas.containsKey(mediaId)) return
-            runCatching {
+            if (medidas.containsKey(mediaId)) null
+            else runCatching {
                 MotorNepantla.conArchivo(context, uri) { fd, extension -> MotorNepantla.analizarSonoridad(fd, extension) }
-            }.getOrNull() ?: return
-        } finally { turnoDeAnalisis.release() }
+            }.getOrNull()
+        } ?: return
         if (resultado.has("error")) {
             Log.i("NepantlaSonoridad", "Sin análisis para $mediaId: ${resultado.optJSONObject("error")}")
             // Cancelado (la app se cerró a medias): se puede volver a pedir después

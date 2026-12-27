@@ -65,7 +65,10 @@ impl Tonalidad {
 /// Lo detectado, con su confianza de 0 a 1 (sirve para ordenar; no es una probabilidad exacta)
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Musica {
+    /// Su confianza dice qué tan marcado está el ritmo
     pub bpm: Option<(f64, f64)>,
+    /// El BPM que sigue si se contó mal (el doble, la mitad…), y qué tan seguro es que `bpm` sea el bueno
+    pub otro_bpm: Option<(f64, f64)>,
     pub tonalidad: Option<(Tonalidad, f64)>,
 }
 

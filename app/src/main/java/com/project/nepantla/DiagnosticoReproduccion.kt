@@ -48,7 +48,7 @@ import java.util.concurrent.TimeUnit
 //   hilo "nepantla-diagnostico" (prioridad mínima): serializa y escribe JSONL
 //        │  al detener
 //        ▼
-//   informe final (.nadreport, esquema 4) en files/diagnostico_reproduccion
+//   informe final (.nadreport) en files/diagnostico_reproduccion
 //
 // El hilo de audio del motor (Rust) nunca toca nada de esto: los eventos del
 // motor se leen de su registro con el sondeo que el reproductor ya hace.
@@ -60,7 +60,6 @@ object DiagnosticoReproduccion {
     private const val INTERVALO_ESCRITURA_MS = 500L
     private const val CARPETA_PARCIALES = "diagnostico_reproduccion_parcial"
 
-    // Historial propio (no es el del Laboratorio)
     private val almacen = AlmacenInformes("diagnostico_reproduccion", maximo = 40)
 
     // ---------- Reproductor actual (lo fija el servicio) ----------
@@ -134,7 +133,7 @@ object DiagnosticoReproduccion {
         sesion: Long? = null,
         pista: String? = null
     ) {
-        ConsolaDepuracion.anotar(categoria, nivel, codigo, descripcion)
+        ConsolaDepuracion.anotar(categoria, nivel, codigo, descripcion, datos?.optJSONObject("cancion")?.textoONulo("titulo"))
         val g = activa ?: return
         runCatching {
             g.cola.poner(EventoDiag(
@@ -249,7 +248,8 @@ object DiagnosticoReproduccion {
     @OptIn(UnstableApi::class)
     fun versionMedia3(): String = MediaLibraryInfo.VERSION
 
-    private fun cancionDe(item: MediaItem?): JSONObject? = item?.let {
+    // Todo lo que identifica a una canción va en un objeto «cancion», nunca en la descripción: así se puede quitar al exportar
+    internal fun cancionDe(item: MediaItem?): JSONObject? = item?.let {
         JSONObject().apply {
             put("titulo", it.mediaMetadata.title?.toString() ?: JSONObject.NULL)
             put("artista", it.mediaMetadata.artist?.toString() ?: JSONObject.NULL)
@@ -458,8 +458,8 @@ object DiagnosticoReproduccion {
 
     fun listar(context: Context): List<File> = almacen.listar(context)
 
-    // Los informes de esquemas anteriores se migran al leerlos (el archivo no se toca)
-    fun leer(archivo: File): JSONObject? = runCatching { InformeReproduccion.migrar(JSONObject(archivo.readText())) }.getOrNull()
+    // null: dañado, o de otra versión del esquema
+    fun leer(archivo: File): JSONObject? = runCatching { JSONObject(archivo.readText()).takeIf { it.optInt("schema_version") == InformeReproduccion.VERSION_ESQUEMA } }.getOrNull()
 
     fun borrar(archivo: File) { almacen.borrar(archivo); versionHistorial++ }
 
@@ -469,7 +469,7 @@ object DiagnosticoReproduccion {
     // de compartir del sistema se abre después, en el hilo de quien llama (Main).
     suspend fun compartir(context: Context, archivo: File, incluirNombres: Boolean, incluirDispositivos: Boolean = false) {
         val archivos = withContext(Dispatchers.IO) {
-            val original = leer(archivo) ?: error("El informe está dañado")
+            val original = leer(archivo) ?: error("El informe está dañado o es de otra versión de Nepantla")
             PrivacidadDispositivos.recordarConectados(context)
             val copia = InformeReproduccion.paraCompartir(original, incluirNombres, incluirDispositivos)
             val base = archivo.nameWithoutExtension
@@ -494,13 +494,7 @@ class OyenteReproduccion(private val player: Player) : Player.Listener {
     private val d = DiagnosticoReproduccion
 
     private fun datosCancion(item: MediaItem?) = JSONObject().apply {
-        item?.let {
-            put("cancion", JSONObject().apply {
-                put("titulo", it.mediaMetadata.title?.toString() ?: JSONObject.NULL)
-                put("artista", it.mediaMetadata.artist?.toString() ?: JSONObject.NULL)
-                put("media_id", it.mediaId)
-            })
-        }
+        d.cancionDe(item)?.let { put("cancion", it) }
     }
 
     private fun copiarDuracion() {

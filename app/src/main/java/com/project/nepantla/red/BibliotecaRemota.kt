@@ -29,6 +29,7 @@ import com.project.nepantla.LecturaBiblioteca
 import com.project.nepantla.ReproductorNepantla
 import com.project.nepantla.UrisCanciones
 import com.project.nepantla.bibliotecaCargada
+import com.project.nepantla.desdeCero
 import com.project.nepantla.idArchivoPropio
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,7 +103,7 @@ class BibliotecaRemota(
 
     private class Ayudante(c: Context) : SQLiteOpenHelper(c, File(c.noBackupFilesDir, "nepantla_red.db").path, null, TablasRed.VERSION) {
         override fun onCreate(db: SQLiteDatabase) = TablasRed.crear(BaseSqlAndroid(db))
-        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = TablasRed.crear(BaseSqlAndroid(db))
+        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = desdeCero(BaseSqlAndroid(db), TablasRed::crear)
     }
     internal val tablas by lazy { TablasRed(BaseSqlAndroid(Ayudante(app).writableDatabase)) { java.util.UUID.randomUUID().toString() } }
     private val repositorio get() = BibliotecaCompartida.de(app)

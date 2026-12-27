@@ -34,6 +34,8 @@ pub enum Backend {
     #[serde(rename = "AAUDIO_NATIVO")] AAudio,
     /// 0.34.6: la salida clásica de Android, si se elige en Ajustes
     #[serde(rename = "AUDIOTRACK")] AudioTrack,
+    /// 0.37.1: directo al DAC (usb/exclusivo.rs)
+    #[serde(rename = "USB_EXCLUSIVO")] Usb,
 }
 
 impl Backend {
@@ -41,6 +43,16 @@ impl Backend {
         match self {
             Self::AAudio => "AAudio nativo",
             Self::AudioTrack => "AudioTrack",
+            Self::Usb => "USB exclusivo",
+        }
+    }
+
+    /// Quién dijo que se quedó sin audio, y cómo se llama ese contador
+    pub fn contador(self) -> (&'static str, &'static str) {
+        match self {
+            Self::AAudio => ("AAudio", "AAudioStream_getXRunCount"),
+            Self::AudioTrack => ("AudioTrack", "AudioTrack.getUnderrunCount"),
+            Self::Usb => ("El USB", "envíos de Nepantla al DAC"),
         }
     }
 }
@@ -71,6 +83,8 @@ pub struct Compartido {
     /// (corte_en primero) y lo baja el callback.
     pub corte_en: AtomicU64,
     pub corte_frames: AtomicU64,
+    /// 0.39.0: los golpes graves, para vibrar con ellos
+    pub vibracion: crate::vibracion::Vibracion,
 }
 
 impl Compartido {
@@ -93,6 +107,7 @@ impl Compartido {
             rampa_entrada: AtomicU32::new(0),
             corte_en: AtomicU64::new(0),
             corte_frames: AtomicU64::new(0),
+            vibracion: crate::vibracion::Vibracion::nueva(),
         }
     }
 }
@@ -216,6 +231,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
         c.listo.store(false, Relaxed);
         m.registrar_callback(solicitados, fundidos as u64);
         c.posicion_frames.fetch_add(fundidos as u64, Relaxed);
+        c.vibracion.entregado(consumidor.leidas(), true);
         // Lo último: quien espera a que se tire el búfer ya ve la posición con el fundido contado
         c.descartar.store(false, Release);
         return;
@@ -224,6 +240,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
         // En pausa o llenando: silencio, sin consumir y sin avanzar la posición
         destino.fill(T::SILENCIO);
         m.registrar_callback(solicitados, 0);
+        c.vibracion.entregado(consumidor.leidas(), true);
         return;
     }
     // Fundido de entrada tras una búsqueda: los primeros frames de este callback
@@ -252,6 +269,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
             consumidor.cruzar(&mut destino[antes..antes + cruzar * 2], corte * 2, |i| entrada(faltan + i));
             antes += cruzar * 2;
             c.corte_frames.store(0, Release);
+            c.vibracion.entregado(consumidor.leidas(), true);
         }
     }
     // Solo frames completos (nunca dejar un canal a medias)
@@ -269,6 +287,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
     }
     m.registrar_callback(solicitados, (leidos / 2) as u64);
     c.posicion_frames.fetch_add((leidos / 2) as u64, Relaxed);
+    c.vibracion.entregado(consumidor.leidas(), false);
 }
 
 /// Petición de salida
@@ -368,6 +387,10 @@ pub(crate) fn bufer_agrandado(actual: i32, rafaga: i32, capacidad: i32) -> Optio
 /// Cuánto se guarda la memoria de un flujo cerrado antes de liberarla
 pub const GUARDAR_RETIRADOS: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Entre parar y cerrar un flujo (lo mismo que espera Oboe). La usan el reproductor y la consola
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub const ESPERA_ANTES_DE_CERRAR: std::time::Duration = std::time::Duration::from_millis(10);
+
 /// Lo que un callback atrasado de Android todavía podría leer. Se libera cuando se retira otra cosa y ya
 /// pasó GUARDAR_RETIRADOS
 pub struct Retirados<T>(std::sync::Mutex<Vec<(std::time::Instant, T)>>);
@@ -383,10 +406,24 @@ impl<T> Retirados<T> {
     }
 }
 
+/// Un corte del USB exclusivo: cuánto tardó el audio, y lo que Linux dice del hilo que lo manda. None = no se pudo leer
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Corte {
+    pub espera_ms: u32,
+    /// Lo que esperó un procesador libre
+    pub sin_turno_ms: Option<u32>,
+    /// Veces que hubo que traer su memoria del almacenamiento
+    pub lecturas_de_memoria: Option<u32>,
+}
+
 /// Flujo abierto y sonando. Se cierra al soltarlo (Drop).
 pub trait FlujoActivo {
     /// Subdesbordamientos que reporta el sistema (AAudio). None si no se puede consultar.
     fn subdesbordamientos_backend(&self) -> Option<i32>;
+    /// El último corte, si se midió. Solo en USB exclusivo
+    fn ultimo_corte(&self) -> Option<Corte> { None }
+    /// Cuánto falta para oír lo último que se entregó. None si la salida no lo dice
+    fn retraso_ms(&self) -> Option<f64> { None }
     /// Hubo cortes del lado de Android: agranda el búfer de AAudio una ráfaga. None si ya no cabe más
     /// o no se puede. Lo llama solo el hilo de la sesión.
     fn agrandar_bufer(&self) -> Option<BuferAgrandado> { None }
@@ -403,8 +440,11 @@ pub fn abrir(
     consumidor: Lector,
     compartido: Arc<Compartido>,
 ) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
+    // En USB exclusivo, el DAC o nada: nunca pasa a la bocina
+    if let Some(e) = crate::usb::exclusivo::activo() { return crate::usb::exclusivo::abrir(e, peticion, consumidor, compartido); }
     match peticion.backend {
-        Backend::AAudio => aaudio::abrir(peticion, consumidor, compartido),
+        // Con el plan de un DAC que ya se soltó no debería llegarse aquí. Si pasa, se abre como siempre
+        Backend::AAudio | Backend::Usb => aaudio::abrir(peticion, consumidor, compartido),
         Backend::AudioTrack => audiotrack::abrir(peticion, consumidor, compartido),
     }
 }

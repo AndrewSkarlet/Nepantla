@@ -21,17 +21,17 @@ interface BaseSql {
     fun <T> transaccion(bloque: () -> T): T
 }
 
-// Esquema: se crea si falta. Versión 1 = perfiles (#1); 2 = asignaciones global, de playlist y de
-// canción (#2); 3 = asignación por álbum (#2c); 4 = migraciones hechas (#4D). Todo es «IF NOT
-// EXISTS»: subir de versión solo agrega lo que falta y no toca lo guardado.
+// La base que dejó otra versión de sus tablas: se borra y se hace de nuevo. Por ahora la app es interna y no se convierten
+// los datos de versiones anteriores (decisión de Andrew, 26 dic 2026)
+fun desdeCero(base: BaseSql, crear: (BaseSql) -> Unit) {
+    // Las de sqlite_ y android_metadata son del sistema
+    base.consultar("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'android_metadata'")
+        .forEach { base.ejecutar("DROP TABLE \"${it[0]}\"") }
+    crear(base)
+}
+
 object EsquemaEq {
     const val VERSION = 4
-
-    // De una versión anterior a la actual (SQLiteOpenHelper.onUpgrade). 1 → 2, 2 → 3 y 3 → 4 solo agregan
-    // tablas: crear() basta. Una migración que cambiara datos iría aquí, por versión.
-    fun migrar(base: BaseSql, anterior: Int) {
-        if (anterior < VERSION) crear(base)
-    }
 
     fun crear(base: BaseSql) {
         base.ejecutar(
@@ -54,10 +54,7 @@ object EsquemaEq {
         base.ejecutar("CREATE TABLE IF NOT EXISTS eq_album (album TEXT PRIMARY KEY, perfil_id INTEGER NOT NULL)")
         // Una por salida (claveSalida): audífonos, bocina, DAC…
         base.ejecutar("CREATE TABLE IF NOT EXISTS eq_dispositivo (dispositivo TEXT PRIMARY KEY, perfil_id INTEGER NOT NULL)")
-        // 0.16.0 #4D: migraciones de datos ya hechas (para no repetirlas en cada arranque)
-        base.ejecutar("CREATE TABLE IF NOT EXISTS eq_migraciones (clave TEXT PRIMARY KEY, hecha INTEGER NOT NULL)")
-        // Interfaz 1.2.0 #19: lo movido sin guardar, y el perfil que se creó para cada lista o canción. La versión no sube a
-        // propósito: crear() corre en cada arranque, y así una APK anterior todavía puede abrir esta base
+        // Interfaz 1.2.0 #19: lo movido sin guardar, y el perfil que se creó para cada lista o canción
         base.ejecutar(
             "CREATE TABLE IF NOT EXISTS eq_borrador (nivel TEXT NOT NULL, clave TEXT NOT NULL, perfil TEXT NOT NULL, nombre TEXT, " +
                 "base_id INTEGER, suena INTEGER NOT NULL, PRIMARY KEY (nivel, clave))"
@@ -213,7 +210,7 @@ class BaseSqlAndroid(private val db: SQLiteDatabase) : BaseSql {
 object AlmacenEq {
     private class Ayudante(context: Context) : SQLiteOpenHelper(context, "nepantla_eq.db", null, EsquemaEq.VERSION) {
         override fun onCreate(db: SQLiteDatabase) = EsquemaEq.crear(BaseSqlAndroid(db))
-        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = EsquemaEq.migrar(BaseSqlAndroid(db), anterior)
+        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = desdeCero(BaseSqlAndroid(db), EsquemaEq::crear)
     }
 
     @Volatile private var base: BaseSql? = null
@@ -245,15 +242,9 @@ object AlmacenEq {
         oyentes.forEach { runCatching { it() } }
     }
 
-    // Abre la base la primera vez y hace la migración del EQ global temporal (una sola vez en la
-    // vida de la base: queda marcada). Va antes que cualquier lectura: la primera canción ya
-    // suena con el «Global» migrado.
+    // Abre la base la primera vez
     private fun base(context: Context): BaseSql = base ?: synchronized(this) {
         base ?: BaseSqlAndroid(Ayudante(context.applicationContext).writableDatabase).also { b ->
-            val texto = runCatching { AjustesAudio.ecualizadorGuardado(context) }.getOrDefault("")
-            runCatching { migrarGlobalTemporal(b, PerfilesEq(b), AsignacionesEqSql(b), texto) }
-                .onSuccess { if (it != ResultadoMigracionEq.YA_HECHA) android.util.Log.i("NepantlaEq", "Migración del EQ global temporal: $it") }
-                .onFailure { android.util.Log.w("NepantlaEq", "No se pudo migrar el EQ global temporal", it) }
             runCatching { BorradoresEqSql(b).todos().forEach { (o, x) -> borradores.putIfAbsent(o, x) } }
                 .onFailure { android.util.Log.w("NepantlaEq", "No se pudo leer lo que estaba sin guardar", it) }
             base = b

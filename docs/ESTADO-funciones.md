@@ -10,6 +10,33 @@ el candado y ∞, en «A continuación», y las playlists automáticas, en Inici
 | 3 | Playlists automáticas | Lista | Conectada |
 | 4 | Hojas `.cue` e ISO de SACD | Lista | Conectada |
 
+## Listas avanzadas y ecualizador apagado
+
+Pedido de Andrew, 26 de diciembre de 2026: activar los ajustes de las listas avanzadas, y que el ecualizador apagado no se pueda mover. Hecho en Nepantla
+0.10.0 e interfaz 0.14.0. **Sin probar en un teléfono.** Cómo funciona, en `CONTRATO_INTERFAZ.md` («Listas Estándar y Personalizadas»).
+
+- **Elección de Claude, por confirmar:** mover la velocidad en el reproductor mientras suena una lista con la suya cambia la de la lista, no la general.
+- **Falta oír:** entrar y salir de una lista con otra velocidad, mezcla o volumen parejo; editarla mientras suena; y con bit perfect encendido.
+- Favoritas, Más escuchadas y las automáticas no tienen «Avanzada»: usan los generales.
+
+## Vibrar con la música
+
+Pedido de Andrew, 26 de diciembre de 2026 (Nepantla 0.10.0, motor 0.39.0, interfaz 0.14.0). En Ajustes › Comportamiento, apagado de fábrica. Andrew dudó entre
+Comportamiento y Apariencia; escogió Claude. **Sin probar en un teléfono.**
+
+- El motor busca los golpes (de fábrica, los graves: hasta 100 Hz) en una copia de lo que ya va al búfer (`motor/src/vibracion.rs`). El sonido sale idéntico, también con
+  bit perfect: lo comprueba `pruebas_cadena/vibracion.rs`. Apagado no analiza nada.
+- **A tiempo con lo que se oye:** cada salida dice cuánto le falta por sonar. AAudio y AudioTrack lo miden; en USB exclusivo son los 200 ms de su búfer. Por
+  Bluetooth depende de que los audífonos le digan su retraso al teléfono.
+- Vibra la app (`Vibracion.kt`), solo mientras suena algo en este teléfono, música o radio. En pausa, al buscar o al saltar se olvida lo que iba en camino.
+- Sin control de intensidad, los golpes flojos no se sienten y los fuertes duran más.
+- **Andrew la probó** el 26 de diciembre de 2026: «me gusta como está». Pidió poder configurarla (Nepantla 0.13.0, motor 0.40.0, interfaz 0.19.0; **sin
+  probar en un teléfono**): con qué vibra (graves, voz o general), intensidad de 10 a 150 % y cuánto sigue, de «poco» a «detallado». De fábrica queda como
+  la que probó. La «voz» son los tonos de 300 a 3000 Hz de la mezcla: aproximada, no la voz separada. Un cambio se siente en 1 s o menos.
+- **Supuestos por comprobar en un teléfono:** los 20 ms de adelanto por lo que tarda el motor de vibración, que siga con la pantalla apagada, y que Android la
+  calle con el ahorro de batería o si la vibración de multimedia está apagada en sus ajustes.
+- **Límites:** en un audiolibro, una voz grave puede hacerlo vibrar. PlaylistDJ no vibra.
+
 ## Respaldos `.nep`
 
 Pedido de Andrew, 26 de diciembre de 2026: exportar las configuraciones a un archivo `.nep` y poder restablecerlas. Hecho en la interfaz 1.6.1, en
@@ -88,6 +115,8 @@ Conectadas en la interfaz 1.5.4 y el motor 0.34.4 (pedido de Andrew, 25 dic 2026
       `DatosBiblioteca.desde`). El disco entero ya no sale en las listas, pero sigue en `porId`: una playlist o una fila de antes que lo tenga no lo pierde.
 - [x] Lo mismo con las ISO de SACD: Core lee su índice (`pistas` en `nativeMetadatos`) y se guarda en la tabla `indices`. Las que ya estaban en la
       biblioteca se leen solas al volver a recorrer las carpetas. Si la ISO tiene además su `.cue`, manda la hoja.
+- [x] **La hoja dentro del FLAC** (etiqueta CUESHEET, motor 0.36.0, 26 dic 2026): Core la entrega (`cue`) y sigue el camino del índice de una ISO. Solo se abren los FLAC
+      de 10 minutos o más. Si hay además un `.cue` aparte, manda ese. Una canción ya separada que conserva la hoja del disco entero no se toca. **Sin probar en un teléfono.**
 - [x] Varios discos del mismo álbum que no dicen su número se numeran por el nombre del archivo («CD1», «CD2»). Un disco de varios artistas es un solo álbum.
 - [x] «Agregar carpeta», en Ajustes › Biblioteca, dice que hace falta para las ISO y los `.cue`.
 - [x] «Eliminar» explica que no se borra por pistas; «Compartir» avisa que va el disco completo, y «Detalles» dice en qué archivo está.
@@ -122,7 +151,7 @@ funcionan sin cambios.
 - **Codificación de un `.cue`**: se leen UTF-8, UTF-16, Windows-1252 y Shift-JIS. Una hoja no dice cuál usa: gana aquella
   con la que existe el archivo que nombra y, si el nombre no lo aclara, la que parece por su contenido. Otras (chino,
   coreano, cirílico antiguos) salen con letras cambiadas.
-- **`.cue` dentro del FLAC** (etiqueta CUESHEET): no se lee, solo el archivo aparte.
+- **`.cue` dentro del archivo**: solo en FLAC y como etiqueta CUESHEET. Ni en APE o WavPack, ni en el bloque CUESHEET propio del FLAC, que no lleva títulos.
 - **ReplayGain de un `.cue`**: todas las pistas usan el del archivo entero, como un álbum. No se leen los `REM REPLAYGAIN`.
 - **Análisis de un `.cue`**: el BPM, la tonalidad y la energía son del archivo entero, así que sus pistas no salen en las
   playlists automáticas ni como parecidas.

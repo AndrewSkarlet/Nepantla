@@ -41,10 +41,42 @@ class ReplayGainTest {
     }
 
     @Test
-    fun modo_desconocido_vuelve_a_album() {
-        assertEquals(ModoRg.ALBUM, ModoRg.desdeClave(null))
-        assertEquals(ModoRg.ALBUM, ModoRg.desdeClave("RARO"))
+    fun de_fabrica_es_automatico() {
+        assertEquals(ModoRg.AUTOMATICO, ModoRg.desdeClave(null))
+        assertEquals(ModoRg.AUTOMATICO, ModoRg.desdeClave("RARO"))
+        assertEquals(ModoRg.ALBUM, ModoRg.desdeClave("ALBUM"))
+        assertEquals(ModoRg.PISTA, ModoRg.desdeClave("PISTA"))
         assertEquals(ModoRg.APAGADO, ModoRg.desdeClave("APAGADO"))
+    }
+
+    @Test
+    fun a_core_nunca_le_llega_automatico() {
+        // No lo conoce. Sin fila de donde deducirlo (la radio), por canción
+        assertEquals("PISTA", JSONObject(peticionGanancia(ModoRg.AUTOMATICO, 0.0, -18.0, null)).getString("modo"))
+    }
+
+    // «A3» = la pista 3 del álbum A; «-» = sin álbum
+    private fun modos(fila: String, aleatorio: Boolean = false): String {
+        val l = fila.split(' ').map { if (it == "-") null else LugarEnAlbum(it.take(1), it.drop(1).toInt()) }
+        return l.indices.joinToString("") { i -> modoAutomatico(aleatorio, l.size, i) { l[it] }.name.take(1) }
+    }
+
+    @Test
+    fun automatico_por_album_en_un_disco_y_por_cancion_al_mezclar() {
+        assertEquals("AAAA", modos("A1 A2 A3 A4"))
+        assertEquals("Disco 1 y disco 2", "AAAA", modos("A1001 A1002 A2001 A2002"))
+        assertEquals("Faltan pistas en el teléfono", "AAA", modos("A2 A5 A9"))
+        assertEquals("Dos discos seguidos", "AAAAAA", modos("A1 A2 A3 B1 B2 B3"))
+        assertEquals("Una agregada en medio", "AAAPAAA", modos("A1 A2 A3 B7 A4 A5 A6"))
+        assertEquals("Un disco de dos", "AA", modos("A1 A2"))
+        assertEquals("Lista variada", "PPPP", modos("A1 B4 C2 D9"))
+        assertEquals("Dos seguidas en una lista variada", "PPPP", modos("B4 A1 A2 C3"))
+        assertEquals("Un álbum en otro orden", "PPPP", modos("A3 A1 A4 A2"))
+        assertEquals("Con aleatorio, aunque salgan en orden", "PPP", modos("A1 A2 A3", aleatorio = true))
+        assertEquals("Una suelta", "P", modos("A1"))
+        assertEquals("Una carpeta sin etiquetas: mismo «álbum», sin número", "PPP", modos("A0 A0 A0"))
+        assertEquals("PPP", modos("- - -"))
+        assertEquals(ModoRg.PISTA, modoAutomatico(false, 0, -1) { null })
     }
 
     @Test
@@ -99,7 +131,7 @@ class ReplayGainTest {
         assertTrue(medidaVigente(m, fila(100, 1_000)))
         assertFalse(medidaVigente(m, fila(101, 1_000)))
         assertFalse("reemplazado por otro más viejo", medidaVigente(m, fila(100, 900)))
-        // Medidas de antes, sin tamaño: por la fecha (MediaStore en segundos, las carpetas en ms)
+        // Medida sin saber su tamaño: por la fecha (MediaStore en segundos, las carpetas en ms)
         val vieja = m.copy(tamano = 0, modificado = 0)
         assertTrue(medidaVigente(vieja, fila(100, 1_999)))
         assertFalse(medidaVigente(vieja, fila(100, 2_001)))

@@ -12,7 +12,7 @@
 use std::io::{Read, Seek, SeekFrom};
 
 use serde::Serialize;
-use symphonia::core::formats::TrackType;
+use symphonia::core::formats::{FormatReader, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::{RawValue, StandardTag, StandardVisualKey};
 
@@ -59,6 +59,10 @@ pub struct Metadatos {
     /// Las canciones de un disco en un solo archivo (0.34.4): hoy, solo la ISO de un SACD. Sin índice no se escribe
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pistas: Vec<PistaDelIndice>,
+    /// La hoja `.cue` que algunos programas guardan dentro del archivo, en la etiqueta CUESHEET (0.36.0). Tal como está: la
+    /// separa la app, que ya sabe leerlas
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cue: Option<String>,
     #[serde(skip)]
     pub imagen: Option<Vec<u8>>,
 }
@@ -67,7 +71,7 @@ impl Metadatos {
     /// Lo que falta, de otra fuente (no pisa lo que ya hay)
     fn completar(&mut self, o: Metadatos) {
         macro_rules! si_falta { ($($c:ident),*) => { $( if self.$c.is_none() { self.$c = o.$c; } )* } }
-        si_falta!(titulo, artista, album, artista_album, pista, disco, anio, genero, duracion_ms, frecuencia, canales, bits, codec, tipo_lanzamiento, medio, bpm, tonalidad, fuente, imagen);
+        si_falta!(titulo, artista, album, artista_album, pista, disco, anio, genero, duracion_ms, frecuencia, canales, bits, codec, tipo_lanzamiento, medio, bpm, tonalidad, fuente, cue, imagen);
         if self.pistas.is_empty() { self.pistas = o.pistas; }
         self.sin_audio |= o.sin_audio;
         self.portada = self.imagen.is_some();
@@ -77,6 +81,9 @@ impl Metadatos {
 /// Portada más grande que esto no se copia: una imagen enorme en las etiquetas duplicaba memoria
 /// (y luego cruzaba JNI) solo para mostrar una miniatura
 pub const PORTADA_MAX: usize = 16 * 1024 * 1024;
+
+/// Una hoja `.cue` no pasa de unos KB (el mismo tope que tienen en la app las que van aparte)
+const CUE_MAX: usize = 1024 * 1024;
 
 /// Lee todo lo que se pueda; nunca falla del todo (un archivo sin etiquetas da vacío)
 pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
@@ -111,6 +118,13 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
         _ => None,
     };
     let _ = fuente.seek(SeekFrom::Start(0));
+    // Un 3GP con AMR lo decodifica un lector propio, pero sus etiquetas las lee Symphonia, como en cualquier MP4
+    if tipo == Some(Tipo::Amr) && es_mp4(&firma) {
+        let Ok(mut formato) = crate::contenedores::abrir(MediaSourceStream::new(fuente, Default::default()), &ext) else { return m };
+        etiquetas_de(&mut *formato, &ext, &mut m);
+        fuente = Box::new(formato.into_inner());
+        let _ = fuente.seek(SeekFrom::Start(0));
+    }
     match tipo {
         Some(t) => {
             // Formato, frecuencia y duración: abriendo el decodificador propio (lee solo la cabecera)
@@ -154,7 +168,8 @@ pub fn portada(mut fuente: Box<dyn MediaSource>, extension: &str) -> Option<Vec<
         None => None,
     };
     // Con decodificador propio solo cuentan sus etiquetas (como en `leer`)
-    if propia.is_some() || tipo.is_some() {
+    let de_symphonia = tipo.is_none() || tipo == Some(Tipo::Amr) && es_mp4(&firma);
+    if propia.is_some() || !de_symphonia {
         return propia;
     }
     let _ = fuente.seek(SeekFrom::Start(0));
@@ -207,13 +222,22 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
             m.duracion_ms = m.duracion_ms.or_else(|| crate::decodificador::duracion_aproximada_ms(t, &*formato));
         }
     }
+    etiquetas_de(&mut *formato, ext, &mut m);
+    m
+}
+
+/// Las etiquetas y la portada que leyó el contenedor
+fn etiquetas_de(formato: &mut dyn FormatReader, ext: &str, m: &mut Metadatos) {
     let mut meta = formato.metadata();
     loop {
         if let Some(r) = meta.current() {
             let tags = r.media.tags.iter().chain(r.per_track.iter().flat_map(|p| p.metadata.tags.iter()));
             for t in tags {
-                de_lanzamiento(&mut m, t);
-                de_musica(&mut m, t.raw.key.rsplit(':').next().unwrap_or(""), &match &t.raw.value {
+                if let (None, true, RawValue::String(s)) = (&m.cue, t.raw.key.eq_ignore_ascii_case("CUESHEET"), &t.raw.value) {
+                    m.cue = Some(s.to_string()).filter(|s| !s.trim().is_empty() && s.len() <= CUE_MAX);
+                }
+                de_lanzamiento(m, t);
+                de_musica(m, t.raw.key.rsplit(':').next().unwrap_or(""), &match &t.raw.value {
                     RawValue::String(s) => s.to_string(),
                     RawValue::UnsignedInt(n) => n.to_string(),
                     RawValue::SignedInt(n) => n.to_string(),
@@ -247,7 +271,6 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
         }
     }
     m.portada = m.imagen.is_some();
-    m
 }
 
 // ---------- Tipo de lanzamiento y medio (0.27.0) ----------
@@ -744,6 +767,11 @@ pub(crate) fn donde_id3_dff<R: Read + Seek + ?Sized>(f: &mut R) -> Option<(u64, 
 /// Un WAV, o un RF64 (el de más de 4 GB; BW64 es el mismo con otro nombre)
 pub(crate) fn es_wav(principio: &[u8]) -> bool {
     [b"RIFF", b"RF64", b"BW64"].iter().any(|f| principio.starts_with(*f)) && principio.get(8..12) == Some(b"WAVE")
+}
+
+/// Un MP4, o lo que es igual por dentro (M4A, 3GP)
+pub(crate) fn es_mp4(principio: &[u8]) -> bool {
+    matches!(principio.get(4..8), Some(b"ftyp" | b"moov"))
 }
 
 /// WAV: el bloque «id3 » / «ID3 » del RIFF

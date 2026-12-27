@@ -766,7 +766,7 @@ impl Sesion {
         match plan {
             None => json!({"ruta": "SIN_PLAN", "frecuencia": frecuencia, "formato": formato, "rendimiento": rendimiento}),
             Some(p) => json!({
-                "ruta": "MEZCLADOR",
+                "ruta": if p.es_usb() { "USB_EXCLUSIVO" } else { "MEZCLADOR" },
                 "nombre": p.nombre(),
                 "frecuencia": frecuencia,
                 "formato": formato,
@@ -1394,6 +1394,7 @@ impl Sesion {
             (false, _) => CapacidadBackend::Ninguno,
             (true, Backend::AAudio) => CapacidadBackend::AAudio,
             (true, Backend::AudioTrack) => CapacidadBackend::AudioTrack,
+            (true, Backend::Usb) => CapacidadBackend::Usb,
         }
     }
 
@@ -1435,6 +1436,31 @@ impl Sesion {
         })
     }
 
+    /// Todo lo que Core le hizo a la pista que suena y cambia sus muestras. Vacío = sale exacta
+    fn cambios_de_core(&self, r: &InfoRemuestreo) -> Vec<&'static str> {
+        let actual = self.token_actual.load(Relaxed);
+        let dsp = self.eq_altero_pista.load(Relaxed);
+        [
+            (r.estado == "ACTIVO", "REMUESTREO"),
+            (r.salida_exacta == Some(false), "FORMATO"),
+            (r.rg_altera(), "VOLUMEN_PAREJO"),
+            (r.downmix, "CANALES"),
+            (dsp && r.crossfeed.is_some(), "CROSSFEED"),
+            (dsp && r.crossfeed.is_none(), "ECUALIZADOR"),
+            // Entró con crossfade: su principio sonó mezclado con otra
+            (self.mezcla_pista.load(Relaxed) == actual, "MEZCLA"),
+            (!self.tempo_dicho.lock().is_ok_and(|t| t.is_none_or(|t| t.0 != actual)), "VELOCIDAD_Y_TONO"),
+        ].into_iter().filter(|x| x.0).map(|x| x.1).collect()
+    }
+
+    /// 0.38.0: lo de Core, y lo que hay entre Core y el DAC. Solo se sabe que llega intacta si va directo por USB. None = aún no se sabe
+    fn cambios_hasta_el_dac(&self, r: Option<&InfoRemuestreo>, con_salida: bool) -> Option<Vec<&'static str>> {
+        let mut v = self.cambios_de_core(r.filter(|_| con_salida)?);
+        if self.backend() != Backend::Usb { v.push("ANDROID"); }
+        else if crate::usb::exclusivo::activo().is_some_and(|e| e.baja_el_volumen()) { v.push("VOLUMEN"); }
+        Some(v)
+    }
+
     /// 0.15.0 #5: la cadena real de la pista que suena, para la pestaña Audio: de dónde viene,
     /// cómo se remuestrea y con qué precisión, y en qué formato se pidió y se entrega la salida.
     /// La interfaz arma sus textos con esto (nada se afirma sin que lo diga el motor).
@@ -1471,6 +1497,7 @@ impl Sesion {
             "backend": salida.as_ref().map(|_| self.backend()),
             "mezclador_hz": salida.as_ref().and_then(|s| s.frecuencia_mezclador_sondeo),
             "salida_exacta": remuestreo.as_ref().and_then(|r| r.salida_exacta),
+            "cambios": self.cambios_hasta_el_dac(remuestreo.as_ref(), salida.is_some()),
         })
     }
 
@@ -1555,13 +1582,8 @@ impl Sesion {
             Some(d) => (d.origen.clone(), d.pcm.clone(), d.salida.clone(), d.conversiones.clone(), d.errores.clone(), d.limitaciones_extra.clone(), d.motivo.clone(), d.remuestreo.clone(), d.ecualizador.clone()),
             None => (None, None, None, vec![], vec![], vec![], None, None, None),
         };
-        // Sin remuestreo del motor y sin que el ecualizador tocara la pista que se decodifica
-        // Ni ReplayGain ni el downmix pueden haber cambiado la señal (0.19.0)
-        let bit_perfecta = remuestreo.as_ref().map(|r| r.estado != "ACTIVO" && r.salida_exacta != Some(false) && !self.eq_altero_pista.load(Relaxed)
-            && !r.rg_altera() && !r.downmix
-            // Entró con crossfade: su principio sonó mezclado con otra
-            && self.mezcla_pista.load(Relaxed) != self.token_actual.load(Relaxed)
-            && self.tempo_dicho.lock().is_ok_and(|t| t.is_none_or(|t| t.0 != self.token_actual.load(Relaxed))));
+        // Lo que pase después de Core (Android, el volumen) no cuenta aquí: `cambios_hasta_el_dac` sí lo dice
+        let bit_perfecta = remuestreo.as_ref().map(|r| self.cambios_de_core(r).is_empty());
         let dsp = SeccionDsp::de(ecualizador.as_ref(), remuestreo.as_ref().map(|r| r.modulos_dsp()).unwrap_or_default());
         let mut limitaciones = informe::limitaciones_base();
         limitaciones.extend(extra);
@@ -1664,6 +1686,10 @@ impl Vigia {
             return;
         }
         self.ultimo = Instant::now();
+        // En pausa la salida entrega silencio, y con eso no se puede medir
+        if s.compartido.vibracion.activa() && s.compartido.listo.load(Relaxed) && !s.compartido.pausa.load(Relaxed) {
+            if let Some(ms) = flujo.and_then(|f| f.retraso_ms()) { s.compartido.vibracion.medir_retraso(ms); }
+        }
         let m = &s.metricas;
         // Muestra de ocupación a intervalo fijo, solo mientras suena de verdad
         if s.compartido.listo.load(Relaxed) && !s.compartido.pausa.load(Relaxed) && !s.compartido.sin_mas_audio.load(Relaxed) {
@@ -1678,10 +1704,22 @@ impl Vigia {
         }
         if let Some(x) = flujo.and_then(|f| f.subdesbordamientos_backend()) {
             m.subdesbordamientos_backend.store(x.max(0) as i64, Relaxed);
+            // La cuenta es del flujo: al reabrir la salida empieza otra vez
+            if x < self.xruns { self.xruns = 0; }
             if x > self.xruns {
-                s.evento(Modulo::Salida, Nivel::Advertencia, codigo::SUBDESBORDAMIENTO_SISTEMA,
-                    format!("{} reporta {} subdesbordamientos nuevos", if s.backend() == Backend::AudioTrack { "AudioTrack" } else { "AAudio" }, x - self.xruns),
-                    Some(json!({"total": x, "fuente": if s.backend() == Backend::AudioTrack { "AudioTrack.getUnderrunCount" } else { "AAudioStream_getXRunCount" }})));
+                let (quien, fuente) = s.backend().contador();
+                let nuevos = x - self.xruns;
+                let corte = flujo.and_then(|f| f.ultimo_corte());
+                let texto = match corte {
+                    Some(c) => {
+                        let dato = |x: Option<u32>| x.map_or("no se sabe".to_string(), |n| n.to_string());
+                        format!("El DAC se quedó sin música ({nuevos} {}): Nepantla tardó {} ms en mandarle más, y tenía para {}. Milisegundos sin turno de CPU: {}. Lecturas de memoria: {}",
+                            if nuevos == 1 { "vez" } else { "veces" }, c.espera_ms, crate::usb::exclusivo::BUFER_MS, dato(c.sin_turno_ms), dato(c.lecturas_de_memoria))
+                    }
+                    None => format!("{quien} reporta {nuevos} subdesbordamientos nuevos"),
+                };
+                s.evento(Modulo::Salida, Nivel::Advertencia, codigo::SUBDESBORDAMIENTO_SISTEMA, texto, Some(json!({"total": x, "fuente": fuente, "espera_ms": corte.map(|c| c.espera_ms),
+                    "sin_turno_ms": corte.and_then(|c| c.sin_turno_ms), "lecturas_de_memoria": corte.and_then(|c| c.lecturas_de_memoria)})));
                 self.xruns = x;
                 if let Some(b) = flujo.and_then(|f| f.agrandar_bufer()) {
                     let hz = s.frecuencia_salida.load(Relaxed);
@@ -2177,7 +2215,8 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
     let plan = s.plan();
     s.evento(Modulo::Salida, Nivel::Info, codigo::DISPOSITIVO_SALIDA_ELEGIDO,
         match &plan {
-            Some(p) => format!("Ruta {} a {destino} Hz con {}", p.nombre().to_lowercase(), s.backend().nombre()),
+            Some(p) if p.es_usb() => format!("USB directo al DAC a {destino} Hz, sin AAudio ni el mezclador de Android"),
+            Some(p) => format!("{} a {destino} Hz con {}", p.en_evento(), s.backend().nombre()),
             None => format!("Salida predeterminada de Android con {}", s.backend().nombre()),
         },
         Some(json!({"frecuencia_mezclador_sondeo": mezclador, "plan": plan,
@@ -2262,6 +2301,7 @@ fn intentar_abrir(s: &Sesion, destino: u32, formato: i32, formatos: &[i32], inte
                             Some(json!({"pedido": pedido, "entregado": entregado, "frecuencia": destino, "rechazos": rechazos})));
                     }
                     s.compartido.fundido_frames.store(destino / 1000 * FUNDIDO_BUSQUEDA_MS, Relaxed);
+                    s.compartido.vibracion.abrir(destino, info_salida.latencia_estimada_ms);
                     registrar_salida_abierta(s, destino, mezclador, info_salida);
                     let eq = crate::ecualizador::Ecualizador::nuevo(destino, 2, s.ecualizador.clone());
                     return Ok(SalidaAbierta { flujo, productor, frecuencia: destino, formato: fmt, eq, crossfeed: Crossfeed::nuevo(destino), historial: cruce::Historial::nuevo(s.final_escrito(), destino), tempo: None, sonaba: false });
@@ -3706,7 +3746,7 @@ fn remuestreo_del_plan(
     info.salida_hz = destino;
     if destino == frecuencia {
         info.estado = "NO_NECESARIO";
-        info.nota = Some(format!("El archivo ya está a {destino} Hz, la frecuencia de la ruta {}", plan.nombre().to_lowercase()));
+        info.nota = Some(format!("El archivo ya está a {destino} Hz, la frecuencia {}", if plan.es_usb() { "a la que va el DAC" } else { "de la ruta mezclador" }));
         s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_NO_NECESARIO", info.nota.clone().unwrap_or_default(), None);
         return (destino, None, info);
     }
@@ -3716,7 +3756,7 @@ fn remuestreo_del_plan(
             info.motor = Some(c.motor());
             info.retardo_frames = c.retardo_frames();
             s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_ACTIVO",
-                format!("Ruta {}: el motor convierte {frecuencia} → {destino} Hz con {}", plan.nombre().to_lowercase(), r.descripcion()),
+                format!("{}: el motor convierte {frecuencia} → {destino} Hz con {}", plan.en_evento(), r.descripcion()),
                 serde_json::to_value(&info).ok());
             (destino, Some(c), info)
         }
@@ -3759,7 +3799,9 @@ fn empujar(
         // Lo que el callback se va a saltar no cuenta: ya hay una versión nueva detrás
         let viejos = sesion.compartido.corte_frames.load(Relaxed) as usize * 2;
         let libre = objetivo.saturating_sub(productor.occupied_len().saturating_sub(viejos)).min(productor.vacant_len()) & !1;
+        let en = productor.escritas();
         let n = productor.escribir(&resto[..resto.len().min(libre)], trozo.dither);
+        sesion.compartido.vibracion.escrito(&resto[..n], en);
         resto = &resto[n..];
         sesion.metricas.frames_escritos_bufer.fetch_add((n / 2) as u64, Relaxed);
         let ocupado = productor.occupied_len().saturating_sub(viejos);
@@ -3879,6 +3921,26 @@ mod pruebas {
         assert_eq!(s.foto()["salida"]["latencia_estimada_ms"], 8.0);
         let n = registro().de_sesion(s.id).iter().filter(|e| e.codigo == codigo::BUFER_SALIDA_AGRANDADO).count();
         assert_eq!(n, 2);
+    }
+
+    /// La cuenta es de cada flujo: un corte después de reabrir también se dice, y en USB no se le echa la culpa a AAudio
+    #[test]
+    fn los_cortes_del_usb_se_dicen_como_son() {
+        struct Flujo(i32);
+        impl crate::salida::FlujoActivo for Flujo {
+            fn subdesbordamientos_backend(&self) -> Option<i32> { Some(self.0) }
+            fn ultimo_corte(&self) -> Option<crate::salida::Corte> { Some(crate::salida::Corte { espera_ms: 263, sin_turno_ms: Some(240), lecturas_de_memoria: None }) }
+        }
+        let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
+        s.fijar_plan(Some(PlanSalida { frecuencias_dac: vec![48_000], ..Default::default() }));
+        s.con_datos(|d| d.salida = Some(InfoSalida::default()));
+        let mut v = Vigia::nuevo();
+        for cortes in [2, 2, 0, 1] { v.revisar_ya(&s, Some(&Flujo(cortes)), 0); }
+        let textos: Vec<_> = registro().de_sesion(s.id).iter().filter(|e| e.codigo == codigo::SUBDESBORDAMIENTO_SISTEMA).map(|e| e.descripcion.clone()).collect();
+        assert_eq!(textos, ["2 veces", "1 vez"].map(|n| format!("El DAC se quedó sin música ({n}): Nepantla tardó 263 ms en mandarle más, y tenía para 200. Milisegundos sin turno de CPU: 240. Lecturas de memoria: no se sabe")));
+        let f = s.foto();
+        assert_eq!((f["backend"].as_str(), s.ruta_salida()["ruta"].as_str()), (Some("USB_EXCLUSIVO"), Some("USB_EXCLUSIVO")));
+        assert!(!f["metricas"].to_string().contains("AAudio"), "{}", f["metricas"]);
     }
 
     /// 0.28.0: cuándo se espera el análisis de la biblioteca

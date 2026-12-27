@@ -35,7 +35,7 @@ fun crossfeedVigente(nivel: NivelCrossfeed, clave: String?, marca: Boolean?, bit
 // Por qué suena o no ahora. null = apagado, nada que explicar
 fun textoCrossfeed(nivel: NivelCrossfeed, salida: String?, clave: String?, marca: Boolean?, bitPerfect: Boolean): String? = when {
     nivel == NivelCrossfeed.APAGADO -> null
-    bitPerfect -> "La regla de BitPerfect (Motor y mezcla) lo anula por ahora."
+    bitPerfect -> "No se usa mientras esté encendido bit perfect."
     clave == null -> "Pon una canción para saber por dónde suena."
     esAudifonos(clave, marca) -> "Se aplica ahora en ${salida ?: "esta salida"}."
     else -> "No se aplica en ${salida ?: "esta salida"}: no está marcada como audífonos."
@@ -91,6 +91,8 @@ object Audifonos {
 
     // La salida de ahora, del caché del detector: (clave, nombre)
     fun salidaActual(d: DetectorSalida.Deteccion? = PropiedadesAudio.enCache("deteccion")): Pair<String, String>? {
+        // En USB exclusivo, Android cree que suena por otra parte
+        UsbDac.exclusivo?.let { return "USB|$it" to it }
         val nombre = DetectorSalida.nombreMostrado(d)
         val clave = claveSalida(d?.tipoDispositivo, nombre) ?: return null
         return clave to nombreDeSalida(d?.tipoDispositivo, nombre)

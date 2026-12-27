@@ -11,3 +11,5 @@
 - `musica.{flac,mp3,m4a,wv}` (0.28.0): el mismo audio, solo con BPM y tonalidad en las claves de cada formato.
 - `portada.m4a`: 0,2 s de 440 Hz en AAC con `portada.jpg` como portada (attached_pic), hecho con ffmpeg.
   Lo usa `portada_sola_igual_que_la_de_leer`.
+- `cue.flac` (0.36.0): 2 s de 440 Hz a 8 kHz con una hoja `.cue` de dos pistas en la etiqueta CUESHEET, con ffmpeg
+  (`-f lavfi -i "sine=f=440:r=8000:d=2" -c:a flac -metadata TITLE=Luz -metadata CUESHEET="$(cat hoja.cue)"`).

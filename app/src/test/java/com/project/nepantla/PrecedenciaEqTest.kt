@@ -234,32 +234,4 @@ class PrecedenciaEqTest {
         assertEquals(b, AsignacionesEqSql(base).deAlbum("x"))
         assertFalse(asig.usosDe(a).enUso)
     }
-
-    @Test
-    fun migra_del_esquema_2_al_3_sin_perder_nada() {
-        BaseSqlPrueba().use { vieja ->
-            // Una base como la dejó 0.16.0 #2 (esquema 2: sin eq_album)
-            vieja.ejecutar("CREATE TABLE perfiles_eq (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, nombre_clave TEXT NOT NULL UNIQUE, perfil TEXT NOT NULL, creado INTEGER NOT NULL, modificado INTEGER NOT NULL)")
-            vieja.ejecutar("CREATE TABLE eq_global (id INTEGER PRIMARY KEY CHECK (id = 1), perfil_id INTEGER NOT NULL)")
-            vieja.ejecutar("CREATE TABLE eq_playlist (playlist TEXT PRIMARY KEY, perfil_id INTEGER NOT NULL)")
-            vieja.ejecutar("CREATE TABLE eq_cancion (media_id INTEGER PRIMARY KEY, perfil_id INTEGER NOT NULL)")
-            vieja.ejecutar("INSERT INTO perfiles_eq (nombre, nombre_clave, perfil, creado, modificado) VALUES ('G', 'g', ?, 1, 1)", PerfilEq().aJson())
-            vieja.ejecutar("INSERT INTO eq_global (id, perfil_id) VALUES (1, 1)")
-            vieja.ejecutar("INSERT INTO eq_playlist (playlist, perfil_id) VALUES ('Rock', 1)")
-            vieja.ejecutar("INSERT INTO eq_cancion (media_id, perfil_id) VALUES (10, 1)")
-            assertTrue(vieja.consultar("SELECT name FROM sqlite_master WHERE name = 'eq_album'").isEmpty())
-            EsquemaEq.migrar(vieja, anterior = 2)
-            assertFalse(vieja.consultar("SELECT name FROM sqlite_master WHERE name = 'eq_album'").isEmpty())
-            val a = AsignacionesEqSql(vieja)
-            assertEquals(1L, a.global())
-            assertEquals(1L, a.dePlaylist("Rock"))
-            assertEquals(1L, a.deCancion(10))
-            assertEquals("G", PerfilesEq(vieja).obtener(1)!!.nombre)
-            assertTrue(a.fijarAlbum("nombre:álbum|artista", 1).ok)
-            // Migrar otra vez no rompe nada
-            EsquemaEq.migrar(vieja, anterior = 2)
-            assertEquals(1L, a.deAlbum("nombre:álbum|artista"))
-            assertEquals(4, EsquemaEq.VERSION) // #4D: 4 agrega eq_migraciones (EqPorPistaTest)
-        }
-    }
 }

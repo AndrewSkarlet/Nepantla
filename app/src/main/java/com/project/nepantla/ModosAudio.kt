@@ -54,9 +54,13 @@ data class CadenaCore(
     val frecuenciaEntregada: Int?,
     // El códec con pérdida entrega float de 32 bits (MP3, AAC, Vorbis, Opus)
     val fuenteCodecFloat32: Boolean,
-    // Por dónde sale (AAUDIO_NATIVO, AUDIOTRACK) y a qué va el mezclador que le tocó (0.34.6)
+    // Por dónde sale (AAUDIO_NATIVO, AUDIOTRACK, USB_EXCLUSIVO) y a qué va el mezclador que le tocó (0.34.6)
     val backend: String? = null,
-    val mezcladorHz: Int? = null
+    val mezcladorHz: Int? = null,
+    // Lo que cambia la música antes de llegar al DAC (0.38.0). Vacío = llega intacta; null = no se sabe
+    val cambios: List<String>? = null,
+    val fuenteCodec: String? = null,
+    val fuenteBits: Int? = null
 )
 
 private fun JSONObject.entero(clave: String): Int? = if (has(clave) && !isNull(clave)) optInt(clave) else null
@@ -80,7 +84,10 @@ fun leerCadena(j: JSONObject?): CadenaCore? {
         frecuenciaEntregada = j.entero("frecuencia_entregada"),
         fuenteCodecFloat32 = j.optJSONObject("fuente")?.optBoolean("codec_float32") == true,
         backend = j.textoONulo("backend"),
-        mezcladorHz = j.entero("mezclador_hz")
+        mezcladorHz = j.entero("mezclador_hz"),
+        cambios = j.optJSONArray("cambios")?.let { l -> (0 until l.length()).map(l::getString) },
+        fuenteCodec = j.optJSONObject("fuente")?.textoONulo("codec"),
+        fuenteBits = j.optJSONObject("fuente")?.entero("bits")
     )
 }
 
@@ -159,6 +166,15 @@ data class PanelSalida(val filas: List<FilaPanel>, val avisos: List<String>)
  * ver PerfilesAudio); si no, no se inventa.
  */
 fun panelSalida(c: CadenaCore?, mezcladorDetectado: Int?, mezclador16: Boolean, dispositivo: String?, leido: String? = null): PanelSalida {
+    if (c?.backend == BACKEND_USB) {
+        // No pasa por Android: el DAC recibe tal cual lo que entrega Core, y lo que diga el mezclador no cuenta
+        val formato = textoFormatoCorto(c.formatoEntregado)?.let { ValorPanel(it) }
+        val hz = c.frecuenciaEntregada?.takeIf { it > 0 }?.let { ValorPanel(textoKhz(it)) }
+        return PanelSalida(listOf(
+            FilaPanel("Formato", formato, formato), FilaPanel("Frecuencia", hz, hz),
+            FilaPanel("Por", ValorPanel("USB directo"), dispositivo?.takeIf { it.isNotBlank() }?.let { ValorPanel(it) })
+        ), emptyList())
+    }
     // AudioTrack puede ir por otro mezclador que el que midió la app, y ese lo dice el motor
     val mezcladorHz = c?.mezcladorHz?.takeIf { c.backend == BackendSalida.AUDIOTRACK.name } ?: mezcladorDetectado
     val formatoCore = textoFormatoCorto(c?.formatoEntregado)?.let { ValorPanel(it) }
@@ -236,10 +252,13 @@ enum class BackendSalida(val titulo: String, val disponible: Boolean, val detall
     }
 }
 
+const val BACKEND_USB = "USB_EXCLUSIVO"
+
 // Lo que dice el motor («backend» de la cadena); null si nada suena
 fun textoBackend(clave: String?): String? = when (clave) {
     null -> null
     "AUDIOTRACK" -> "AudioTrack"
+    BACKEND_USB -> "USB directo"
     else -> "AAudio"
 }
 

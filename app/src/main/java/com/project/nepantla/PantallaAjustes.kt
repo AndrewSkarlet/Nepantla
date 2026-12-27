@@ -118,8 +118,9 @@ internal enum class SeccionAjustes(
     CONECTAR("Conectar teléfonos", "Comparte música o úsalo de control", R.drawable.ic_conectar, "Entre teléfonos"),
     BIBLIOTECA("Biblioteca", "Carpetas y artistas", R.drawable.ic_album, "Tu app"),
     APARIENCIA("Apariencia", "Color, tema y portada", R.drawable.ic_grid, "Tu app"),
+    COMPORTAMIENTO("Comportamiento", "Vibrar con la música", R.drawable.ic_vibration, "Tu app"),
     RESPALDO("Respaldo", "Guarda y restaura lo tuyo", R.drawable.ic_file_download, "Tu app"),
-    EXTENSIONES("Extensiones y temas", PROXIMAMENTE, R.drawable.ic_add, "Tu app", soloAvanzado = true),
+    EXTENSIONES("Extensiones y temas", "Temas hechos por ti o por otros", R.drawable.ic_palette, "Tu app", soloAvanzado = true),
     ACERCA("Acerca de", "Versiones, ayuda y créditos", R.drawable.ic_info, "Información"),
     // Solo se ve si se activó (Depuracion.kt)
     DEPURACION("Nepantla Depuración", "El motor en vivo, consola y grabación", R.drawable.ic_stats, "Información"),
@@ -198,8 +199,9 @@ fun PantallaAjustes(
                     SeccionAjustes.AUDIO -> AjustesAudioPestana()
                     SeccionAjustes.MOTOR -> AjustesMotor()
                     SeccionAjustes.CONECTAR -> AjustesConectar()
-                    SeccionAjustes.APARIENCIA -> AjustesApariencia()
+                    SeccionAjustes.APARIENCIA -> AjustesApariencia { abierta = SeccionAjustes.EXTENSIONES }
                     SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones) { abierta = SeccionAjustes.ANALIZADOR }
+                    SeccionAjustes.COMPORTAMIENTO -> AjustesComportamiento()
                     SeccionAjustes.RESPALDO -> AjustesRespaldo()
                     SeccionAjustes.ANALIZADOR -> AjustesAnalizador()
                     SeccionAjustes.ACERCA -> AjustesAcercaDe { abierta = it }
@@ -209,9 +211,7 @@ fun PantallaAjustes(
                     SeccionAjustes.PRIVACIDAD -> AjustesPrivacidad()
                     SeccionAjustes.CODIGO -> AjustesCodigoFuente()
                     SeccionAjustes.LICENCIAS -> AjustesLicencias()
-                    SeccionAjustes.EXTENSIONES -> SeccionDeFilas(PROXIMAMENTE) {
-                        fila("pronto") { FilaAjuste("Temas y complementos", "Aquí aparecerán tus extensiones.", icono = R.drawable.ic_add) }
-                    }
+                    SeccionAjustes.EXTENSIONES -> AjustesTemas()
                     SeccionAjustes.DEPURACION -> AjustesDepuracion { abierta = null }
                     SeccionAjustes.PERFIL, SeccionAjustes.ECUALIZADOR -> {}
                 }
@@ -270,8 +270,8 @@ private fun TarjetaSeccion(s: SeccionAjustes, subtitulo: String, i: Int, total: 
     // Expressive: al presionar, la tarjeta se vuelve píldora con rebote
     val toque = remember { MutableInteractionSource() }
     val presionada by toque.collectIsPressedAsState()
-    val arriba by animateDpAsState(if (presionada) 36.dp else if (i == 0) 24.dp else 8.dp, spring(dampingRatio = 0.6f), label = "arriba")
-    val abajo by animateDpAsState(if (presionada) 36.dp else if (i == total - 1) 24.dp else 8.dp, spring(dampingRatio = 0.6f), label = "abajo")
+    val arriba by animateDpAsState(esquina(if (presionada) 36 else if (i == 0) 24 else 8), spring(dampingRatio = 0.6f), label = "arriba")
+    val abajo by animateDpAsState(esquina(if (presionada) 36 else if (i == total - 1) 24 else 8), spring(dampingRatio = 0.6f), label = "abajo")
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -304,7 +304,7 @@ internal fun AjustesSalidas() {
         fila("pildora") {
             FilaInterruptor(
                 "Ver la salida en el reproductor",
-                "Muestra por dónde suena en vez del formato",
+                "Agrega el mezclador de Android y su frecuencia",
                 AjustesAudio.pildoraMuestraRuta, icono = R.drawable.ic_info
             ) { AjustesAudio.cambiarPildoraMuestraRuta(it) }
         }

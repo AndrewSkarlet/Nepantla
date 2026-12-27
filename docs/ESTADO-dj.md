@@ -69,6 +69,15 @@ Ajustes › Acerca de › 7 toques en «Versión de la app» › Nepantla Depura
    [ ] Mantener el tono (con `tempo.rs`), loops de la canción, puntos de salto y guardar la rejilla corregida.
 3. [ ] Mezclar desde una playlist, sugerir la siguiente por BPM y tonalidad, y grabar la mezcla.
 
+## Corregido el 26 dic 2026 (motor 0.36.0)
+
+Al quitar los audífonos o salir de la consola, la app podía cerrarse: la memoria de la salida se liberaba al instante, y un aviso atrasado de Android todavía podía
+leerla. Ahora espera 10 ms antes de cerrar, el mezclador se quita con un candado y lo demás se guarda 5 s, como en el reproductor. Visto en el código: **el cierre no se
+llegó a provocar**, y falta comprobarlo en un teléfono:
+
+- [ ] Con los dos platos sonando, quitar los audífonos varias veces.
+- [ ] Abrir y cerrar la consola 20 veces seguidas, con música puesta.
+
 ## Límites
 
 - Las pistas de una hoja `.cue` o de una ISO de SACD no salen en la lista: la consola leería el archivo entero. Desde la interfaz 1.5.4 tampoco sale el disco entero.

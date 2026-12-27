@@ -29,6 +29,9 @@ const val EXTRA_PLAYLIST = "nepantla.playlist"
 class MainActivity : ComponentActivity() {
 
     companion object {
+        // La pantalla se está rehaciendo (girar el teléfono): no es entrar ni salir
+        private var girando = false
+
         // Acción del intent de la notificación: abrir el reproductor principal
         const val ACCION_ABRIR_REPRODUCTOR = "com.project.nepantla.ABRIR_REPRODUCTOR"
     }
@@ -152,9 +155,10 @@ class MainActivity : ComponentActivity() {
         )
         EscalaAnimaciones.leerSistema(this)
         setContent(composicionConEscala(window.decorView, lifecycle)) {
-            LaunchedEffect(PreferenciasVisuales.tema, PreferenciasVisuales.amoled) { prepararVentana(this@MainActivity) }
+            LaunchedEffect(PreferenciasVisuales.tema, PreferenciasVisuales.amoled, TemasUsuario.elegido) { prepararVentana(this@MainActivity) }
             NepantlaTheme {
                 NepantlaApp(estado, acciones)
+                CapaCambioDeTema()
             }
         }
         // Abierta desde la notificación (solo la primera vez: no al girar la pantalla)
@@ -171,6 +175,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Desde ahí se abre el círculo al cambiar de tema
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) CambioDeTema.toque = androidx.compose.ui.geometry.Offset(ev.x, ev.y)
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -185,6 +195,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Para saber si un corte de la música coincide con cambiar de aplicación. Girar el teléfono no cuenta
+        if (!girando) DiagnosticoReproduccion.registrar("APP", NivelDiag.INFO, "APP_AL_FRENTE", "Nepantla está en pantalla")
+        girando = false
         EscalaAnimaciones.leerSistema(this)
         VideosPortada.alAbrir(this)
         AnalizadorBiblioteca.alAbrir(this) // si se pidió y falta algo, sigue
@@ -206,6 +219,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        girando = isChangingConfigurations
+        if (!girando) DiagnosticoReproduccion.registrar("APP", NivelDiag.INFO, "APP_ATRAS", "Nepantla ya no está en pantalla: otra aplicación, o la pantalla apagada")
         // Solo en depuración (P0): resumen de la instrumentación de portadas en logcat
         if (BuildConfig.DEBUG) DiagnosticoPortadas.resumen("app_en_segundo_plano")
         Telefonos.red?.alCerrar()
@@ -302,8 +317,9 @@ class MainActivity : ComponentActivity() {
     private fun mezclar(lista: List<Cancion>, playlist: String? = null) {
         val c = controller ?: return
         if (lista.isEmpty() || !motorListo()) return
-        c.setMediaItems(aMediaItems(lista, playlist), lista.indices.random(), 0L)
+        // Primero el aleatorio: si no, la primera se abriría como parte de su disco (ReplayGain automático)
         c.shuffleModeEnabled = true
+        c.setMediaItems(aMediaItems(lista, playlist), lista.indices.random(), 0L)
         c.prepare()
         c.play()
     }

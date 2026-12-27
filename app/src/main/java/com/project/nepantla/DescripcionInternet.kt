@@ -27,7 +27,7 @@ fun DescripcionInternet(titulo: String, ficha: Ficha, fondo: Color, colorTarjeta
     var recortada by remember(ficha.clave) { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().background(fondo).padding(horizontal = 14.dp, vertical = 12.dp)) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colorTarjeta).animateContentSize().padding(18.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(esquina(24))).background(colorTarjeta).animateContentSize().padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(titulo, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)

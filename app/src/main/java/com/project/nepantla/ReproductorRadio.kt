@@ -185,7 +185,7 @@ fun PantallaReproductorRadio(abierta: Estacion, pausarMusica: () -> Unit, onEsta
 @Composable
 internal fun esquemaDeEstacion(estacion: Estacion): ColorScheme {
     val oscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
-    return remember(estacion, oscuro, PreferenciasVisuales.estilo, PreferenciasVisuales.amoled) {
+    return remember(estacion, oscuro, PreferenciasVisuales.color, PreferenciasVisuales.intensidad, PreferenciasVisuales.amoled, TemasUsuario.elegido) {
         esquemaDesdeSemilla(estacion.color, if (oscuro) darkColorScheme() else lightColorScheme(), oscuro)
     }
 }

@@ -53,8 +53,8 @@ const val VERSION_SYMPHONIA = "0.6.1"
 val COMMIT_SYMPHONIA: String? = "a0fded4"
 
 // Nuestras librerías, con la versión que lleva el motor: la de motor/Cargo.lock (lo comprueba AcercaTest)
-const val VERSION_CODECS = "0.1.0"
-const val VERSION_CUICLATL = "0.3.0"
+const val VERSION_CODECS = "0.2.0"
+const val VERSION_CUICLATL = "0.4.0"
 
 // Lo de otros que usan la app y el motor, con su licencia. Al añadir o subir una dependencia, va aquí, y se corre
 // tools/licencias/generar.py para su texto. Sin `version`: la pone el sistema, o son varias piezas y cada una lleva la suya
@@ -67,9 +67,11 @@ val CREDITOS_INTERFAZ = listOf(
     Credito("Media3 Session", "1.11.1", "Apache 2.0", "Sesión multimedia y notificación"),
     Credito("Material Components", "1.12.0", "Apache 2.0", "Esquemas de color HCT"),
     Credito("Iconos de Material Design", null, "Apache 2.0", "De Google"),
+    Credito("Google Sans", null, "OFL 1.1", "La letra de la app, recortada a los alfabetos latino, griego y cirílico"),
     Credito("Haze, de Chris Banes", "1.7.2", "Apache 2.0", "Efecto de vidrio"),
     Credito("Bouncy Castle", "1.87", "MIT", "Emparejar teléfonos con un código"),
-    Credito("ZXing", "3.6.0", "Apache 2.0", "Código QR para emparejar")
+    Credito("ZXing", "3.6.0", "Apache 2.0", "Código QR para emparejar"),
+    Credito("Shizuku API", "13.1.5", "MIT", "De RikkaW. Devolverle el DAC a Android sin reconectarlo")
 )
 
 val CREDITOS_MOTOR = listOf(
@@ -92,10 +94,85 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.13.0 Beta" to listOf("La vibración con la música se puede ajustar: con qué vibra (graves, voz o general), qué tan fuerte y cuánto sigue."),
+    "Interfaz 0.19.0" to listOf("Los controles de la vibración, en Ajustes › Comportamiento."),
+    "Interfaz 0.18.0" to listOf(
+        "El color de la app tiene tres opciones: Clásico, Vibrante y Sistema. Las dos primeras, con tres intensidades. Se quita «Estilo de color».",
+        "Con un tema puesto, esas opciones se apagan y aparece «Reiniciar tema».",
+        "El aspecto de la app sin tema se llama «$SIN_TEMA».",
+        "En el reproductor, un título largo se achica para caber, y NepantlaBuz ya no lleva el sello de calidad."
+    ),
+    "Interfaz 0.17.1" to listOf("La burbuja del reproductor dice por dónde sale el audio y su calidad, sin el formato. Si va directo al DAC, dice BitPerfect o BitperfectXMixed."),
+    "Nepantla 0.12.1 Beta" to listOf("La app queda limpia: ya no convierte ajustes, colas, ecualizadores ni informes de versiones anteriores."),
+    "Interfaz 0.17.0" to listOf("La letra de la app es Google Sans. En Apariencia puedes volver a la de tu teléfono, y un tema puede escoger cualquiera de las dos."),
+    "Nepantla 0.12.0 Beta" to listOf("Todo junto en una sola app: los temas nuevos, las listas con su propio sonido, BitperfectXMixed y la vibración con la música."),
+    "Interfaz 0.16.0" to listOf("Junta la página Comportamiento, el editor de listas avanzadas, los temas nuevos y el botón de Audio y salida."),
+    "Nepantla 0.11.0 Beta" to listOf(
+        "Los temas pueden cambiar también el reproductor: su barra, sus controles, la portada y el fondo. Y el mini reproductor y la barra de abajo.",
+        "Un tema puede llevar su propia fuente. Se revisa antes de usarla.",
+        "Temas nuevos: ZoeTheme, NepantlaFy, NepantlaBuz y NepantlaMusic."
+    ),
+    "Interfaz 0.15.0" to listOf(
+        "Cambiar de tema tiene su animación.",
+        "Las barras del editor de temas son como las de «Velocidad y tono»."
+    ),
+    "Nepantla 0.10.0 Beta" to listOf(
+        "Cada lista «Avanzada» puede tener su propia velocidad y tono, cambio de canción y volumen parejo. Al salir de ella vuelve lo general.",
+        "El teléfono puede vibrar con los golpes graves de la música, en Ajustes › Comportamiento. Apagado de fábrica."
+    ),
+    "Interfaz 0.14.0" to listOf(
+        "En Editar lista › Avanzada, los cuatro ajustes ya funcionan: en cada uno eliges «Usar el general» o uno propio de la lista.",
+        "Con el ecualizador apagado, sus controles se bloquean hasta que lo enciendes.",
+        "«BitperfectXMixed», en Audio y salida: directo al DAC, con el ecualizador y todos tus ajustes. Solo Nepantla procesa la música.",
+        "Reemplaza a «Modo exclusivo (prototipo)» de Nepantla Depuración.",
+        "Página nueva en Ajustes: Comportamiento."
+    ),
+    "Nepantla 0.9.0 Beta" to listOf("Botón «Bit perfect»: con un DAC USB, la música le llega directo y sin cambios, y si una canción no llega intacta te dice por qué."),
+    "Nepantla 0.8.0 Beta" to listOf(
+        "Todo junto en una sola app: el modo USB exclusivo (prototipo, en Nepantla Depuración), los temas, el reporte completo y los arreglos del motor.",
+        "Volumen parejo tiene un modo Automático, que viene puesto: por álbum cuando oyes un disco en su orden, y por canción cuando vas mezclando.",
+        "El volumen de la canción que suena se mide sin esperar a que termine el análisis de tu música."
+    ),
+    "Interfaz 0.13.1" to listOf("«Bit perfect» se pone en dorado al encenderlo.", "«BitperfectXMixed» y «Nativo» salen como «Próximamente», para teléfonos con un DAC interno dedicado."),
+    "Interfaz 0.13.0" to listOf(
+        "El botón «Bit perfect», en Audio y salida. Al apagarlo, tus ajustes vuelven como los tenías.",
+        "Se quita «Regla de BitPerfect (prueba)» de Motor y mezcla: la reemplaza el botón."
+    ),
+    "Interfaz 0.12.1" to listOf("Con el USB exclusivo encendido, Audio y el reproductor dicen «USB directo», y ya no avisan que Android convierte la música.",
+        "El registro anota cuándo entras y sales de Nepantla."),
+    "Interfaz 0.12.0" to listOf("«Volumen parejo» explica cada modo, y se puede desactivar."),
+    "Interfaz 0.11.1" to listOf("Al corregir el BPM de una canción, «÷2» y «×2» lo cambian a la mitad o al doble con un toque."),
+    "Interfaz 0.11.0" to listOf("«Exportar reporte» dice también qué DAC está conectado y cómo va el modo USB exclusivo."),
+    "Nepantla 0.7.0 Beta" to listOf(
+        "Temas: cambia los colores, el fondo, la letra, las esquinas y la portada de fondo de toda la app.",
+        "Haz el tuyo, ábrelo o compártelo en un archivo .neptema. Vienen cinco de muestra. De fábrica no hay ninguno puesto."
+    ),
+    "Interfaz 0.10.0" to listOf(
+        "Los temas están en Ajustes › Apariencia y en Ajustes › Extensiones y temas, con vista previa de noche y de día.",
+        "Si un tema trae colores que no se leerían, Nepantla los ajusta."
+    ),
     "Nepantla 0.6.0 Beta" to listOf(
         "Numeración nueva: la app, el motor y la interfaz llevan cada uno su versión, y sube la de lo que cambia.",
         "La interfaz 1.6.1 ahora es la 0.8.1. Las de antes conservan aquí el número que tenían.",
         "«Acerca de» separa el ecosistema Nepantla de las tecnologías externas, con la versión de cada una."
+    ),
+    "Interfaz 0.9.1" to listOf(
+        "Nepantla Depuración: «Exportar reporte» lleva ahora el informe completo del motor (.nadreport) y su versión legible (.txt), y puedes quitar títulos y nombres.",
+        "El reporte dice también por qué Android cerró la app, cómo están la batería y la memoria, tus ajustes de audio y los formatos de tu biblioteca.",
+        "Un cierre inesperado ya no se pierde si después falla una canción, y también se guarda si la app sonaba sin abrir la pantalla.",
+        "Corregido: al exportar una grabación sin títulos, dos avisos todavía los llevaban."
+    ),
+    "Interfaz 0.9.0" to listOf(
+        "Al apagar el modo exclusivo en un teléfono con MediaTek, Nepantla puede avisarle a Android para no tener que reconectar el DAC. Es una prueba y necesita Shizuku: se activa en Nepantla Depuración › DAC USB."
+    ),
+    "Interfaz 0.8.5" to listOf(
+        "Al apagar el modo exclusivo solo se pide reconectar el DAC en los teléfonos con MediaTek, donde de verdad hace falta.",
+        "Nepantla Depuración › DAC USB: una prueba para reiniciar el DAC al salir."
+    ),
+    "Interfaz 0.8.4" to listOf("Al encender el modo exclusivo, los datos del DAC son los del que está conectado, y no los del anterior."),
+    "Interfaz 0.8.3" to listOf(
+        "Nepantla Depuración › DAC USB muestra a qué va el DAC, su búfer y si hubo cortes.",
+        "Al salir del modo exclusivo no se reproduce nada hasta reconectar el DAC, y se dice por qué."
     ),
     "Interfaz 0.8.2" to listOf(
         "Al buscar fotos, descripciones o artistas, el texto del avance ya no parpadea ni dice que espera el Wi-Fi cuando no es eso.",
@@ -153,6 +230,31 @@ val NOVEDADES = listOf(
         "Seis modos de repetición, discos y lados de vinilo, y etiquetas de Single y EP.",
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
+    ),
+    "Motor 0.40.0" to listOf("Para la vibración, encuentra también los golpes de la voz o de todo, con más o menos detalle. El sonido no cambia."),
+    "Motor 0.39.1" to listOf("Junta la vibración con el registro que dice qué frenó al teléfono en cada corte."),
+    "Motor 0.39.0" to listOf("Encuentra los golpes graves de lo que suena y dice cuándo se oyen, para vibrar con ellos. El sonido no cambia."),
+    "Motor 0.38.1" to listOf("En USB exclusivo, si el DAC se queda sin música, el registro dice también qué frenó al teléfono."),
+    "Motor 0.38.0" to listOf("Dice, canción por canción, si llega intacta al DAC y, si no, todo lo que la cambia."),
+    "Motor 0.37.1" to listOf("En USB exclusivo, la música va cuatro veces más adelantada (200 ms) para que no se corte al cambiar de aplicación.",
+        "En USB exclusivo, el registro dice «USB directo» y no AAudio ni mezclador, y si el DAC se queda sin música dice cuánto tardó."),
+    "Motor 0.37.0" to listOf("Junta el USB exclusivo (0.35), la segunda opción de BPM (0.34.7) y los formatos nuevos (0.36.0)."),
+    "Motor 0.36.0" to listOf(
+        "Un disco en un solo FLAC con su hoja .cue por dentro sale separado en sus canciones.",
+        "Suenan los DFF comprimidos con DST, y las grabaciones 3GP con AMR.",
+        "Los MKA y WebM hechos con ffmpeg muestran su título, su artista, su álbum y su portada.",
+        "PlaylistDJ ya no puede cerrarse al quitar los audífonos o al salir de la consola."
+    ),
+    "Motor 0.35.3" to listOf("Al salir del modo USB exclusivo se comprueba en qué frecuencia quedó el reloj del DAC, y se anota en el diagnóstico."),
+    "Motor 0.35.2" to listOf("Al salir del modo USB exclusivo, el DAC recupera también la frecuencia de su reloj."),
+    "Motor 0.35.1" to listOf("Al salir del modo USB exclusivo, el DAC recupera el volumen que tenía. Antes se quedaba con el de Nepantla, y Android sonaba casi mudo."),
+    "Motor 0.35.0" to listOf(
+        "USB exclusivo (prototipo, apagado al abrir la app): la música va directo al DAC, cada canción en su frecuencia si el DAC la tiene.",
+        "Empieza a −40 dB, y si el DAC se desconecta, pausa sin pasar a la bocina."
+    ),
+    "Motor 0.34.7" to listOf(
+        "Una canción detectada a menos de 70 BPM ya no se muestra al doble.",
+        "Se guarda la segunda opción de BPM, por si se contó el doble o la mitad: tu música se vuelve a analizar."
     ),
     "Motor 0.34.6" to listOf("Salida por AudioTrack, opcional. Si no abre, la música sigue por AAudio."),
     "Motor 0.34.5" to listOf(

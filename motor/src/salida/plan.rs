@@ -80,6 +80,19 @@ pub struct PlanSalida {
     /// 0.34.6: sale por AudioTrack en vez de AAudio. Si no abre, la sesión baja a AAudio
     #[serde(default)]
     pub audiotrack: bool,
+    /// 0.35.0 (USB exclusivo): las que acepta el DAC. Cada pista va en la suya o, si no la tiene, en la que menos pierde. Ganan sobre las demás
+    #[serde(default)]
+    pub frecuencias_dac: Vec<u32>,
+}
+
+/// La del DAC para una pista a `hz`: la misma; si no, un múltiplo suyo (la conversión más limpia); si no, la siguiente más alta, que conserva todo
+/// lo que suena; y si el DAC no llega, la mayor que la divide exacto o la más alta que tenga
+fn la_del_dac(hz: u32, dac: &[u32]) -> Option<u32> {
+    let mayores = || dac.iter().copied().filter(|f| *f >= hz);
+    mayores().filter(|f| hz > 0 && f.is_multiple_of(hz)).min()
+        .or_else(|| mayores().min())
+        .or_else(|| dac.iter().copied().filter(|f| *f > 0 && hz.is_multiple_of(*f)).max())
+        .or_else(|| dac.iter().copied().max())
 }
 
 impl PlanSalida {
@@ -93,7 +106,9 @@ impl PlanSalida {
     /// pista), la fija, o la del mezclador. Puede quedar fuera de 8 000–768 000 Hz (una fija o una
     /// pista imposibles): la sesión la comprueba antes de reservar el búfer (frecuencia_soportada)
     pub fn destino_para(&self, frecuencia: u32, mezclador_sesion: Option<u32>) -> u32 {
-        if self.frecuencia_pista && frecuencia > 0 {
+        if let Some(f) = la_del_dac(frecuencia, &self.frecuencias_dac).filter(|_| frecuencia > 0) {
+            f
+        } else if self.frecuencia_pista && frecuencia > 0 {
             frecuencia
         } else if let Some(f) = self.frecuencia_fija.filter(|f| *f > 0) {
             f
@@ -131,8 +146,11 @@ impl PlanSalida {
         RENDIMIENTO_BAJA_LATENCIA
     }
 
+    /// Directo al DAC: solo ese plan trae sus frecuencias
+    pub fn es_usb(&self) -> bool { !self.frecuencias_dac.is_empty() }
+
     pub fn backend(&self) -> super::Backend {
-        if self.audiotrack { super::Backend::AudioTrack } else { super::Backend::AAudio }
+        if self.es_usb() { super::Backend::Usb } else if self.audiotrack { super::Backend::AudioTrack } else { super::Backend::AAudio }
     }
 
     /// 16 bits si el plan lo pide; si no, 24; si no, float; y si no pide nada, entero de 32 bits
@@ -140,13 +158,18 @@ impl PlanSalida {
         if self.bits_16 { FORMATO_I16 } else if self.bits_24 { FORMATO_I24 } else if self.flotante { FORMATO_FLOTANTE } else { FORMATO_I32 }
     }
 
-    /// El volumen lo aplica Android en el mezclador; Core no aplica volumen digital
+    /// El volumen lo aplica Android en el mezclador; Core no aplica volumen digital. En USB exclusivo, el DAC o Nepantla
     pub fn volumen(&self) -> &'static str {
-        "SISTEMA_EN_EL_MEZCLADOR"
+        if self.es_usb() { "USB_EXCLUSIVO" } else { "SISTEMA_EN_EL_MEZCLADOR" }
     }
 
     pub fn nombre(&self) -> &'static str {
-        "Mezclador"
+        if self.es_usb() { "USB directo" } else { "Mezclador" }
+    }
+
+    /// Para los eventos, a media frase: «Ruta mezclador» o «USB directo»
+    pub fn en_evento(&self) -> &'static str {
+        if self.es_usb() { "USB directo" } else { "Ruta mezclador" }
     }
 }
 
@@ -175,6 +198,7 @@ mod pruebas {
         let plan = |t: &str| serde_json::from_str::<PlanSalida>(t).unwrap().backend();
         assert_eq!(plan(r#"{"flotante": true}"#), Backend::AAudio);
         assert_eq!(plan(r#"{"flotante": true, "audiotrack": true}"#), Backend::AudioTrack);
+        assert_eq!(plan(r#"{"flotante": false, "bits_24": true, "frecuencias_dac": [48000]}"#), Backend::Usb);
     }
 
     #[test]
@@ -214,6 +238,21 @@ mod pruebas {
         assert_eq!(pista.destino_para(0, None), 96_000, "sin frecuencia de pista: la fija");
         let p: PlanSalida = serde_json::from_str(r#"{"mezclador_hz":48000,"flotante":true,"frecuencia_fija":88200}"#).unwrap();
         assert_eq!(p.destino_para(44_100, None), 88_200);
+    }
+
+    #[test]
+    fn la_que_menos_pierde_en_el_dac() {
+        let con = |l: &[u32], hz| PlanSalida { frecuencias_dac: l.to_vec(), ..mezclador(Some(48_000)) }.destino_para(hz, None);
+        let chico = [44_100, 48_000];
+        assert_eq!([44_100, 48_000, 88_200, 96_000, 176_400, 192_000].map(|f| con(&chico, f)), [44_100, 48_000, 44_100, 48_000, 44_100, 48_000]);
+        assert_eq!([22_050, 24_000, 32_000, 8_000].map(|f| con(&chico, f)), [44_100, 48_000, 44_100, 48_000]);
+        let mediano = [44_100, 48_000, 96_000];
+        assert_eq!([88_200, 176_400, 352_800].map(|f| con(&mediano, f)), [96_000, 44_100, 44_100]);
+        assert_eq!(con(&[48_000], 44_100), 48_000);
+        assert_eq!(con(&[], 44_100), 48_000, "sin DAC, la del mezclador");
+        assert_eq!(con(&chico, 0), 48_000, "sin saber la de la pista");
+        let p: PlanSalida = serde_json::from_str(r#"{"mezclador_hz":48000,"flotante":false,"bits_24":true,"frecuencias_dac":[44100,48000]}"#).unwrap();
+        assert_eq!(p.destino_para(44_100, None), 44_100);
     }
 
     #[test]

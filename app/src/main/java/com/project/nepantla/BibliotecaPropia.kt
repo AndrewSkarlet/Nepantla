@@ -174,10 +174,6 @@ fun nombreCarpeta(idDocumento: String?): String {
     return if (ruta.isEmpty()) base else "$base › ${ruta.replace("/", " › ")}"
 }
 
-// Los archivos cuyos metadatos se guardaron sin duración: se borran para que Core los vuelva a leer
-internal const val OLVIDAR_SIN_DURACION =
-    "DELETE FROM archivos WHERE meta IS NULL OR meta LIKE '%\"duracion_ms\":null%' OR meta LIKE '%\"duracion_ms\":0,%' OR meta LIKE '%\"duracion_ms\":0}%'"
-
 object EscaneoPropio {
     private const val MAX_ARCHIVOS = 50_000
     private const val MAX_PROFUNDIDAD = 16

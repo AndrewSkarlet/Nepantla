@@ -82,6 +82,7 @@ fun AjustesAudioPestana() {
         TarjetaFuncion("Motor no disponible") { Text("Nepantla Core no se pudo cargar en este teléfono, así que no puede reproducir música.") }
         return
     }
+    SalidasDirectas()
     if (simple) {
         Text(
             "Estás usando el motor nativo de Nepantla para escuchar tu música :)",
@@ -116,14 +117,14 @@ private fun Ajolote(simple: Boolean, avanzado: Boolean, salida: SalidaDetectada)
     val info by produceState<InfoAudio?>(null, estado?.idActual) { value = estado?.idActual?.let { infoDeAudio(contexto, it) } }
     val nombre = salida.nombre ?: RutaSalidaActual.dispositivo
     val pedida = AjustesAudio.frecuenciaSalida
-    val doble = avanzado && conversionDoble(pedida, RutaSalidaActual.cadena?.frecuenciaEntregada, salida.mezcladorHz)
+    val doble = avanzado && UsbDac.exclusivo == null && conversionDoble(pedida, RutaSalidaActual.cadena?.frecuenciaEntregada, salida.mezcladorHz)
     when {
         estado?.reproduciendo != true -> TarjetaAjolote(AJOLOTE_DORMIDO, "Zzz… pon una canción", "Así veo qué está sonando.", enFila = !simple, anchoDibujo = if (simple) 182.dp else 84.dp)
         doble -> TarjetaAjolote(
             AJOLOTE_SORPRENDIDO, "¡Ojo! Se va a convertir dos veces", "Pediste ${textoKhz(pedida)} y la salida usa ${textoKhz(salida.mezcladorHz ?: 0)}.",
             enFila = true, anchoDibujo = 84.dp
         )
-        avanzado -> TarjetaAjolote(AJOLOTE_DE_VACACIONES, "¡Tienes el control completo! ¡Buena suerte!", listOfNotNull(nombre, "por ${AjustesAudio.backendSalida.titulo}").joinToString(" · "), anchoDibujo = 228.dp)
+        avanzado -> TarjetaAjolote(AJOLOTE_DE_VACACIONES, "¡Tienes el control completo! ¡Buena suerte!", listOfNotNull(nombre, "por ${if (UsbDac.exclusivo != null) "USB directo" else AjustesAudio.backendSalida.titulo}").joinToString(" · "), anchoDibujo = 228.dp)
         simple -> TarjetaAjolote(
             AJOLOTE_FELIZ, "Estoy optimizando el audio para aprovechar al máximo la salida",
             listOfNotNull(textoCalidadSimple(info), nombre).joinToString(" · ").ifEmpty { null }, anchoDibujo = 182.dp
@@ -286,7 +287,7 @@ private fun BitsYFrecuencia(perfil: PerfilAudio?, formato: FormatoHardware) {
 
 @Composable
 private fun SalidaDelMotor() = TarjetaFuncion("Salida", AjustesAudio.backendSalida.detalle) {
-    GrupoOpciones(BackendSalida.entries.map { Opcion(it.titulo, it.disponible) } + Opcion("USB exclusivo", false), AjustesAudio.backendSalida.ordinal) {
+    GrupoOpciones(BackendSalida.entries.map { Opcion(it.titulo, it.disponible) }, AjustesAudio.backendSalida.ordinal) {
         BackendSalida.entries.getOrNull(it)?.let(AjustesAudio::cambiarBackendSalida)
     }
 }
@@ -298,9 +299,9 @@ private fun CambioDeCancion(conDetalles: Boolean) {
         "Cambio de canción",
         when {
             segundos == 0 -> "Pasa a la siguiente sin silencios."
-            AjustesAudio.bitPerfectPrueba -> "La regla de BitPerfect (Motor y mezcla) la anula por ahora."
+            AjustesAudio.bitPerfect -> "No se mezclan mientras esté encendido bit perfect."
             else -> "El final de una canción se mezcla con el inicio de la otra."
-        }
+        } + avisoDeLista(AjustesAudio.sonidoDeLista.crossfadeS != null)
     ) {
         GrupoConectado(listOf("Sin pausas", "Mezclar"), if (segundos == 0) 0 else 1, {
             if (it == 0) AjustesAudio.cambiarCrossfade(segundos = 0) else if (segundos == 0) AjustesAudio.cambiarCrossfade(segundos = MEZCLA_PREDETERMINADA_S)
@@ -318,9 +319,11 @@ private fun CambioDeCancion(conDetalles: Boolean) {
 
 // También en Motor y mezcla. Se aplica al soltarlo: cada paso volvía a preparar la canción siguiente
 @Composable
-internal fun DuracionDeMezcla(titulo: String, detalle: String? = null, minimo: Int = 0) {
+internal fun DuracionDeMezcla(
+    titulo: String, detalle: String? = null, minimo: Int = 0, elegidos: Int = AjustesAudio.crossfadeS, onCambio: (Int) -> Unit = { AjustesAudio.cambiarCrossfade(segundos = it) }
+) {
     var arrastre by remember { mutableStateOf<Float?>(null) }
-    val valor = arrastre ?: AjustesAudio.crossfadeS.toFloat()
+    val valor = arrastre ?: elegidos.toFloat()
     val segundos = Math.round(valor)
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -333,24 +336,44 @@ internal fun DuracionDeMezcla(titulo: String, detalle: String? = null, minimo: I
             onValueChangeFinished = {
                 val s = arrastre?.let { Math.round(it) }
                 arrastre = null
-                if (s != null && s != AjustesAudio.crossfadeS) AjustesAudio.cambiarCrossfade(segundos = s)
+                if (s != null && s != elegidos) onCambio(s)
             },
             valueRange = minimo.toFloat()..CROSSFADE_MAXIMO_S.toFloat(), steps = CROSSFADE_MAXIMO_S - minimo - 1
         )
     }
 }
 
+// Estos ajustes son los generales: si la lista que suena usa los suyos, moverlos no se oye
+private fun avisoDeLista(tieneSuyo: Boolean): String =
+    AjustesAudio.listaQueSuena?.takeIf { tieneSuyo && !AjustesAudio.bitPerfect }?.let { " Ahora suena la lista «${tituloDeLista(it)}», que usa el suyo." }.orEmpty()
+
+private const val SIN_VOLUMEN_PAREJO = "No se usa mientras esté encendido bit perfect."
+
 @Composable
 private fun VolumenParejo(simple: Boolean) {
     val modo = AjustesAudio.modoRg
-    if (simple) TarjetaFuncion("Volumen parejo", "Para que unas canciones no suenen mucho más fuerte que otras.") {
-        // Encendido conserva «por álbum» si ya estaba así
+    if (simple) TarjetaFuncion("Volumen parejo", if (AjustesAudio.bitPerfect) SIN_VOLUMEN_PAREJO else "Para que unas canciones no suenen mucho más fuerte que otras." + avisoDeLista(AjustesAudio.sonidoDeLista.modoRg != null)) {
+        // Encendido conserva «por álbum» o «por canción» si ya estaba así
         GrupoConectado(listOf("Encendido", "Apagado"), if (modo == ModoRg.APAGADO) 1 else 0, {
-            if (it == 1) AjustesAudio.cambiarModoRg(ModoRg.APAGADO) else if (modo == ModoRg.APAGADO) AjustesAudio.cambiarModoRg(ModoRg.PISTA)
+            if (it == 1) AjustesAudio.cambiarModoRg(ModoRg.APAGADO) else if (modo == ModoRg.APAGADO) AjustesAudio.cambiarModoRg(ModoRg.AUTOMATICO)
         }, fondoSinElegir = colorSobreTarjeta())
-    } else TarjetaFuncion("Volumen parejo", "ReplayGain. No modifica tus archivos.") {
-        GrupoConectado(listOf("Por álbum", "Por canción", "Apagado"), modo.ordinal, { AjustesAudio.cambiarModoRg(ModoRg.entries[it]) }, fondoSinElegir = colorSobreTarjeta())
+    } else TarjetaFuncion("Volumen parejo", "${if (AjustesAudio.bitPerfect) "$SIN_VOLUMEN_PAREJO " else ""}${ayudaModoRg(modo)}. ReplayGain no modifica tus archivos.${avisoDeLista(AjustesAudio.sonidoDeLista.modoRg != null)}") { OpcionesReplayGain() }
+}
+
+// También en Motor y mezcla (Avanzado)
+@Composable
+internal fun OpcionesReplayGain() {
+    val modos = ModoRg.entries - ModoRg.APAGADO
+    GrupoConDesactivado(modos.map { Opcion(it.nombre) }, modos.indexOf(AjustesAudio.modoRg)) {
+        AjustesAudio.cambiarModoRg(modos.getOrElse(it) { ModoRg.APAGADO })
     }
+}
+
+internal fun ayudaModoRg(modo: ModoRg): String = when (modo) {
+    ModoRg.AUTOMATICO -> "Por álbum cuando oyes un disco en su orden, y por canción cuando vas mezclando"
+    ModoRg.ALBUM -> "La ganancia del álbum (si falta, la de la canción): respeta las diferencias entre canciones"
+    ModoRg.PISTA -> "La ganancia de cada canción: todas suenan parejo"
+    ModoRg.APAGADO -> "Cada canción suena con el volumen con que se grabó"
 }
 
 // Para audífonos: se elige aquí, y solo se aplica si la salida lo es
@@ -362,7 +385,7 @@ private fun Crossfeed(salida: String?) {
     val marca = Audifonos.marca(clave)
     TarjetaFuncion(
         "Crossfeed para audífonos",
-        listOfNotNull(nivel.ayuda, textoCrossfeed(nivel, nombre, clave, marca, AjustesAudio.bitPerfectPrueba)).joinToString("\n")
+        listOfNotNull(nivel.ayuda, textoCrossfeed(nivel, nombre, clave, marca, AjustesAudio.bitPerfect)).joinToString("\n")
     ) {
         GrupoConectado(
             NivelCrossfeed.entries.map { it.titulo }, nivel.ordinal, { AjustesAudio.cambiarCrossfeed(NivelCrossfeed.entries[it]) }, fondoSinElegir = colorSobreTarjeta()

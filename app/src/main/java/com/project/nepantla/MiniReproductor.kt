@@ -133,6 +133,7 @@ fun MiniReproductor(
         onPaso = { if (it > 0) acciones.siguiente() else acciones.anterior() },
         modifier = modifier,
         estadoDesenfoque = estadoDesenfoque,
+        barraDelTema = TemasUsuario.elegido?.mini?.barra ?: BarraMiniTema.ARRIBA,
         barra = {
             // ----- Barra para moverse en la canción (componente compartido) -----
             BarraProgreso(
@@ -237,6 +238,10 @@ private fun TextosMini(arriba: String, abajo: String, resaltado: Boolean) {
 // Más ancho y menos redondo cuando está detenido
 @Composable
 private fun BotonAlternarMini(activo: Boolean, @DrawableRes icono: Int, descripcion: String, onClick: () -> Unit) {
+    if (TemasUsuario.elegido?.mini?.botones == ControlesTema.SUELTOS) {
+        IconButton(onClick, Modifier.size(48.dp)) { Icon(painterResource(icono), descripcion, Modifier.size(32.dp)) }
+        return
+    }
     val ancho by animateDpAsState(
         targetValue = if (activo) 52.dp else 70.dp,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
@@ -260,6 +265,10 @@ private fun BotonAlternarMini(activo: Boolean, @DrawableRes icono: Int, descripc
 
 @Composable
 private fun BotonSiguienteMini(descripcion: String, onClick: () -> Unit) {
+    if (TemasUsuario.elegido?.mini?.botones == ControlesTema.SUELTOS) {
+        IconButton(onClick, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.ic_next), descripcion, Modifier.size(28.dp)) }
+        return
+    }
     FilledTonalIconButton(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
@@ -282,8 +291,12 @@ private fun TarjetaMini(
     barra: @Composable () -> Unit,
     caratula: @Composable () -> Unit,
     textos: @Composable () -> Unit,
+    // La radio no tiene barra: siempre como viene
+    barraDelTema: BarraMiniTema = BarraMiniTema.ARRIBA,
     controles: @Composable RowScope.() -> Unit
 ) {
+    val delTema = TemasUsuario.elegido?.mini ?: MiniTema()
+    val pegado = delTema.estilo == EstiloMiniTema.PEGADO
     val onAbrirActual by rememberUpdatedState(onAbrir)
     val onCerrarActual by rememberUpdatedState(onCerrar)
     val onPasoActual by rememberUpdatedState(onPaso)
@@ -304,7 +317,7 @@ private fun TarjetaMini(
         modifier
             .widthIn(max = 560.dp)
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = if (pegado) 0.dp else 12.dp, vertical = if (pegado) 0.dp else 8.dp)
             .onGloballyPositioned {
                 coordsRaiz = it
                 ancho = it.size.width.coerceAtLeast(1)
@@ -371,7 +384,7 @@ private fun TarjetaMini(
         Surface(
             color = Color.Transparent,
             shadowElevation = 12.dp,
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape((delTema.esquinas ?: if (pegado) 0 else 28).dp),
             modifier = Modifier
                 .pointerInput(Unit) { detectTapGestures { onAbrirActual() } }
                 .graphicsLayer {
@@ -385,11 +398,11 @@ private fun TarjetaMini(
                 VidrioEsmerilado(estadoDesenfoque, Modifier.matchParentSize())
 
                 Column {
-                    barra()
+                    if (barraDelTema == BarraMiniTema.ARRIBA) barra() else Spacer(Modifier.height(if (barraDelTema == BarraMiniTema.ABAJO) 8.dp else 12.dp))
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp)
+                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = if (barraDelTema == BarraMiniTema.ABAJO) 0.dp else 14.dp)
                     ) {
                         Box(Modifier.onGloballyPositioned { coordsCaratula = it }) { caratula() }
 
@@ -407,6 +420,7 @@ private fun TarjetaMini(
 
                         controles()
                     }
+                    if (barraDelTema == BarraMiniTema.ABAJO) barra()
                 }
             }
         }
@@ -428,7 +442,7 @@ fun Modifier.vidrioEsmerilado(estado: HazeState?): Modifier {
     val colores = MaterialTheme.colorScheme
     val oscuro = colores.onSurface.luminance() > 0.5f
     val base = if (oscuro && PreferenciasVisuales.amoled) lerp(Color.Black, colores.primary, 0.05f)
-    else if (oscuro) lerp(Color(0xFF121215), colores.primary, 0.10f)
+    else fondoDeTema(oscuro)?.let { lerp(it, colores.primary, 0.08f) } ?: if (oscuro) lerp(Color(0xFF121215), colores.primary, 0.10f)
     else lerp(Color(0xFFF4F3F6), colores.primary, 0.06f)
     return this.then(
         if (estado != null) {
@@ -462,7 +476,8 @@ fun BarraOndulada(
     suavizar: Boolean = true,     // false mientras se arrastra: sigue al dedo sin retraso
     grosor: Dp = 2.8.dp,
     amplitudMax: Dp = 2.8.dp,
-    longitudOnda: Dp = 34.dp
+    longitudOnda: Dp = 34.dp,
+    indicador: IndicadorTema = IndicadorTema.RAYA
 ) {
     // Fase de la onda: del reloj compartido (no corre en pausa, solo redibuja)
     val reloj = LocalRelojAnimacion.current
@@ -489,12 +504,28 @@ fun BarraOndulada(
         val amplitud = amplitudMax.toPx() * factorAmplitud
         val trazo = grosor.toPx()
         val trazoIndicador = trazo * 1.4f
-        val hueco = 5.dp.toPx()
+        // Sin la raya, los dos tramos se tocan
+        val hueco = if (indicador == IndicadorTema.RAYA) 5.dp.toPx() else 0f
         val zonaSuavizado = 14.dp.toPx()
 
         val inicioX = trazo / 2f
         val finX = (ancho - trazo / 2f).coerceAtLeast(inicioX)
         val indicadorX = inicioX + (finX - inicioX) * progresoSuave
+
+        fun restante() {
+            val inicioRestante = indicadorX + hueco
+            if (finX - inicioRestante > 0.5f) {
+                drawLine(
+                    color = colorFondo,
+                    start = Offset(inicioRestante, centroY),
+                    end = Offset(finX, centroY),
+                    strokeWidth = trazo,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        // Debajo del avanzado, para que su punta redonda no lo aclare
+        if (indicador != IndicadorTema.RAYA) restante()
 
         // ----- Tramo avanzado (ondulado) -----
         val finAvance = indicadorX - hueco
@@ -519,6 +550,9 @@ fun BarraOndulada(
             drawPath(path, color = colorActivo, style = Stroke(width = trazo, cap = StrokeCap.Round))
         }
 
+        if (indicador == IndicadorTema.PUNTO) drawCircle(colorActivo, (trazo * 1.25f).coerceAtLeast(5.dp.toPx()).coerceAtMost(alto / 2f), Offset(indicadorX, centroY))
+        if (indicador != IndicadorTema.RAYA) return@Canvas
+
         // ----- Indicador vertical | -----
         val medioAlto = ((alto - trazoIndicador) / 2f).coerceAtLeast(trazo)
         drawLine(
@@ -530,18 +564,15 @@ fun BarraOndulada(
         )
 
         // ----- Tramo restante (sombra translúcida, termina redondeado) -----
-        val inicioRestante = indicadorX + hueco
-        if (finX - inicioRestante > 0.5f) {
-            drawLine(
-                color = colorFondo,
-                start = Offset(inicioRestante, centroY),
-                end = Offset(finX, centroY),
-                strokeWidth = trazo,
-                cap = StrokeCap.Round
-            )
-        }
+        restante()
     }
 }
+
+// Cómo dibuja el tema puesto las barras de avance y de volumen
+@Composable
+internal fun tintaDelTema(t: TintaTema?): Color = if (t == TintaTema.TEXTO) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
+
+internal fun grosorDelTema(normal: Dp, chica: Boolean): Dp = TemasUsuario.elegido?.reproductor?.grosor?.dp?.let { if (chica) minOf(it, 6.dp) else it } ?: normal
 
 // Barra de progreso interactiva (tocar o arrastrar para moverse en la canción).
 // La comparten el mini reproductor y el reproductor principal.
@@ -563,6 +594,11 @@ fun BarraProgreso(
         arrastre = valor
         onArrastreActual(valor)
     }
+    val delTema = TemasUsuario.elegido?.reproductor
+    val chica = altoBarra < 20.dp
+    // En la chica del mini, el punto estorbaría más de lo que ayuda
+    val indicador = (delTema?.indicador ?: IndicadorTema.RAYA).let { if (chica && it == IndicadorTema.PUNTO) IndicadorTema.NINGUNO else it }
+    val trazo = grosorDelTema(grosor, chica)
     Box(
         modifier
             .pointerInput(Unit) {
@@ -588,10 +624,12 @@ fun BarraProgreso(
             progreso = arrastre ?: estado.progreso,
             animar = estado.reproduciendo && arrastre == null,
             suavizar = arrastre == null,
-            colorActivo = MaterialTheme.colorScheme.primary,
+            colorActivo = tintaDelTema(delTema?.colorBarra),
             colorFondo = colorTramoRestante(),
-            grosor = grosor,
-            amplitudMax = amplitud,
+            // Sin indicador, lo que dice que la agarraste es que engorda
+            grosor = if (arrastre != null && indicador == IndicadorTema.NINGUNO) trazo * 1.4f else trazo,
+            amplitudMax = if (delTema?.barra == BarraTema.LINEA) 0.dp else amplitud,
+            indicador = indicador,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp)

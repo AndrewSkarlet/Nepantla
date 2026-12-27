@@ -151,9 +151,9 @@ fun PantallaAlbum(
     // Superficie de la lista: muy oscura (nunca negro puro) y teñida apenas
     // con el color dominante de la portada, para que la transición sea orgánica
     val negro = oscuro && PreferenciasVisuales.amoled
-    val fondo = remember(semilla, oscuro, negro) {
+    val fondo = remember(semilla, oscuro, negro, TemasUsuario.elegido) {
         val tinte = semilla ?: base.primary
-        if (negro) Color.Black else if (oscuro) lerp(Color(0xFF111114), tinte, 0.10f) else lerp(Color(0xFFF6F5F8), tinte, 0.06f)
+        if (negro) Color.Black else fondoDeTema(oscuro) ?: if (oscuro) lerp(Color(0xFF111114), tinte, 0.10f) else lerp(Color(0xFFF6F5F8), tinte, 0.06f)
     }
     // Las filas, un pelito más claras que la superficie
     val colorFila = lerp(fondo, if (oscuro) Color.White else Color.Black, 0.05f)

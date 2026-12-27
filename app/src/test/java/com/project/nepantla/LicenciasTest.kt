@@ -101,7 +101,7 @@ class LicenciasTest {
             "POST_NOTIFICATIONS" to "Notificaciones", "ACCESS_LOCAL_NETWORK" to "red local", "INTERNET" to "Internet"
         )
         // Sin nada que contar: no dan acceso a ningún dato
-        val internos = setOf("ACCESS_NETWORK_STATE", "CHANGE_NETWORK_STATE", "CHANGE_WIFI_MULTICAST_STATE", "WAKE_LOCK")
+        val internos = setOf("ACCESS_NETWORK_STATE", "CHANGE_NETWORK_STATE", "CHANGE_WIFI_MULTICAST_STATE", "WAKE_LOCK", "VIBRATE")
         assertEquals("Un permiso nuevo se explica en PRIVACIDAD", explicados.keys + internos, pedidos)
         val permisos = PRIVACIDAD.toMap().getValue("Permisos").joinToString("\n")
         explicados.values.forEach { assertTrue(it, it in permisos) }

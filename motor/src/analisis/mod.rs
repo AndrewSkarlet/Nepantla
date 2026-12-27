@@ -71,6 +71,9 @@ pub struct InformeArchivo {
     /// Lo detectado y su confianza (0 a 1), y con qué librería
     pub bpm: Option<f64>,
     pub bpm_confianza: Option<f64>,
+    /// El que sigue si se contó mal, y qué tan seguro es que `bpm` sea el bueno. `bpm_confianza` solo habla del ritmo
+    pub bpm_otro: Option<f64>,
+    pub bpm_confianza_cuenta: Option<f64>,
     /// «Am», «F#»…
     pub tonalidad: Option<String>,
     pub tonalidad_confianza: Option<f64>,
@@ -86,7 +89,7 @@ impl InformeArchivo {
         Self {
             estado, motivo, detalles, danos: 0, parcial: false, frecuencia: None, canales: None, duracion_ms: None, lufs: None,
             rango_sonoridad_lu: None, pico_real: None, pico_muestra: None, muestras_recortadas: None, rango_dinamico_db: None, energia: None,
-            huella: None, bpm: None, bpm_confianza: None, tonalidad: None, tonalidad_confianza: None, detector: None, bpm_etiqueta: None,
+            huella: None, bpm: None, bpm_confianza: None, bpm_otro: None, bpm_confianza_cuenta: None, tonalidad: None, tonalidad_confianza: None, detector: None, bpm_etiqueta: None,
             tonalidad_etiqueta: None, ms_analisis: 0,
         }
     }
@@ -157,6 +160,7 @@ fn detectar_musica(tramo: &[f32], i: &mut InformeArchivo) {
     let Ok(m) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| d.detectar(tramo))) else { return };
     i.detector = Some(d.nombre());
     (i.bpm, i.bpm_confianza) = (m.bpm.map(|b| b.0), m.bpm.map(|b| b.1));
+    (i.bpm_otro, i.bpm_confianza_cuenta) = (m.otro_bpm.map(|b| b.0), m.otro_bpm.map(|b| b.1));
     (i.tonalidad, i.tonalidad_confianza) = (m.tonalidad.map(|t| t.0.nombre()), m.tonalidad.map(|t| t.1));
 }
 

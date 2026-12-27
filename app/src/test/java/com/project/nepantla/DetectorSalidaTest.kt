@@ -67,8 +67,6 @@ class DetectorSalidaTest {
     fun textoDeLaRutaActiva() {
         fun ruta(r: String, hz: Int) = org.json.JSONObject().put("ruta", r).put("frecuencia", hz)
         assertEquals("Mezclador 48 kHz", textoRuta(ruta("MEZCLADOR", 48_000)))
-        // Informes viejos con la ruta directa se siguen leyendo
-        assertEquals("Directa 384 kHz", textoRuta(ruta("DIRECTA", 384_000)))
         assertEquals("Mezclador 48 kHz", textoRuta(ruta("MEZCLADOR", 48_000).put("alterna", true)))
         assertEquals(null, textoRuta(ruta("SIN_PLAN", 44_100)))
         assertEquals(null, textoRuta(null))

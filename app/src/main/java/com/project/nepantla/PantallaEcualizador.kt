@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,9 +56,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -166,7 +169,7 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
     // Mientras se ve: Core baja su búfer (el aviso vale 30 s) y se oye lo que se mueve
     val ciclo = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(ciclo) {
-        respuestaGlobal = MotorNepantla.fijarEcualizador(AjustesAudio.perfilEcualizador)
+        respuestaGlobal = AjustesAudio.fijarEcualizadorGlobal(AjustesAudio.perfilEcualizador)
         sondearMientrasVisible(ciclo, 10_000, alDejarDeVerse = { MotorNepantla.pantallaEcualizador(false); AlmacenEq.escuchar(null) }) { MotorNepantla.pantallaEcualizador(true) }
     }
     DisposableEffect(objetivo) { onDispose { AlmacenEq.escuchar(null) } }
@@ -235,6 +238,8 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
             val manda by produceState<EqDePista?>(null, pista, guardados, salida) { value = pista?.let { p -> AlmacenEq.enHilo { AlmacenEq.eqSinPrueba(context, p.contexto) } } }
             Nota(notaDeNivel(objetivo.nivel, destino, pista?.titulo, pista?.album, manda))
+            if (AjustesAudio.bitPerfect) Nota("Con bit perfect encendido el ecualizador no suena. Lo que cambies se guarda para cuando lo apagues.", MaterialTheme.colorScheme.error)
+            if (!perfil.activo) Nota("Está apagado: enciéndelo arriba para ajustarlo.")
             error?.let { Nota(it, MaterialTheme.colorScheme.error) }
         }
 
@@ -243,17 +248,21 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
             respuestaGlobal = respuestaGlobal.takeIf { objetivo.nivel == FuenteEq.GLOBAL },
             onPerfiles = { hoja = HojaEq.PERFILES }, onImportar = { hoja = HojaEq.IMPORTAR }, onDescartar = ::descartar, onCambio = { mover(it) }
         )
-        if (perfil.modo == ModoEq.GRAFICO) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            AJUSTES_RAPIDOS_EQ.forEach { (nombre, db) -> Pildora(nombre, perfil.graficoDb == db) { mover(perfil.copy(graficoDb = db)) } }
+        if (perfil.modo == ModoEq.GRAFICO) SoloEncendido(perfil.activo, tenue = true) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AJUSTES_RAPIDOS_EQ.forEach { (nombre, db) -> Pildora(nombre, perfil.graficoDb == db) { mover(perfil.copy(graficoDb = db)) } }
+            }
         }
         TarjetaEq(perfil.activo) {
             // Cambiar de modo no borra nada: el perfil lleva los dos
-            GrupoConectado(listOf("Gráfico", "Paramétrico"), perfil.modo.ordinal, { mover(perfil.copy(modo = ModoEq.entries[it])) }, fondoSinElegir = colorSobreTarjeta())
-            if (perfil.modo == ModoEq.GRAFICO) BandasGraficas(perfil.graficoDb) { i, db -> EditorEq.cambiarGrafico(perfil, i, db).valor?.let { mover(it) } }
-            else Parametrico(perfil) { mover(it) }
+            SoloEncendido(perfil.activo) {
+                GrupoConectado(listOf("Gráfico", "Paramétrico"), perfil.modo.ordinal, { mover(perfil.copy(modo = ModoEq.entries[it])) }, fondoSinElegir = colorSobreTarjeta())
+                if (perfil.modo == ModoEq.GRAFICO) BandasGraficas(perfil.graficoDb) { i, db -> EditorEq.cambiarGrafico(perfil, i, db).valor?.let { mover(it) } }
+                else Parametrico(perfil) { mover(it) }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton({ mover(aplanar(perfil)) }, Modifier.height(52.dp), enabled = d != null) { Text("Restablecer", fontWeight = FontWeight.Bold) }
+            FilledTonalButton({ mover(aplanar(perfil)) }, Modifier.height(52.dp), enabled = d != null && perfil.activo) { Text("Restablecer", fontWeight = FontWeight.Bold) }
             if (destino == null) Button({ hoja = HojaEq.GUARDAR }, Modifier.weight(1f).height(52.dp), enabled = d != null) {
                 Text(if (d?.asignado != null && borrador == null) "Perfil guardado" else "Guardar perfil", fontWeight = FontWeight.Bold, maxLines = 1)
             } else {
@@ -399,6 +408,17 @@ private fun TarjetaEq(activo: Boolean, contenido: @Composable ColumnScope.() -> 
     modifier = Modifier.fillMaxWidth().alpha(if (activo) 1f else 0.5f).clip(RoundedCornerShape(28.dp)).background(colorTarjeta()).padding(16.dp), content = contenido
 )
 
+// Con el ecualizador apagado no se mueve nada: una capa encima recoge los toques (la página se sigue desplazando) y TalkBack no lo
+// ofrece. `tenue`: fuera de una TarjetaEq, que ya lo atenúa
+@Composable
+private fun SoloEncendido(activo: Boolean, tenue: Boolean = false, contenido: @Composable ColumnScope.() -> Unit) = Box {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().alpha(if (activo || !tenue) 1f else 0.5f).then(if (activo) Modifier else Modifier.clearAndSetSemantics {}), content = contenido
+    )
+    if (!activo) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {} })
+}
+
 @Composable
 private fun Pildora(texto: String, elegida: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
@@ -437,12 +457,12 @@ private fun TarjetaCurva(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Mis perfiles", onClick = onPerfiles)
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(16.dp)).clickable(enabled = perfil.activo, onClickLabel = "Mis perfiles", onClick = onPerfiles)
             ) {
                 Text(nombre, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(painterResource(R.drawable.ic_expand_more), null, Modifier.size(20.dp))
             }
-            FilledTonalButton(onImportar, Modifier.height(44.dp)) { Text("Importar", fontWeight = FontWeight.Bold) }
+            FilledTonalButton(onImportar, Modifier.height(44.dp), enabled = perfil.activo) { Text("Importar", fontWeight = FontWeight.Bold) }
         }
         if (sinGuardar) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Cambios sin guardar", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
@@ -458,7 +478,7 @@ private fun TarjetaCurva(
             // Al pasar a manual se empieza en lo que ponía Core
             onCambio(if (auto) perfil.copy(preampAutomatico = true) else perfil.copy(preampAutomatico = false, preampDb = decimas(curva?.preampDb ?: 0.0)))
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.alternable(perfil.preampAutomatico, onCambio = cambiarMargen)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.alternable(perfil.preampAutomatico, habilitado = perfil.activo, onCambio = cambiarMargen)) {
             Column(Modifier.weight(1f)) {
                 Text("Margen automático", style = MaterialTheme.typography.bodyLarge)
                 Text(
@@ -469,7 +489,7 @@ private fun TarjetaCurva(
             Interruptor(perfil.preampAutomatico, null, Modifier.semantics { contentDescription = "Margen automático" })
         }
         if (!perfil.preampAutomatico) Slider(
-            perfil.preampDb.toFloat(), { onCambio(perfil.copy(preampDb = decimas(it.toDouble()))) }, valueRange = PREAMP_MIN_EQ_DB.toFloat()..PREAMP_MAX_EQ_DB.toFloat(),
+            perfil.preampDb.toFloat(), { onCambio(perfil.copy(preampDb = decimas(it.toDouble()))) }, valueRange = PREAMP_MIN_EQ_DB.toFloat()..PREAMP_MAX_EQ_DB.toFloat(), enabled = perfil.activo,
             modifier = Modifier.semantics { contentDescription = "Preamp manual" }
         )
     }
