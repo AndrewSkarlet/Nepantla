@@ -65,7 +65,6 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -89,6 +88,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
+import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -188,7 +188,7 @@ internal fun LetraConRitmo(cancion: Cancion?, estado: EstadoReproductor, musica:
 
 // ----- Las partículas -----
 
-// Un punto que se desvanece hacia la orilla: el fuego y la nieve son esto mismo, de otro tamaño y color
+// Un punto que se desvanece hacia la orilla: las chispas y la nieve son esto mismo, de otro tamaño y color
 private fun puntoSuave(lado: Int = 48): ImageBitmap {
     val pixeles = IntArray(lado * lado) { i ->
         val dx = (i % lado + 0.5f) / lado * 2 - 1
@@ -199,32 +199,28 @@ private fun puntoSuave(lado: Int = 48): ImageBitmap {
     return Bitmap.createBitmap(pixeles, lado, lado, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
-// Un copo de seis brazos, para los que caen cerca
-private fun copo(lado: Int = 64): ImageBitmap {
-    val b = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)
-    val c = android.graphics.Canvas(b)
-    val pluma = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; strokeWidth = lado * 0.055f; strokeCap = android.graphics.Paint.Cap.ROUND }
-    val m = lado / 2f
-    repeat(6) {
-        c.drawLine(m, m, m, lado * 0.06f, pluma)
-        for (s in listOf(-1, 1)) { c.drawLine(m, m - lado * 0.24f, m + s * lado * 0.12f, m - lado * 0.36f, pluma); c.drawLine(m, m - lado * 0.13f, m + s * lado * 0.08f, m - lado * 0.21f, pluma) }
-        c.rotate(60f, m, m)
+// Una gota que cae: angosta, sin orillas, y más clara hacia la punta
+private fun gota(ancho: Int = 12, alto: Int = 96): ImageBitmap {
+    val pixeles = IntArray(ancho * alto) { i ->
+        val dx = (i % ancho + 0.5f) / ancho * 2 - 1
+        val t = (i / ancho + 0.5f) / alto
+        // Se apaga también en la mera punta, para que no se vea cortada
+        val a = (1 - dx * dx) * t.pow(1.8f) * ((1 - t) * 14f).coerceAtMost(1f)
+        ((a * 255).roundToInt() shl 24) or 0xE4EEFF
     }
-    return b.asImageBitmap()
+    return Bitmap.createBitmap(pixeles, ancho, alto, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
-// Del nacimiento al final
-private val COLORES_FUEGO = listOf(Color(0xFFFFE9A8), Color(0xFFFFC24A), Color(0xFFFF8A1E), Color(0xFFF2550F), Color(0xFFC22A08), Color(0xFF6E1606))
+private val TINTE_CHISPA = ColorFilter.tint(Color(0xFFFF9A3C))
+private val TINTE_PEDAZO = ColorFilter.tint(Color(0xFFFFC46B))
+private const val PEDAZOS = 4
 
 @Composable
-private fun CapaDeParticulas(musica: MusicaVisible, elegido: TipoParticula) {
-    // Donde se pueden dibujar llamas, el fuego son llamas y unas chispas; donde no, manchones de luz
-    val conLlamas = elegido == TipoParticula.FUEGO && Llamas(musica)
-    val tipo = if (conLlamas) TipoParticula.CHISPAS else elegido
-    val nieve = remember { copo() }
+private fun CapaDeParticulas(musica: MusicaVisible, tipo: TipoParticula) {
     val p = remember { Particulas() }
     val punto = remember { puntoSuave() }
-    val tintes = remember { COLORES_FUEGO.map { ColorFilter.tint(it) } }
+    val gota = remember { gota() }
+    val ladeo = remember { atan(VIENTO_LLUVIA) * 180 / PI.toFloat() }
     val antes = remember { doubleArrayOf(musica.tiempo) }
     // Se mueven al dibujar, con el tiempo que pasó desde la vez anterior: así no piden otro reloj
     Canvas(Modifier.fillMaxSize()) {
@@ -233,11 +229,11 @@ private fun CapaDeParticulas(musica: MusicaVisible, elegido: TipoParticula) {
         val dt = (ahora - antes[0]).toFloat()
         antes[0] = ahora
         val ancho = size.width
-        p.avanzar(tipo, dt.coerceIn(0f, 0.1f), musica.subida * (if (conLlamas) 0.6f else 1f), musica.golpe * (if (conLlamas) 0.4f else 1f), musica.volumen > 0.01f, size.height / ancho)
-        fun manchon(i: Int, lado: Float, alfa: Float, tinte: ColorFilter?, mezcla: BlendMode) {
+        p.avanzar(tipo, dt.coerceIn(0f, 0.1f), musica.subida, musica.golpe, musica.volumen > 0.01f, size.height / ancho)
+        fun manchon(i: Int, lado: Float, alfa: Float, tinte: ColorFilter?, mezcla: BlendMode, dx: Float = 0f, dy: Float = 0f) {
             val l = (lado * ancho).roundToInt().coerceAtLeast(1)
             drawImage(
-                punto, dstOffset = IntOffset((p.x[i] * ancho - l / 2f).roundToInt(), (p.y[i] * ancho - l / 2f).roundToInt()), dstSize = IntSize(l, l),
+                punto, dstOffset = IntOffset(((p.x[i] + dx) * ancho - l / 2f).roundToInt(), ((p.y[i] + dy) * ancho - l / 2f).roundToInt()), dstSize = IntSize(l, l),
                 alpha = alfa.coerceIn(0f, 1f), colorFilter = tinte, blendMode = mezcla, filterQuality = FilterQuality.Low
             )
         }
@@ -245,70 +241,40 @@ private fun CapaDeParticulas(musica: MusicaVisible, elegido: TipoParticula) {
             val e = p.edad[i].coerceIn(0f, 1f)
             val donde = Offset(p.x[i] * ancho, p.y[i] * ancho)
             when (tipo) {
-                TipoParticula.FUEGO -> manchon(i, p.tamano[i] * (1.1f - 0.75f * e), 0.6f * (1 - e), tintes[(e * tintes.size).toInt().coerceAtMost(tintes.lastIndex)], BlendMode.Plus)
                 TipoParticula.CHISPAS -> {
-                    val color = lerp(Color(0xFFFFF1C4), Color(0xFFFF5A14), e)
-                    val tono = Color(0xFFFF5A14)
-                    val cola = Offset(p.vx[i], p.vy[i]) * (0.06f * ancho)
-                    // La estela, ancha y tenue por fuera y con un filo claro; y en la punta, su brillo
-                    drawLine(tono, donde, donde - cola, p.tamano[i] * 2.6f * ancho, StrokeCap.Round, alpha = 0.28f * (1 - e), blendMode = BlendMode.Plus)
-                    drawLine(color, donde, donde - cola * 0.6f, p.tamano[i] * 0.8f * ancho, StrokeCap.Round, alpha = 1 - e * e, blendMode = BlendMode.Plus)
-                    // Titilan, cada una a su modo
-                    val titila = 0.7f + 0.3f * sin(ahora.toFloat() * 14f + i * 2.3f)
-                    manchon(i, p.tamano[i] * 14f * titila, 0.75f * (1 - e), tintes[2], BlendMode.Plus)
-                    manchon(i, p.tamano[i] * 4f, 1 - e, null, BlendMode.Plus)
+                    // Primero sube entera, con su brillo; a media vida empieza a deshacerse en pedazos que se separan y se apagan
+                    val rota = ((e - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                    val entera = (1 - rota) * (e * 12f).coerceAtMost(1f)
+                    val titila = 0.75f + 0.25f * sin(ahora.toFloat() * 11f + p.sena[i] * 60f)
+                    val cola = Offset(p.vx[i], p.vy[i]) * (0.05f * ancho * entera)
+                    drawLine(Color(0xFFFFB45A), donde, donde - cola, p.tamano[i] * ancho * entera, StrokeCap.Round, alpha = 0.55f * entera, blendMode = BlendMode.Plus)
+                    manchon(i, p.tamano[i] * 13f * titila, 0.55f * entera, TINTE_CHISPA, BlendMode.Plus)
+                    manchon(i, p.tamano[i] * 4f, entera, null, BlendMode.Plus)
+                    if (rota > 0f) for (k in 0 until PEDAZOS) {
+                        val hacia = p.sena[i] * 50f + k * 2f * PI.toFloat() / PEDAZOS + rota
+                        val lejos = p.tamano[i] * (1.5f + 7f * sqrt(rota)) * (0.6f + 0.4f * sin(p.sena[i] * 90f + k * 3f))
+                        manchon(i, p.tamano[i] * (3f - 1.6f * rota), (1 - rota) * titila, TINTE_PEDAZO, BlendMode.Plus, cos(hacia) * lejos, sin(hacia) * lejos - 0.012f * rota)
+                    }
                 }
-                TipoParticula.LLUVIA -> drawLine(Color(0xFFCFE2FF), donde, donde - Offset(p.vx[i], p.vy[i]) * (p.tamano[i] * ancho), 0.0028f * ancho, StrokeCap.Round, alpha = 0.55f)
+                TipoParticula.LLUVIA -> {
+                    val cerca = p.tamano[i]
+                    val claro = 0.25f + 0.50f * cerca
+                    if (p.vy[i] > 0f) rotate(ladeo, donde) {
+                        // Con el ladeo, la gota baja derecho por su propio eje: `donde` es su punta
+                        val l = IntSize(((0.004f + 0.005f * cerca) * ancho).roundToInt().coerceAtLeast(2), ((0.05f + 0.13f * cerca) * ancho).roundToInt())
+                        drawImage(gota, dstOffset = IntOffset((donde.x - l.width / 2f).roundToInt(), donde.y.roundToInt() - l.height), dstSize = l, alpha = claro, filterQuality = FilterQuality.Low)
+                    } else {
+                        // Al llegar abajo: una onda chata que se abre, y dos gotitas que saltan
+                        val r = (0.006f + 0.022f * e) * (0.5f + 0.5f * cerca) * ancho
+                        drawOval(Color(0xFFDCE8FF), donde - Offset(r, r * 0.28f), Size(r * 2, r * 0.56f), alpha = claro * (1 - e), style = Stroke(0.0018f * ancho))
+                        for (s in intArrayOf(-1, 1)) drawCircle(Color(0xFFDCE8FF), 0.0022f * ancho * (0.5f + 0.5f * cerca), donde + Offset(s * r * 0.9f, -4f * e * (1 - e) * 0.022f * ancho * (0.4f + 0.6f * p.sena[i])), alpha = claro * (1 - e))
+                    }
+                }
                 TipoParticula.ARENA -> drawCircle(lerp(Color(0xFFE9C98A), Color(0xFFB98945), (i % 7) / 6f), p.tamano[i] * ancho, donde, alpha = 0.9f)
-                // Las de cerca se ven como copos que giran; las de lejos, un punto borroso
-                TipoParticula.NIEVE -> if (p.tamano[i] < 0.020f) manchon(i, p.tamano[i], 0.8f, null, BlendMode.SrcOver)
-                else rotate(p.vy[i] * 1500f + e * 700f * (if (p.vx[i] > 0) 1 else -1), donde) {
-                    val l = (p.tamano[i] * 1.5f * ancho).roundToInt().coerceAtLeast(1)
-                    drawImage(nieve, dstOffset = IntOffset((donde.x - l / 2f).roundToInt(), (donde.y - l / 2f).roundToInt()), dstSize = IntSize(l, l), alpha = 0.95f, filterQuality = FilterQuality.Low)
-                }
+                TipoParticula.NIEVE -> manchon(i, p.tamano[i], 0.95f, null, BlendMode.SrcOver)
                 TipoParticula.NINGUNA -> Unit
             }
         }
-    }
-}
-
-// Lo que ocupan de la pantalla, desde abajo, y cuántos pixeles se dibujan: estirados no se nota, y a tamaño completo calentaría el teléfono
-private const val ALTO_LLAMAS = 0.62f
-private const val PIXELES_LLAMAS = 420_000f
-
-// false: antes de Android 13, o si el teléfono no pudo preparar el programa. Entonces no dibuja nada
-@Composable
-private fun Llamas(musica: MusicaVisible): Boolean {
-    if (Build.VERSION.SDK_INT < 33) return false
-    val context = LocalContext.current
-    val programa = remember {
-        runCatching { ProgramaLlamas(context.assets.open("visualizadores/fuego.agsl").bufferedReader().use { it.readText() }) }.getOrNull()
-    } ?: return false
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.BottomCenter) {
-        val alto = maxHeight * ALTO_LLAMAS
-        val escala = with(LocalDensity.current) { min(1f, sqrt(PIXELES_LLAMAS / (maxWidth.toPx() * alto.toPx()).coerceAtLeast(1f))) }
-        Canvas(
-            Modifier.requiredSize(maxWidth * escala, alto * escala)
-                .graphicsLayer { scaleX = 1 / escala; scaleY = 1 / escala; transformOrigin = TransformOrigin(0.5f, 1f); compositingStrategy = CompositingStrategy.Offscreen }
-        ) {
-            musica.cuadro
-            drawRect(programa.pincel(size, musica))
-        }
-    }
-    return true
-}
-
-@RequiresApi(33)
-private class ProgramaLlamas(codigo: String) {
-    private val shader = RuntimeShader(codigo)
-
-    fun pincel(size: Size, m: MusicaVisible): Brush {
-        shader.setFloatUniform("tam", size.width, size.height)
-        // Vuelve a empezar cada 10 minutos: con un número enorme, el teléfono pierde precisión y las llamas darían saltos
-        shader.setFloatUniform("tiempo", (m.tiempo % 600.0).toFloat())
-        shader.setFloatUniform("fuerza", m.subida)
-        shader.setFloatUniform("golpe", m.golpe)
-        return ShaderBrush(shader)
     }
 }
 

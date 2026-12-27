@@ -90,7 +90,7 @@ class MusicaVisible {
     // Qué tan alto llegan los chorros del agujero negro: la parte fuerte de la canción contra lo demás
     var chorro = 0f
         private set
-    // Cuántas llamas y partículas toca ver, de 0 a 1: pocas en lo tranquilo de la canción, muchas en lo fuerte. Más lenta que `empuje`
+    // Cuántas partículas toca ver, de 0 a 1: pocas en lo tranquilo de la canción, muchas en lo fuerte. Más lenta que `empuje`
     var subida = 0f
         private set
     // Segundos desde que se abrió

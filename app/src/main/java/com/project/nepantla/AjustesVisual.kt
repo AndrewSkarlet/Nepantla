@@ -18,7 +18,7 @@ enum class FuenteVisual(val titulo: String, val ayuda: String) {
     GENERAL("General", "Con todo lo que suena.")
 }
 
-enum class TipoParticula(val titulo: String) { NINGUNA("Ninguna"), FUEGO("Fuego"), CHISPAS("Chispas"), LLUVIA("Lluvia"), ARENA("Arena"), NIEVE("Nieve") }
+enum class TipoParticula(val titulo: String) { NINGUNA("Ninguna"), CHISPAS("Chispas"), LLUVIA("Lluvia"), ARENA("Arena"), NIEVE("Nieve") }
 
 val RETRASOS_VISUALES = 0..400
 

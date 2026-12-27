@@ -25,9 +25,9 @@ El aviso no debe quedarse fijo: aparece al entrar, dice cómo salir y se quita.
   idéntico (comprobado con una prueba), y sin un visualizador abierto no se mide nada.
 - **Los VU** leen cada canal por separado al final de la cadena: después del ecualizador, ReplayGain y lo demás, y antes del volumen del teléfono o del DAC. 0 VU son −9 dBFS de
   volumen medio. Con los −18 dBFS de un estudio, la música de hoy dejaría la aguja pegada al final.
-- **Segunda ronda** (Andrew, 27 dic 2026): VU a la mitad de tamaño, negros y con opción para quitarlos (`visual_vu`); el fuego son lenguas con orilla y resplandor (`fuego.agsl`, Android 13;
-  antes, los manchones), y pocas o muchas según `MusicaVisible.subida`, que junta el empuje con la parte fuerte de la canción. Se dibuja en 0.42 megapixeles y se estira. Andrew habló de una herramienta
-  de After Effects sin recordar su nombre: se tomó como formas con brillo.
+- **Segunda ronda** (Andrew, 27 dic 2026): VU a la mitad de tamaño, negros y con opción para quitarlos (`visual_vu`). El fuego se quitó: no le convenció. Las chispas suben
+  desde abajo y se deshacen en pedazos, al estilo de las partículas de Sapphire (el parecido, sin usar nada suyo). La lluvia, con pocas gotas y su salpicadura. Pocas o muchas según
+  `MusicaVisible.subida`, que junta el empuje con la parte fuerte de la canción. Arena y nieve, como estaban.
 - **El adelanto:** un golpe se dibujaba hasta 21 ms antes de oírse, porque se fechaba con el centro de su ventana. Corregido, con prueba. Lo que un DAC o unos audífonos tarden y no digan a
   Android no se puede saber: para eso está «Retrasar el dibujo» (0 a 400 ms).
 - **La voz es aproximada:** 300 a 3000 Hz de la mezcla, como en la vibración.

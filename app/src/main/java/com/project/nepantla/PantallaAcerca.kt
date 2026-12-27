@@ -98,7 +98,7 @@ val NOVEDADES = listOf(
         "Las extensiones que son otra app vienen apagadas. Al activar una ves quién la firmó y qué permisos pide, y si después cambia la firma, Nepantla vuelve a preguntarte.",
         "Las que ya tenías también empiezan apagadas: actívalas en Ajustes › Extensiones.",
         "Cada extensión dice si es «De Nepantla» o «De terceros». Se comprueba con la firma, no con el nombre.",
-        "«Tu imagen»: el fuego son llamas con forma y brillo (Android 13 en adelante), y las chispas y la nieve se ven mejor. Hay pocas en lo tranquilo de la canción y muchas cuando sube."
+        "«Tu imagen»: las chispas suben desde abajo y se deshacen, y la lluvia es más realista. Hay pocas en lo tranquilo de la canción y muchas cuando sube. Se quitó el fuego."
     ),
     "Interfaz 0.27.0" to listOf(
         "El aviso al activar una extensión, y un interruptor para cada una.",
