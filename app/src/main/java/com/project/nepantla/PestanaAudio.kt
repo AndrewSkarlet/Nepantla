@@ -83,6 +83,7 @@ fun AjustesAudioPestana() {
         return
     }
     TarjetaBitPerfect()
+    SalidasPorVenir()
     if (simple) {
         Text(
             "Estás usando el motor nativo de Nepantla para escuchar tu música :)",

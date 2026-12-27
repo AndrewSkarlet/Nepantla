@@ -106,6 +106,8 @@ En Ajustes › Audio y salida. **Sin probar en un teléfono.**
 - Si el modo exclusivo ya estaba encendido desde Depuración, al apagar bit perfect sigue encendido. Si lo encendió el botón, se suelta el DAC, con lo mismo de siempre en los MediaTek.
 - Core dice por cada canción si llega intacta (`cadena.cambios`). No llega: si el DAC no tiene su frecuencia o sus bits, si es DSD o de un formato con pérdida, si tiene más de dos canales, o si el volumen
   lo tiene que bajar Nepantla.
+- **En dorado mientras está encendido** (Andrew, 26 dic 2026). Creía que ya había una propiedad para eso: no apareció ninguna en el código ni en su historial, y se usa el ámbar de Nepantla (`AMBAR_NEPANTLA`).
+- **«BitperfectXMixed» y «Nativo»** (Andrew, 26 dic 2026): se ven desactivados, con «Próximamente», para teléfonos con un DAC interno dedicado. Se leyeron como dos opciones. Falta que diga qué hace cada una.
 - Reemplaza el interruptor «Regla de BitPerfect (prueba)».
 
 ## Cómo suena (bloque 2)
