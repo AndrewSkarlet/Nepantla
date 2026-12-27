@@ -124,7 +124,7 @@ pedir una canción recién cortada la conexión, llama ya.
 último se despidió y no se espera a otro. Con la pantalla de conectar a la vista, no. Despierta al abrir la app o al tocar algo de la conexión. Quien se
 desconecta manda su `estado` antes de cerrar, para que el otro sepa que no fue un corte.
 
-**En reposo** (0.20.0, experimento). Si hay algún emparejado, al descansar queda abierto el puerto y sigue el servicio, sin sostener la CPU ni el Wi-Fi. Sin
+**En reposo** (0.22.0, experimento). Si hay algún emparejado, al descansar queda abierto el puerto y sigue el servicio, sin sostener la CPU ni el Wi-Fi. Sin
 códigos: nadie nuevo puede emparejarse. Lo despierta una llamada de un emparejado, que lo busca en su última dirección; con cada llamada se piden 20 s de
 CPU para alcanzar a contestar. Al cambiar de dirección se despierta 30 s, se anuncia y llama. Al abrir la app se llama también, hasta 3 veces, a quien usa
 algo de este teléfono aunque este no use nada suyo.
@@ -260,7 +260,7 @@ biblioteca entera, ni bajar archivos, ni controlar.
 - `fiesta.portada` `{"id","lado"}`: una portada, como `biblioteca.portada`.
 - `fiesta.pedir` `{"cancion":ficha}` → `{"en_fila":bool}`; `false` = falta que la aprueben. Con `id`, una del anfitrión. Con `pr` (sección 10), una del invitado: si el
   anfitrión tiene la misma, usa la suya, y si no, la pide prestada y la baja entera de una vez. Errores: `TOPE`, `REPETIDA`, `LLENA`, `NO_ESTA`.
-- `fiesta.quitar` `{"u"}`: solo una suya.
+- `fiesta.quitar` `{"u"}`: solo una suya. Para acomodar la fila no hay pedido: solo puede el anfitrión, en su teléfono.
 - Aviso `fiesta.estado`, cada vez que cambia: `{"anfitrion","sonando":canción,"fila":[canción…],"total","quedan","turnos","gente"}`. Canción:
   `{"u","id","ti","ar","de","mia","espera"}`; `de` es el nombre de quien la pidió. Hasta 100. Sin `quedan` no hay límite.
 - **Termina** con el aviso `fiesta_fin` del anfitrión (también al sacar a alguien) o `fiesta_salgo` del invitado. Los dos quitan el permiso, y **olvidan al otro si no

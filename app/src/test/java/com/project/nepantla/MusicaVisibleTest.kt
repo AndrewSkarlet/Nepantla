@@ -127,6 +127,26 @@ class MusicaVisibleTest {
     }
 
     @Test
+    fun `pocas particulas en lo tranquilo, muchas en lo fuerte y ninguna en silencio`() {
+        val m = MusicaVisible()
+        m.pasar(4f, numeros(0.3f, 0.3f).apply { this[4] = 0.8f }); assertTrue("${m.subida}", m.subida > 0.8f)
+        m.pasar(4f, numeros(0.12f, 0.12f).apply { this[4] = 0.2f }); assertTrue("${m.subida}", m.subida in 0.05f..0.35f)
+        m.pasar(4f, null); assertTrue(m.subida < 0.01f)
+    }
+
+    @Test
+    fun `la lluvia cae hasta el piso y ahi salpica, y las chispas solo suben`() {
+        val gotas = Particulas()
+        repeat(300) {
+            gotas.avanzar(TipoParticula.LLUVIA, 1f / 60, 1f, 0f, true, 2.2f)
+            for (i in 0 until gotas.vivas) assertTrue(if (gotas.vy[i] > 0f) gotas.edad[i] == 0f else gotas.y[i] in 1.8f..2.2f)
+        }
+        assertTrue((0 until gotas.vivas).any { gotas.vy[it] == 0f })
+        val chispas = Particulas()
+        repeat(300) { chispas.avanzar(TipoParticula.CHISPAS, 1f / 60, 1f, 0f, true, 2.2f); for (i in 0 until chispas.vivas) assertTrue(chispas.vy[i] < 0f) }
+    }
+
+    @Test
     fun `el retraso entrega lo de hace un momento`() {
         for (hz in listOf(60, 144)) {
             val r = Retardo()

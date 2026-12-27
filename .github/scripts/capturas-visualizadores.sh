@@ -28,7 +28,7 @@ tocar "Ajustes"; for _ in 1 2; do adb shell input swipe 540 1700 540 500 400; sl
 tocar "Visualizadores y otras apps" || exit 1
 for v in "Tu imagen" "Agujero negro" "Bandas"; do tocar "$v"; done
 captura "extensiones"
-adb shell input swipe 540 1700 540 700 400; sleep 2; tocar "Fuego"; tocar "General"; captura "extensiones-opciones"
+adb shell input swipe 540 1700 540 700 400; sleep 2; tocar "Chispas"; tocar "General"; captura "extensiones-opciones"
 
 # Con un visualizador abierto el emulador dibuja un cuadro por segundo, y uiautomator no contesta: lo que se escoge se escribe en los ajustes con
 # la app cerrada, y dentro del visualizador se toca por coordenadas (1080 × 2400)
@@ -63,7 +63,7 @@ for v in imagen agujero; do
   adb shell input tap $EN_MEDIO; sleep 3; captura "siempre-$v-3-tocado"; [ $v = agujero ] || cerrar_app
 done
 cerrar_app; ajustar boolean visual_siempre false
-for t in LLUVIA ARENA NIEVE; do
+for t in CHISPAS LLUVIA ARENA NIEVE; do
   ajustar texto visual_particulas $t; abrir_visualizador; sleep 12; captura "particulas-$t"; cerrar_app
 done
 for v in agujero bandas; do

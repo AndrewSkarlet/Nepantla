@@ -88,6 +88,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
+import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -128,7 +129,7 @@ internal fun VisualizadorImagen(musica: MusicaVisible, idCancion: Long?, espacio
         if (AjustesVisual.particulas != TipoParticula.NINGUNA) CapaDeParticulas(musica, AjustesVisual.particulas)
         Column(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 96.dp, bottom = abajo), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = BiasAlignment(0f, 0.3f)) { encima() }
-            Row(Modifier.widthIn(max = 400.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            if (AjustesVisual.vu) Row(Modifier.widthIn(max = 208.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 VuDeAguja("L", musica, 0, Modifier.weight(1f))
                 VuDeAguja("R", musica, 1, Modifier.weight(1f))
             }
@@ -187,7 +188,7 @@ internal fun LetraConRitmo(cancion: Cancion?, estado: EstadoReproductor, musica:
 
 // ----- Las partículas -----
 
-// Un punto que se desvanece hacia la orilla: el fuego y la nieve son esto mismo, de otro tamaño y color
+// Un punto que se desvanece hacia la orilla: las chispas y la nieve son esto mismo, de otro tamaño y color
 private fun puntoSuave(lado: Int = 48): ImageBitmap {
     val pixeles = IntArray(lado * lado) { i ->
         val dx = (i % lado + 0.5f) / lado * 2 - 1
@@ -198,14 +199,28 @@ private fun puntoSuave(lado: Int = 48): ImageBitmap {
     return Bitmap.createBitmap(pixeles, lado, lado, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
-// Del nacimiento al final
-private val COLORES_FUEGO = listOf(Color(0xFFFFE9A8), Color(0xFFFFC24A), Color(0xFFFF8A1E), Color(0xFFF2550F), Color(0xFFC22A08), Color(0xFF6E1606))
+// Una gota que cae: angosta, sin orillas, y más clara hacia la punta
+private fun gota(ancho: Int = 12, alto: Int = 96): ImageBitmap {
+    val pixeles = IntArray(ancho * alto) { i ->
+        val dx = (i % ancho + 0.5f) / ancho * 2 - 1
+        val t = (i / ancho + 0.5f) / alto
+        // Se apaga también en la mera punta, para que no se vea cortada
+        val a = (1 - dx * dx) * t.pow(1.8f) * ((1 - t) * 14f).coerceAtMost(1f)
+        ((a * 255).roundToInt() shl 24) or 0xE4EEFF
+    }
+    return Bitmap.createBitmap(pixeles, ancho, alto, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+private val TINTE_CHISPA = ColorFilter.tint(Color(0xFFFF9A3C))
+private val TINTE_PEDAZO = ColorFilter.tint(Color(0xFFFFC46B))
+private const val PEDAZOS = 4
 
 @Composable
 private fun CapaDeParticulas(musica: MusicaVisible, tipo: TipoParticula) {
     val p = remember { Particulas() }
     val punto = remember { puntoSuave() }
-    val tintes = remember { COLORES_FUEGO.map { ColorFilter.tint(it) } }
+    val gota = remember { gota() }
+    val ladeo = remember { atan(VIENTO_LLUVIA) * 180 / PI.toFloat() }
     val antes = remember { doubleArrayOf(musica.tiempo) }
     // Se mueven al dibujar, con el tiempo que pasó desde la vez anterior: así no piden otro reloj
     Canvas(Modifier.fillMaxSize()) {
@@ -214,11 +229,11 @@ private fun CapaDeParticulas(musica: MusicaVisible, tipo: TipoParticula) {
         val dt = (ahora - antes[0]).toFloat()
         antes[0] = ahora
         val ancho = size.width
-        p.avanzar(tipo, dt.coerceIn(0f, 0.1f), musica.empuje, musica.golpe, musica.volumen > 0.01f, size.height / ancho)
-        fun manchon(i: Int, lado: Float, alfa: Float, tinte: ColorFilter?, mezcla: BlendMode) {
+        p.avanzar(tipo, dt.coerceIn(0f, 0.1f), musica.subida, musica.golpe, musica.volumen > 0.01f, size.height / ancho)
+        fun manchon(i: Int, lado: Float, alfa: Float, tinte: ColorFilter?, mezcla: BlendMode, dx: Float = 0f, dy: Float = 0f) {
             val l = (lado * ancho).roundToInt().coerceAtLeast(1)
             drawImage(
-                punto, dstOffset = IntOffset((p.x[i] * ancho - l / 2f).roundToInt(), (p.y[i] * ancho - l / 2f).roundToInt()), dstSize = IntSize(l, l),
+                punto, dstOffset = IntOffset(((p.x[i] + dx) * ancho - l / 2f).roundToInt(), ((p.y[i] + dy) * ancho - l / 2f).roundToInt()), dstSize = IntSize(l, l),
                 alpha = alfa.coerceIn(0f, 1f), colorFilter = tinte, blendMode = mezcla, filterQuality = FilterQuality.Low
             )
         }
@@ -226,13 +241,35 @@ private fun CapaDeParticulas(musica: MusicaVisible, tipo: TipoParticula) {
             val e = p.edad[i].coerceIn(0f, 1f)
             val donde = Offset(p.x[i] * ancho, p.y[i] * ancho)
             when (tipo) {
-                TipoParticula.FUEGO -> manchon(i, p.tamano[i] * (1.1f - 0.75f * e), 0.6f * (1 - e), tintes[(e * tintes.size).toInt().coerceAtMost(tintes.lastIndex)], BlendMode.Plus)
                 TipoParticula.CHISPAS -> {
-                    val color = lerp(Color(0xFFFFF1C4), Color(0xFFFF5A14), e)
-                    drawLine(color, donde, donde - Offset(p.vx[i], p.vy[i]) * (0.035f * ancho), p.tamano[i] * ancho, StrokeCap.Round, alpha = 1 - e * e, blendMode = BlendMode.Plus)
-                    manchon(i, p.tamano[i] * 9f, 0.6f * (1 - e), tintes[2], BlendMode.Plus)
+                    // Primero sube entera, con su brillo; a media vida empieza a deshacerse en pedazos que se separan y se apagan
+                    val rota = ((e - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                    val entera = (1 - rota) * (e * 12f).coerceAtMost(1f)
+                    val titila = 0.75f + 0.25f * sin(ahora.toFloat() * 11f + p.sena[i] * 60f)
+                    val cola = Offset(p.vx[i], p.vy[i]) * (0.05f * ancho * entera)
+                    drawLine(Color(0xFFFFB45A), donde, donde - cola, p.tamano[i] * ancho * entera, StrokeCap.Round, alpha = 0.55f * entera, blendMode = BlendMode.Plus)
+                    manchon(i, p.tamano[i] * 13f * titila, 0.55f * entera, TINTE_CHISPA, BlendMode.Plus)
+                    manchon(i, p.tamano[i] * 4f, entera, null, BlendMode.Plus)
+                    if (rota > 0f) for (k in 0 until PEDAZOS) {
+                        val hacia = p.sena[i] * 50f + k * 2f * PI.toFloat() / PEDAZOS + rota
+                        val lejos = p.tamano[i] * (1.5f + 7f * sqrt(rota)) * (0.6f + 0.4f * sin(p.sena[i] * 90f + k * 3f))
+                        manchon(i, p.tamano[i] * (3f - 1.6f * rota), (1 - rota) * titila, TINTE_PEDAZO, BlendMode.Plus, cos(hacia) * lejos, sin(hacia) * lejos - 0.012f * rota)
+                    }
                 }
-                TipoParticula.LLUVIA -> drawLine(Color(0xFFCFE2FF), donde, donde - Offset(p.vx[i], p.vy[i]) * (p.tamano[i] * ancho), 0.0028f * ancho, StrokeCap.Round, alpha = 0.55f)
+                TipoParticula.LLUVIA -> {
+                    val cerca = p.tamano[i]
+                    val claro = 0.25f + 0.50f * cerca
+                    if (p.vy[i] > 0f) rotate(ladeo, donde) {
+                        // Con el ladeo, la gota baja derecho por su propio eje: `donde` es su punta
+                        val l = IntSize(((0.004f + 0.005f * cerca) * ancho).roundToInt().coerceAtLeast(2), ((0.05f + 0.13f * cerca) * ancho).roundToInt())
+                        drawImage(gota, dstOffset = IntOffset((donde.x - l.width / 2f).roundToInt(), donde.y.roundToInt() - l.height), dstSize = l, alpha = claro, filterQuality = FilterQuality.Low)
+                    } else {
+                        // Al llegar abajo: una onda chata que se abre, y dos gotitas que saltan
+                        val r = (0.006f + 0.022f * e) * (0.5f + 0.5f * cerca) * ancho
+                        drawOval(Color(0xFFDCE8FF), donde - Offset(r, r * 0.28f), Size(r * 2, r * 0.56f), alpha = claro * (1 - e), style = Stroke(0.0018f * ancho))
+                        for (s in intArrayOf(-1, 1)) drawCircle(Color(0xFFDCE8FF), 0.0022f * ancho * (0.5f + 0.5f * cerca), donde + Offset(s * r * 0.9f, -4f * e * (1 - e) * 0.022f * ancho * (0.4f + 0.6f * p.sena[i])), alpha = claro * (1 - e))
+                    }
+                }
                 TipoParticula.ARENA -> drawCircle(lerp(Color(0xFFE9C98A), Color(0xFFB98945), (i % 7) / 6f), p.tamano[i] * ancho, donde, alpha = 0.9f)
                 TipoParticula.NIEVE -> manchon(i, p.tamano[i], 0.95f, null, BlendMode.SrcOver)
                 TipoParticula.NINGUNA -> Unit
@@ -272,6 +309,7 @@ private fun ImagenConRitmo(imagen: ImageBitmap, musica: MusicaVisible) {
 
 private val MARCAS_VU = listOf(-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3)
 private const val ANGULO_VU = 48f
+private val AGUJA_VU = Color(0xFFFFB951)
 
 // Grados desde la vertical para un lugar de 0 a 1
 internal fun anguloDeAguja(lugar: Float): Float = -ANGULO_VU + 2 * ANGULO_VU * lugar
@@ -280,14 +318,13 @@ internal fun anguloDeAguja(lugar: Float): Float = -ANGULO_VU + 2 * ANGULO_VU * l
 private fun VuDeAguja(canal: String, musica: MusicaVisible, cual: Int, modifier: Modifier) {
     val texto = rememberTextMeasurer()
     val letra = MaterialTheme.typography.labelSmall
-    val marfil = Color(0xFFF6E7C3)
-    val tinta = Color(0xFF2A2118)
-    val rojo = Color(0xFFC0291E)
+    val tinta = Color(0xFFF3EBDD)
+    val rojo = Color(0xFFFF4B3A)
     Box(
         modifier.aspectRatio(1f)
             // La carátula no cambia: se dibuja una vez, y encima solo se mueve la aguja
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithCache { onDrawBehind { caratula(texto, letra, canal, marfil, tinta, rojo) } }
+            .drawWithCache { onDrawBehind { caratula(texto, letra, canal, tinta, rojo) } }
     ) {
         Canvas(Modifier.fillMaxSize()) {
             musica.cuadro
@@ -298,14 +335,14 @@ private fun VuDeAguja(canal: String, musica: MusicaVisible, cual: Int, modifier:
                 // Pasa un poco del eje, como las de verdad
                 val cola = Offset(eje.x, eje.y + r * 0.16f)
                 val sombra = Offset(r * 0.03f, r * 0.02f)
-                drawLine(tinta.copy(alpha = 0.22f), cola + sombra, punta + sombra, r * 0.028f)
-                drawLine(tinta, cola, punta, r * 0.022f, StrokeCap.Round)
+                drawLine(Color.Black, cola + sombra, punta + sombra, r * 0.04f)
+                drawLine(AGUJA_VU, cola, punta, r * 0.034f, StrokeCap.Round)
             }
             // La tapa del eje, y la luz de que llegó al máximo
-            drawCircle(Brush.radialGradient(listOf(Color(0xFF5A4B3C), tinta), eje - Offset(r * 0.03f, r * 0.03f), r * 0.12f), r * 0.10f, eje)
+            drawCircle(Brush.radialGradient(listOf(Color(0xFF5B5B5F), Color(0xFF1B1B1D)), eje - Offset(r * 0.03f, r * 0.03f), r * 0.12f), r * 0.10f, eje)
             val luz = Offset(center.x + r * 0.46f, center.y + r * 0.52f)
             if (musica.picos[cual]) drawCircle(Brush.radialGradient(listOf(Color(0xAAFF3B2F), Color.Transparent), luz, r * 0.17f), r * 0.17f, luz)
-            drawCircle(if (musica.picos[cual]) Color(0xFFFF3B2F) else Color(0xFF6B2A24), r * 0.05f, luz)
+            drawCircle(if (musica.picos[cual]) Color(0xFFFF3B2F) else Color(0xFF4A1A16), r * 0.06f, luz)
         }
     }
 }
@@ -313,12 +350,13 @@ private fun VuDeAguja(canal: String, musica: MusicaVisible, cual: Int, modifier:
 // Dónde gira la aguja y cuánto mide
 internal fun ejeDeAguja(size: Size): Pair<Offset, Float> = (size.minDimension / 2).let { r -> Offset(size.width / 2, size.height / 2 + r * 0.34f) to r * 0.86f }
 
-private fun DrawScope.caratula(texto: TextMeasurer, letra: TextStyle, canal: String, marfil: Color, tinta: Color, rojo: Color) {
+private fun DrawScope.caratula(texto: TextMeasurer, letra: TextStyle, canal: String, tinta: Color, rojo: Color) {
     val r = size.minDimension / 2
     // El aro: metal, y un filo oscuro por dentro
-    drawCircle(Brush.linearGradient(listOf(Color(0xFF6A635B), Color(0xFF17130F), Color(0xFF3C362F)), Offset(0f, 0f), Offset(size.width, size.height)), r)
-    drawCircle(Color(0xFF0D0A08), r * 0.945f)
-    drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF6DC), marfil, Color(0xFFCFB277)), Offset(center.x, center.y + r * 0.2f), r * 1.15f), r * 0.92f)
+    drawCircle(Brush.linearGradient(listOf(Color(0xFF6E6E73), Color(0xFF161618), Color(0xFF3A3A3E)), Offset(0f, 0f), Offset(size.width, size.height)), r)
+    drawCircle(Color.Black, r * 0.945f)
+    // Negra, con apenas luz al centro para que se note que es un reloj
+    drawCircle(Brush.radialGradient(listOf(Color(0xFF1C1C1F), Color(0xFF08080A), Color.Black), Offset(center.x, center.y + r * 0.2f), r * 1.1f), r * 0.92f)
     val (eje, largo) = ejeDeAguja(size)
     fun punto(lugar: Float, r: Float): Offset {
         val a = (anguloDeAguja(lugar) - 90f) * PI.toFloat() / 180
@@ -326,16 +364,16 @@ private fun DrawScope.caratula(texto: TextMeasurer, letra: TextStyle, canal: Str
     }
     val arco = Offset(eje.x - largo, eje.y - largo) to Size(largo * 2, largo * 2)
     val cero = anguloDeAguja(lugarEnVu(0.0))
-    drawArc(tinta, -90f - ANGULO_VU, cero + ANGULO_VU, false, arco.first, arco.second, style = Stroke(r * 0.018f))
+    drawArc(tinta, -90f - ANGULO_VU, cero + ANGULO_VU, false, arco.first, arco.second, style = Stroke(r * 0.026f))
     drawArc(rojo, -90f + cero, ANGULO_VU - cero, false, arco.first, arco.second, style = Stroke(r * 0.05f))
     fun estilo(alto: Float, color: Color) = letra.copy(fontSize = (r * alto).toSp(), lineHeight = (r * alto).toSp(), fontWeight = FontWeight.SemiBold, color = color)
     MARCAS_VU.forEach { m ->
         val lugar = lugarEnVu(m.toDouble())
         val color = if (m > 0) rojo else tinta
-        drawLine(color, punto(lugar, largo), punto(lugar, largo * 1.07f), r * 0.018f)
+        drawLine(color, punto(lugar, largo), punto(lugar, largo * 1.07f), r * 0.026f)
         // Los de en medio van muy juntos para llevar todos su número
-        if (m in setOf(-20, -10, -5, -3, 0, 3)) {
-            val t = texto.measure("${if (m < 0) -m else m}", estilo(0.12f, color))
+        if (m in setOf(-20, -10, -5, 0, 3)) {
+            val t = texto.measure("${if (m < 0) -m else m}", estilo(0.15f, color))
             val p = punto(lugar, largo * 1.17f)
             drawText(t, topLeft = Offset(p.x - t.size.width / 2, p.y - t.size.height / 2))
         }

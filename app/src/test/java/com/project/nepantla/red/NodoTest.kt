@@ -210,6 +210,8 @@ class NodoTest {
     // Nadie toca el que descansa: basta con abrir la app en el otro, aunque los dos descansen y sin que la búsqueda ayude
     private fun despierta_al_llamarlo(p: Permiso, abre: (TelefonoDePrueba, TelefonoDePrueba) -> TelefonoDePrueba) {
         val (a, b) = pareja(p)
+        // Cada uno dice su puerto justo después de conectarse, y sin mDNS es lo único que queda para llamarlo
+        esperar("saben dónde está el otro") { listOf(a, b).all { it.guardado.emparejados.single().direcciones.isNotEmpty() } }
         red.funciona = false
         listOf(a, b).forEach { it.conRed = false; it.nodo.cambioLaRed() }
         esperar("se cortan") { a.foto.conectados.isEmpty() && b.foto.conectados.isEmpty() }
@@ -258,6 +260,18 @@ class NodoTest {
         assertTrue("busca y se anuncia", !a.foto.enReposo && a.descubridor.anunciando && a.descubridor.buscando && a.ratos > 0)
         a.adelanto += Nodo.TRAS_CAMBIAR_DE_RED_MS + 1_000
         esperar("y vuelve a descansar enseguida") { a.enReposo }
+    }
+
+    // Quien hace la fiesta espera a sus invitados aunque tarden
+    @Test
+    fun el_anfitrion_de_una_fiesta_no_descansa() {
+        val a = telefono("Sala")
+        a.nodo.empezarFiesta()
+        a.adelanto += Nodo.SIN_NADIE_MS * 3
+        Thread.sleep(2_500)
+        assertTrue(!a.foto.enReposo && a.descubridor.anunciando && Permiso.FIESTA in a.foto.codigos)
+        a.nodo.terminarFiesta()
+        esperar("al terminar, sí") { !a.descubridor.anunciando && !a.descubridor.buscando }
     }
 
     @Test

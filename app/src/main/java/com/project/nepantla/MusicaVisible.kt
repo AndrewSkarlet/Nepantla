@@ -90,6 +90,9 @@ class MusicaVisible {
     // Qué tan alto llegan los chorros del agujero negro: la parte fuerte de la canción contra lo demás
     var chorro = 0f
         private set
+    // Cuántas partículas toca ver, de 0 a 1: pocas en lo tranquilo de la canción, muchas en lo fuerte. Más lenta que `empuje`
+    var subida = 0f
+        private set
     // Segundos desde que se abrió
     var tiempo = 0.0
         private set
@@ -142,6 +145,8 @@ class MusicaVisible {
         nivel += (medio - nivel) * acercar(dt, 0.25f)
         val alto = largo.de(nivel, dt).pow(1.5f)
         chorro += (alto - chorro) * acercar(dt, if (alto > chorro) 0.30f else 0.80f)
+        val cuanto = if (n == null) 0f else 0.10f + 0.35f * empuje + 0.55f * chorro
+        subida += (cuanto - subida) * acercar(dt, if (cuanto > subida) 0.15f else 0.55f)
         volumen += (((n?.let { (it[0] + it[1]) / 2 } ?: 0f) / MEDIO_AL_FINAL).coerceIn(0f, 1f) - volumen) * acercar(dt, 0.25f)
         bpm = if (n == null) null else bpmSabido ?: n[5].takeIf { it.isFinite() }
         // El cambio de velocidad es poco a poco, y en silencio casi se detiene

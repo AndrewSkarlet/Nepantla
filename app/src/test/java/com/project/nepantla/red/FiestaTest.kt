@@ -28,6 +28,44 @@ class FiestaTest {
         assertEquals(listOf(2L, 3L, 4L, 5L, 6L), q.canciones())
     }
 
+    @Test fun enLaAbiertaNoHayTopeYVanComoLlegan() {
+        val q = FilaFiesta().apply { ajustes = AjustesFiesta(tope = 1, turnos = false) }
+        q.pide("ana", 1); q.pide("ana", 2); q.pide("luis", 3); q.pide("ana", 4)
+        assertNull(q.quedan("ana")); assertEquals(listOf(1L, 2L, 3L, 4L), q.canciones())
+        // Al volver a los turnos cuenta otra vez, sin tirar las que ya estaban
+        q.ajustes = q.ajustes.copy(turnos = true)
+        assertEquals(0, q.quedan("ana")); assertEquals(listOf(1L, 3L, 2L, 4L), q.canciones())
+    }
+
+    @Test fun loQueAcomodaElAnfitrionNoLoMuevenLosTurnos() {
+        for (turnos in listOf(true, false)) {
+            val q = FilaFiesta().apply { ajustes = AjustesFiesta(tope = 0, turnos = turnos) }
+            q.pide("ana", 1); q.pide("luis", 2); q.pide("ana", 3)
+            assertFalse(q.acomodada)
+            fun uid(c: Long) = q.orden().first { it.cancion == c }.uid
+            assertTrue(q.mover(uid(3), uid(1))); assertTrue(q.acomodada)
+            assertEquals(listOf(3L, 1L, 2L), q.canciones())
+            // Las que llegan van detrás; por turnos, Mar antes que otra de Ana, que ya tiene dos
+            q.pide("ana", 4); q.pide("mar", 5)
+            assertEquals(if (turnos) listOf(3L, 1L, 2L, 5L, 4L) else listOf(3L, 1L, 2L, 4L, 5L), q.canciones())
+            assertTrue(q.mover(uid(3), null)); assertEquals(3L, q.canciones().last())
+            // Ya no está: no mueve nada
+            val antes = q.canciones()
+            assertFalse(q.mover(999, null)); assertFalse(q.mover(uid(1), 999)); assertEquals(antes, q.canciones())
+            q.desacomodar(); assertFalse(q.acomodada)
+            assertEquals(if (turnos) listOf(1L, 2L, 5L, 3L, 4L) else listOf(1L, 2L, 3L, 4L, 5L), q.canciones())
+        }
+    }
+
+    @Test fun alAcomodarCambiaLaQueSigueYUnInvitadoNoPuede() {
+        val q = FilaFiesta(); val r = Rep(mutableListOf("a", "b"), q)
+        q.pide("ana", 1); q.pide("luis", 2); r.revisar()
+        q.mover(2, 1); r.revisar()
+        assertEquals(listOf("a", "fiesta:2", "b"), r.lista)
+        val a = AnfitrionFiesta(q, musica, { "Sala" }, { _, _, _ -> }, {})
+        assertEquals("DESCONOCIDO", error { a.atender("ana", "fiesta.mover", JSONObject().put("u", 1)) })
+    }
+
     @Test fun elTopeCuentaLasQueEsperanYSeLiberaAlSonar() {
         val q = FilaFiesta().apply { ajustes = AjustesFiesta(tope = 2) }
         q.pide("ana", 1); q.pide("ana", 2)

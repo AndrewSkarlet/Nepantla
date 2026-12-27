@@ -21,6 +21,8 @@ data class FiestaPropia(
     val sonando: EnFiesta? = null, val suena: Boolean = false,
     val fila: List<EnFiesta> = emptyList(), val porAprobar: List<EnFiesta> = emptyList(),
     val ajustes: AjustesFiesta = AjustesFiesta(),
+    // Alguna está donde la puso el anfitrión, y no donde le tocaba
+    val acomodada: Boolean = false,
     // El modo de repetición no deja pasar a la siguiente: las de los invitados nunca sonarían
     val atorada: ModoRepeticion? = null
 )
@@ -43,6 +45,10 @@ interface ControlFiesta {
     fun aprobar(uid: Int) = Unit
     // Vale también para decir que no a una por aprobar
     fun quitar(uid: Int) = Unit
+    // Pone una de la fila delante de `antesDe`; null = al final. Un invitado no puede
+    fun mover(uid: Int, antesDe: Int?) = Unit
+    // Quita ese orden: otra vez por turnos, o como llegaron
+    fun desacomodar() = Unit
     fun sacar(invitado: Telefono) = Unit
     // Quita el modo de repetición que la tiene atorada
     fun destrabar() = Unit

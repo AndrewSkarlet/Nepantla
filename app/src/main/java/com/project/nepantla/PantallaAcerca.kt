@@ -94,7 +94,24 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
-    "Nepantla 0.20.0 Beta" to listOf("Conectar teléfonos: a los 5 minutos sin nadie queda en reposo. Ya no busca, pero si el otro teléfono abre Nepantla se conectan solos. Su notificación se queda, y desde ahí se apaga."),
+    "Nepantla 0.22.0 Beta" to listOf("Conectar teléfonos: a los 5 minutos sin nadie queda en reposo. Ya no busca, pero si el otro teléfono abre Nepantla se conectan solos. Su notificación se queda, y desde ahí se apaga."),
+    "Nepantla 0.21.0 Beta" to listOf(
+        "Las extensiones que son otra app vienen apagadas. Al activar una ves quién la firmó y qué permisos pide, y si después cambia la firma, Nepantla vuelve a preguntarte.",
+        "Las que ya tenías también empiezan apagadas: actívalas en Ajustes › Extensiones.",
+        "Cada extensión dice si es «De Nepantla» o «De terceros». Se comprueba con la firma, no con el nombre.",
+        "«Tu imagen»: las chispas suben desde abajo y se deshacen, y la lluvia es más realista. Hay pocas en lo tranquilo de la canción y muchas cuando sube. Se quitó el fuego."
+    ),
+    "Interfaz 0.27.0" to listOf(
+        "El aviso al activar una extensión, y un interruptor para cada una.",
+        "Los medidores VU son más pequeños, con el fondo negro, y se pueden quitar en las opciones de «Tu imagen».",
+        "«Novedades» se explica con palabras más sencillas, y ya cuenta lo que faltaba.",
+        "La política de privacidad habla de las extensiones y de los videos. Las extensiones que son otra app son responsabilidad de quien las instala, y se dice también en Ajustes › Extensiones."
+    ),
+    "Nepantla 0.20.0 Beta" to listOf(
+        "Modo fiesta: escoges si es por turnos o abierta. En la abierta cada quien pone las canciones que quiera.",
+        "Solo quien hace la fiesta puede acomodar la fila: arrastra una canción a donde quieras que suene."
+    ),
+    "Interfaz 0.26.0" to listOf("La fila de la fiesta se acomoda arrastrando, con un botón para volver a los turnos o al orden en que llegaron."),
     "Nepantla 0.19.0 Beta" to listOf("«Siempre activado», para los visualizadores: el que escojas se ve en el reproductor. Viene apagado, en Ajustes › Extensiones y en las opciones del visualizador."),
     "Interfaz 0.25.0" to listOf("Con «Siempre activado», a los 5 segundos sin tocar se desvanecen los controles y queda solo el visualizador. Tócalo para que vuelvan."),
     "Nepantla 0.18.0 Beta" to listOf(
@@ -109,14 +126,15 @@ val NOVEDADES = listOf(
         "VU redondos. Los visualizadores llenan toda la pantalla, y sus botones quedan debajo de la cámara.",
         "Para salir de un visualizador, atrás dos veces. El aviso se quita solo."
     ),
-    "Motor 0.41.2" to listOf("Los visualizadores dibujaban un golpe hasta 21 ms antes de que se oyera. El sonido no cambia."),
+    "Motor 0.41.2" to listOf("Los visualizadores van más a tiempo: a veces se adelantaban un poquito a la música. El sonido no cambia."),
     "Nepantla 0.17.0 Beta" to listOf(
         "Modo fiesta, en Conectar teléfonos: tu teléfono toca, y tus invitados entran con un QR o un código para poner canciones de tu música o de la suya, y ver la fila.",
         "Tú decides cuántas puede pedir cada quien, si van por turnos y si las apruebas antes. Al terminar se borra lo que mandaron y los teléfonos se olvidan."
     ),
     "Interfaz 0.23.0" to listOf("Las pantallas de la fiesta, animadas: el ajolote con gorro que baila, confeti, y una invitación que se comparte como GIF o como imagen."),
     "Nepantla 0.16.0 Beta" to listOf(
-        "Videos musicales: si junto a la canción hay un video con su mismo nombre, el reproductor lo muestra mientras suena. El sonido sigue siendo el de la canción."
+        "Videos musicales: si junto a la canción hay un video con su mismo nombre, el reproductor lo muestra mientras suena. El sonido sigue siendo el de la canción.",
+        "El Descargador, la primera extensión que es una app aparte: baja canciones, y su video si quieres, y las deja listas para Nepantla. Se instala por separado."
     ),
     "Interfaz 0.22.0" to listOf(
         "Un video vertical llena el reproductor. Tócalo para quitar los controles, y con el botón de arriba vuelves a la portada."
@@ -157,7 +175,7 @@ val NOVEDADES = listOf(
         "En el reproductor, un título largo se achica para caber, y NepantlaBuz ya no lleva el sello de calidad."
     ),
     "Interfaz 0.17.1" to listOf("La burbuja del reproductor dice por dónde sale el audio y su calidad, sin el formato. Si va directo al DAC, dice BitPerfect o BitperfectXMixed."),
-    "Nepantla 0.12.1 Beta" to listOf("La app queda limpia: ya no convierte ajustes, colas, ecualizadores ni informes de versiones anteriores."),
+    "Nepantla 0.12.1 Beta" to listOf("La app queda limpia: lo que guardaron versiones anteriores ya no se convierte, y parte puede empezar de cero."),
     "Interfaz 0.17.0" to listOf("La letra de la app es Google Sans. En Apariencia puedes volver a la de tu teléfono, y un tema puede escoger cualquiera de las dos."),
     "Nepantla 0.12.0 Beta" to listOf("Todo junto en una sola app: los temas nuevos, las listas con su propio sonido, BitperfectXMixed y la vibración con la música."),
     "Interfaz 0.16.0" to listOf("Junta la página Comportamiento, el editor de listas avanzadas, los temas nuevos y el botón de Audio y salida."),
@@ -285,21 +303,21 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
-    "Motor 0.41.1" to listOf("Junta los visualizadores con los arreglos del USB directo de la 0.40.2."),
+    "Motor 0.41.1" to listOf("Los visualizadores y los últimos arreglos del USB directo, juntos."),
     "Motor 0.41.0" to listOf("Para los visualizadores, mide el volumen de cada canal, las bandas y la velocidad de lo que se oye. El sonido no cambia."),
     "Motor 0.40.2" to listOf(
-        "En USB directo, una canción ya no se queda quieta si al empezar otra le cambió la frecuencia al DAC. Pasaba muy rara vez, al saltar muy rápido.",
-        "El registro cuenta también los cortes del USB directo que pasan justo cuando empieza la música."
+        "En USB directo, una canción ya no se queda quieta al saltar muy rápido de una a otra. Pasaba muy rara vez.",
+        "El reporte cuenta también los cortes del USB directo justo al empezar la música."
     ),
     "Motor 0.40.1" to listOf("Al volver a entrar al modo directo después de un cierre de golpe, recuerda el volumen y el reloj que tenía el DAC."),
     "Motor 0.40.0" to listOf("Para la vibración, encuentra también los golpes de la voz o de todo, con más o menos detalle. El sonido no cambia."),
-    "Motor 0.39.1" to listOf("Junta la vibración con el registro que dice qué frenó al teléfono en cada corte."),
+    "Motor 0.39.1" to listOf("La vibración y el reporte de qué frenó al teléfono en cada corte, juntos."),
     "Motor 0.39.0" to listOf("Encuentra los golpes graves de lo que suena y dice cuándo se oyen, para vibrar con ellos. El sonido no cambia."),
-    "Motor 0.38.1" to listOf("En USB exclusivo, si el DAC se queda sin música, el registro dice también qué frenó al teléfono."),
+    "Motor 0.38.1" to listOf("En USB exclusivo, si la música se corta, el reporte dice también qué frenó al teléfono."),
     "Motor 0.38.0" to listOf("Dice, canción por canción, si llega intacta al DAC y, si no, todo lo que la cambia."),
-    "Motor 0.37.1" to listOf("En USB exclusivo, la música va cuatro veces más adelantada (200 ms) para que no se corte al cambiar de aplicación.",
-        "En USB exclusivo, el registro dice «USB directo» y no AAudio ni mezclador, y si el DAC se queda sin música dice cuánto tardó."),
-    "Motor 0.37.0" to listOf("Junta el USB exclusivo (0.35), la segunda opción de BPM (0.34.7) y los formatos nuevos (0.36.0)."),
+    "Motor 0.37.1" to listOf("En USB exclusivo, la música se prepara con más tiempo, para que no se corte al cambiar de aplicación.",
+        "El reporte dice «USB directo» cuando la música sale así, y si se cortó, cuánto tardó en volver."),
+    "Motor 0.37.0" to listOf("El USB exclusivo, la segunda opción de BPM y los formatos nuevos, juntos."),
     "Motor 0.36.0" to listOf(
         "Un disco en un solo FLAC con su hoja .cue por dentro sale separado en sus canciones.",
         "Suenan los DFF comprimidos con DST, y las grabaciones 3GP con AMR.",

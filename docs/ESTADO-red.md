@@ -26,6 +26,8 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 - **Controlar incluye ver la música del que suena** (24 dic 2026), sin otro código y solo mientras se controla. Al revés no: para eso se comparte la biblioteca.
 - **Modo fiesta** (27 dic 2026): «un teléfono se vuelve administrador y varios se conectan momentáneamente para mandarle canciones y pueden ver la fila». Animado, y en
   una rama aparte sin unir hasta su sí. De sus dibujos salen: 3 canciones por persona, turnos encendidos y aprobar apagado, de fábrica.
+- **Por turnos o abierta** (27 dic 2026, 0.20.0): el anfitrión escoge. En la abierta «cada quien pone canciones», sin límite por persona (50 esperando, para que la fila
+  no crezca sin fin). En las dos, «solo el anfitrión las puede acomodar». Lo que acomoda se queda fijo y lo que llega va detrás.
 - Bouncy Castle (MIT) y ZXing (Apache 2.0), con su crédito en Acerca de.
 
 ## Qué debes conectar
@@ -200,7 +202,7 @@ A suena y B controla, **sin** compartir la biblioteca.
   canción recién cortada la conexión llama ya.
 - **Al desconectarse seguía buscando sin fin** (27 dic 2026, Andrew), con su notificación. Ahora descansa (`Nodo.SIN_NADIE_MS`). Comprobado en la PC.
 
-- **Modo de reposo** (0.20.0, **experimento sin aprobar**, fuera de la APK única). Andrew, 27 dic 2026: los 5 minutos están bien, y pidió que siga pendiente sin buscar
+- **Modo de reposo** (0.22.0, **experimento**: Andrew aprobó el 27 dic meterlo en la APK única para probarlo). Andrew, 27 dic 2026: los 5 minutos están bien, y pidió que siga pendiente sin buscar
   tanto, para conectarse si alguien lo activa. Cómo funciona, en `PROTOCOLO_RED.md` (5). No pide permisos nuevos. Se descartó el Bluetooth de bajo consumo: pide el
   permiso de dispositivos cercanos para anunciarse y buscar, y Andrew ya lo había quitado; y las revisiones espaciadas: con el teléfono suspendido Android las
   retrasa, y mientras tanto nadie contesta. La batería no se ha medido.
@@ -220,12 +222,13 @@ Anotados por Andrew el 24 dic 2026.
   - Empezar una fiesta con algo sonando y con el reproductor vacío; entrar con el QR y con el código, dos invitados a la vez.
   - Poner una de su música y una de «Mi teléfono»; apagar la pantalla del invitado antes de que le toque.
   - Turnos con dos invitados, el límite, aprobar, quitar y sacar a alguien. Con mixta y con el candado puestos.
+  - Por turnos y abierta. Acomodar la fila arrastrando, también mientras llegan otras o cambia la canción.
   - Terminar: lo que mandaron se va de la fila (la que suena acaba) y los teléfonos no quedan en «Mis teléfonos».
   - Que otro teléfono lea el QR de la invitación compartida, en GIF y en imagen, después de pasar por WhatsApp.
 - [ ] **Lo corregido el 27 dic 2026** (0.14.2), en los dos teléfonos:
   - A comparte, con la pantalla apagada 15 minutos o más y sin cargar; desde B, tocar canciones que no estén en la caché.
   - Apagar el Wi-Fi de B unos 30 segundos y encenderlo, con A suspendido: vuelve en segundos.
-- [ ] **Modo de reposo** (0.20.0, experimento), con esta APK en los dos teléfonos:
+- [ ] **Modo de reposo** (0.22.0, experimento), con esta APK en los dos teléfonos:
   - Cerrar la app en B. A los 5 minutos la notificación de A dice «En reposo». Con A bloqueado 30 minutos o más, abrir Nepantla en B: se conectan solos, sin tocar A.
   - Lo mismo tras una noche, y tras salir de casa con A y volver.
   - Ver en los ajustes de batería de Android cuánto gastó Nepantla esa noche.

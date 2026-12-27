@@ -7,9 +7,9 @@ Decisión de Andrew, 26 de diciembre de 2026: la app, el motor y la interfaz lle
 
 | Parte | Hoy | Sube cuando cambia | Dónde se escribe |
 |---|---|---|---|
-| Nepantla (la app) | 0.20.0 Beta | Algo nuevo de la app: una función | `versionName`, en `app/build.gradle.kts` |
+| Nepantla (la app) | 0.22.0 Beta | Algo nuevo de la app: una función | `versionName`, en `app/build.gradle.kts` |
 | Motor (Nepantla Core) | 0.41.2 | El sonido: formatos, salida, procesamiento y análisis | `version`, en `motor/Cargo.toml` (y `Cargo.lock`) |
-| Interfaz | 0.25.0 | Las pantallas | `VERSION_INTERFAZ`, en `app/build.gradle.kts` |
+| Interfaz | 0.27.0 | Las pantallas | `VERSION_INTERFAZ`, en `app/build.gradle.kts` |
 | Nepantla Codecs | 0.2.0 | Su propio repositorio | `VERSION_CODECS`, en `PantallaAcerca.kt` |
 | Nepantla Cuiclatl | 0.4.0 | Su propio repositorio | `VERSION_CUICLATL`, en `PantallaAcerca.kt` |
 
@@ -18,7 +18,8 @@ Decisión de Andrew, 26 de diciembre de 2026: la app, el motor y la interfaz lle
 - Codecs y Cuiclatl dicen la versión que lleva el motor, no la última de su repositorio.
 - Lo que sube se cuenta en `NOVEDADES` (`PantallaAcerca.kt`), en el mismo commit. `AcercaTest` falla si un número y las novedades, o lo que se
   compila, no coinciden.
-- **`versionCode` nunca baja**: sube uno cada vez que sube la versión de la app. Con uno menor, Android no instala la APK encima. Va en 19.
+- `CHANGELOG.md` cuenta lo mismo en corto, por versión de la app. Al subirla, se agrega ahí: `AcercaTest` también lo mira.
+- **`versionCode` nunca baja**: sube uno cada vez que sube la versión de la app. Con uno menor, Android no instala la APK encima. Va en 21.
 - La app 0.15.0 salió de dos ramas a la vez: el modo fiesta y los visualizadores. La 0.17.0 las junta, y en «Qué cambió» el modo fiesta quedó en ella.
 - La interfaz 0.9.0 es la de la rama del USB exclusivo; por eso los temas llevan la 0.10.0.
 - La app 0.10.0 la usan dos ramas a la vez (vibrar con la música, y listas avanzadas); por eso la segunda parte de los temas es la 0.11.0, con la interfaz 0.15.0. El

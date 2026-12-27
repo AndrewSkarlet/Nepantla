@@ -25,6 +25,9 @@ El aviso no debe quedarse fijo: aparece al entrar, dice cómo salir y se quita.
   idéntico (comprobado con una prueba), y sin un visualizador abierto no se mide nada.
 - **Los VU** leen cada canal por separado al final de la cadena: después del ecualizador, ReplayGain y lo demás, y antes del volumen del teléfono o del DAC. 0 VU son −9 dBFS de
   volumen medio. Con los −18 dBFS de un estudio, la música de hoy dejaría la aguja pegada al final.
+- **Segunda ronda** (Andrew, 27 dic 2026): VU a la mitad de tamaño, negros y con opción para quitarlos (`visual_vu`). El fuego se quitó: no le convenció. Las chispas suben
+  desde abajo y se deshacen en pedazos, al estilo de las partículas de Sapphire (el parecido, sin usar nada suyo). La lluvia, con pocas gotas y su salpicadura. Pocas o muchas según
+  `MusicaVisible.subida`, que junta el empuje con la parte fuerte de la canción. Arena y nieve, como estaban.
 - **El adelanto:** un golpe se dibujaba hasta 21 ms antes de oírse, porque se fechaba con el centro de su ventana. Corregido, con prueba. Lo que un DAC o unos audífonos tarden y no digan a
   Android no se puede saber: para eso está «Retrasar el dibujo» (0 a 400 ms).
 - **La voz es aproximada:** 300 a 3000 Hz de la mezcla, como en la vibración.
@@ -40,10 +43,17 @@ sencillo en Android 12 o anterior.
 
 **Límites:** no hay visualizador en la radio, en PlaylistDJ ni al controlar otro teléfono (la música no pasa por este). Van en vertical.
 
-## Descargador (0.1.0, `extensiones/descargador/`). Sin probar en un teléfono ni con YouTube
+## Descargador (0.1.1, en [su repositorio](https://github.com/AndrewSkarlet/Nepantla-Downloader-)). Sin probar en un teléfono ni con YouTube
 
 - Andrew, 27 de diciembre de 2026: una APK aparte y pública, **sin GPL** (la opción que escogió). Prefiere Opus; si no hay, AAC. También videos, que se vean en el
-  reproductor, en vertical. **Su licencia, sin escoger.**
+  reproductor, en vertical. **Licencia MIT**, a nombre de Andrew Skarlet, y en su propio
+  repositorio público (decisión suya, 27 dic 2026). El aviso lleva el enlace al código original: la MIT obliga a conservarlo en las copias, no a enseñarlo en la pantalla.
+- `extensiones/descargador/` es la copia de antes de separarlo. Falta que Andrew decida si se quita.
+- **Activarlas** (Andrew, 27 dic 2026; app 0.21.0): apagadas hasta aceptarlas en un aviso con la firma, los permisos y la responsabilidad. Se guarda la huella del certificado, y con otra
+  se vuelve a preguntar (`FirmaDeExtension.kt`). No detecta programas maliciosos. No va en el respaldo `.nep`: se acepta en cada teléfono.
+- **«De Nepantla» o «De terceros»** (Andrew, 27 dic 2026): la primera, solo si la firma es la misma que la de la app instalada. Un descargador compilado sin la llave AndrewDev dice
+  «De terceros».
+- Las extensiones son responsabilidad de quien las instala (Andrew, 27 dic 2026): se dice en Ajustes › Extensiones, en la política de privacidad y en `docs/EXTENSIONES.md`
 - Piezas: yt-dlp (Unlicense) sobre Chaquopy (MIT), y QuickJS (MIT) para YouTube, que desde noviembre de 2025 pide un motor de JavaScript. `youtubedl-android` se
   descartó: es GPL 3.0. FFmpeg estaba permitido y no hizo falta: el Opus se pasa de WebM a Ogg, y el AAC recibe sus etiquetas, con código nuestro.
 - El video se baja aparte y sin sonido, con el nombre de su canción, a `Descargas/Nepantla`. Cómo está hecho y cómo se compila: `extensiones/descargador/README.md`.

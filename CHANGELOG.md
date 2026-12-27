@@ -1,0 +1,93 @@
+# Registro de cambios
+
+Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con los números de la interfaz y del motor, está en la app: Ajustes › Acerca de › Qué cambió en esta versión.
+
+Todas son betas de diciembre de 2026.
+
+## 0.22.0
+
+- Conectar teléfonos: a los 5 minutos sin nadie queda en reposo. Ya no busca, pero si el otro teléfono abre Nepantla se conectan solos. Su notificación se queda, y desde ahí se apaga.
+
+## 0.21.0
+
+- Las extensiones que son otra app vienen apagadas. Al activar una ves quién la firmó y qué permisos pide, y si cambia la firma, Nepantla vuelve a preguntarte.
+- Cada una dice si es «De Nepantla» o «De terceros», comprobado con su firma.
+- La política de privacidad y Ajustes › Extensiones explican quién responde por las que instalas.
+- «Tu imagen»: chispas que suben y se deshacen, y una lluvia más realista: pocas en lo tranquilo y muchas cuando sube la música. Se quitó el fuego. Los medidores son más pequeños, negros, y se pueden quitar.
+
+## 0.20.0
+
+- Modo fiesta por turnos o abierta: en la abierta cada quien pone las canciones que quiera. Solo quien hace la fiesta acomoda la fila, arrastrando.
+
+## 0.19.0
+
+- «Siempre activado»: el visualizador que escojas se ve en el reproductor, y a los 5 segundos sin tocar se quitan los controles. Viene apagado.
+
+## 0.18.0
+
+- «Tu imagen»: se mueve con los graves, la voz o todo, con partículas, la letra y medidores redondos. Sin imagen tuya, usa la portada.
+- El agujero negro lanza chorros cuando la música sube.
+- Los visualizadores van más a tiempo, y se pueden retrasar si se adelantan a lo que oyes.
+- Con el USB exclusivo ya se ven los videos, y no sale el aviso de que la música suena en otro teléfono.
+- Al compartir biblioteca, de un álbum que ya tienes solo aparece lo que te falta.
+
+## 0.17.0
+
+- Modo fiesta: tus invitados entran con un QR o un código, ponen canciones y ven la fila.
+
+## 0.16.0
+
+- Videos musicales en el reproductor: un video junto a la canción, con su mismo nombre.
+- El Descargador, la primera extensión que es una app aparte. Se instala por separado: [Nepantla Downloader](https://github.com/AndrewSkarlet/Nepantla-Downloader-).
+
+## 0.15.0
+
+- Extensiones, con tres visualizadores: tu imagen, un agujero negro y las bandas.
+
+## 0.14.1 a 0.14.3
+
+- La música vuelve sola después de una llamada larga, si los audífonos pierden el contacto un momento, o al cambiar de salida varias veces seguidas.
+- Conectar teléfonos funciona con la pantalla apagada, y ya no se queda buscando sin fin.
+- El temporizador de apagado funciona con la pantalla apagada.
+- La versión rápida de la app ya abre.
+- NepantlaFy es oscuro, con un modo claro opcional, y los temas cambian también los álbumes y las listas.
+
+## 0.14.0
+
+- «Recordar al abrir»: vuelve al modo directo si está tu DAC. Viene apagado.
+- Si la app se cerró de golpe en modo directo, puede devolver el DAC como estaba.
+
+## 0.13.0
+
+- La vibración con la música se ajusta: con qué vibra, qué tan fuerte y cuánto sigue.
+
+## 0.12.0 y 0.12.1
+
+- Temas nuevos, listas con su propio sonido, BitperfectXMixed y vibración, juntos en una sola app.
+- La letra de la app es Google Sans, o la de tu teléfono.
+- **La cola, los ecualizadores y la biblioteca que guardaron versiones anteriores pueden empezar de cero.** No toca tu música.
+
+## 0.11.0
+
+- Los temas cambian también el reproductor y la barra de abajo, y pueden llevar su propia fuente.
+
+## 0.10.0
+
+- Una lista puede tener su propia velocidad, tono, cambio de canción y volumen parejo.
+- El teléfono puede vibrar con los graves. Viene apagado.
+
+## 0.9.0
+
+- «Bit perfect»: con un DAC USB, la música le llega sin cambios, y si una canción no llega intacta te dice por qué.
+
+## 0.8.0
+
+- Volumen parejo en modo Automático: por álbum si oyes un disco en orden, y por canción si vas mezclando.
+
+## 0.7.0
+
+- Temas: colores, fondo, letra y esquinas de toda la app. Se comparten en un archivo `.neptema`.
+
+## 0.6.0
+
+- Numeración nueva: la app, el motor y la interfaz llevan cada uno su versión.

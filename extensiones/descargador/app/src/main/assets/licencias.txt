@@ -1,3 +1,6 @@
+Esta app. MIT, Copyright (c) 2026 Andrew Skarlet. Código original: https://github.com/AndrewSkarlet/Nepantla-Downloader-
+Si haces tu versión, conserva este aviso: lo pide la licencia.
+
 Está hecha con:
 
 yt-dlp y yt-dlp-ejs. Unlicense (dominio público). La segunda lleva dentro astring (MIT, Copyright (c) 2015 David Bonnet) y meriyah (ISC, Copyright (c) 2019 and later, KFlash and others); sus textos completos van en su archivo lib.min.js.
