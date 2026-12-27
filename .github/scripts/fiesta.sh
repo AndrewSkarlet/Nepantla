@@ -5,6 +5,8 @@ source "$(dirname "$0")/apoyo-capturas.sh"
 export NEPANTLA_FIESTA; NEPANTLA_FIESTA=$(mktemp -d)
 ffmpeg -v error -f lavfi -i "sine=f=330:d=40" -c:a libmp3lame -b:a 128k -metadata title="La que manda Luis" -metadata artist="Luis" -y "$NEPANTLA_FIESTA/prestada.mp3"
 chmod +x gradlew
+# Se compila antes, y la app va sin animaciones: con el procesador ocupado, uiautomator no contesta (null root node). ANIMADA=si las deja
+./gradlew compileDebugUnitTestKotlin --console=plain > "$SALIDA/compila.txt" 2>&1 || { tail -40 "$SALIDA/compila.txt"; exit 1; }
 ./gradlew testDebugUnitTest --tests '*FiestaEnEmuladorTest*' --console=plain > "$SALIDA/invitados.txt" 2>&1 &
 INVITADOS=$!
 terminar() { echo "::error::$1"; tail -60 "$SALIDA/invitados.txt"; adb logcat -d -s NepantlaRed AndroidRuntime | tail -80; exit 1; }
@@ -12,6 +14,10 @@ terminar() { echo "::error::$1"; tail -60 "$SALIDA/invitados.txt"; adb logcat -d
 espera() { for _ in $(seq 1 "$2"); do [ -e "$NEPANTLA_FIESTA/$1" ] && return 0; kill -0 "$INVITADOS" 2> /dev/null || break; sleep 1; done; captura "sin-$1"; terminar "Los invitados no llegaron a «$1»"; }
 
 # ----- El emulador toca -----
+if [ "${ANIMADA:-no}" != si ]; then
+  adb shell am force-stop "$PAQUETE"; D="/data/data/$PAQUETE/shared_prefs"; U=$(adb shell stat -c %U "/data/data/$PAQUETE" | tr -d '\r')
+  adb shell "mkdir -p $D && echo '<map><boolean name=\"animaciones\" value=\"false\" /></map>' > $D/nepantla_ajustes.xml && chown -R $U:$U $D && restorecon -R $D"
+fi
 abrir_con ninguno false
 tocar "Biblioteca" && tocar "Canciones" && tocar "Canción número 1"
 tocar "Ajustes" && tocar "Conectar teléfonos" && tocar "Modo fiesta" && captura "fiesta-1-pestana"
