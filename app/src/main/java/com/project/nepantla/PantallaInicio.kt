@@ -578,7 +578,8 @@ private fun ListaCompletaInicio(
                 favorito = colecciones.esFavorito(c.id),
                 seleccionado = seleccion.activa && seleccion.contiene(clave),
                 onClick = { if (seleccion.activa) seleccion.alternar(clave) else acciones.reproducir(lista, i) },
-                onMantener = { seleccion.mantener(clave) }
+                onMantener = { seleccion.mantener(clave) },
+                onAlternar = acciones.alternar
             )
         }
     }

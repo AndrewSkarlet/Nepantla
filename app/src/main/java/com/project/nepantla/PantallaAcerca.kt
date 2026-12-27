@@ -94,6 +94,12 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.14.1 Beta" to listOf("La versión rápida de la app ya abre: se cerraba al iniciar."),
+    "Interfaz 0.20.0" to listOf(
+        "Al escoger una canción, la animación es la misma en Canciones, en la búsqueda, en un artista y en los álbumes.",
+        "NepantlaFy es siempre oscuro. «Modo claro», en Apariencia, lo pone claro.",
+        "Los álbumes y las listas cambian con NepantlaFy, NepantlaBuz y NepantlaMusic, y cualquier tema puede cambiarlos."
+    ),
     "Nepantla 0.14.0 Beta" to listOf("«Recordar al abrir», en Audio y salida: vuelve a Bit perfect o a BitperfectXMixed si está el DAC. Viene apagado."),
     "Interfaz 0.19.1" to listOf("Si la app se cerró de golpe con el DAC en modo directo, avisa al abrir y puede devolverlo como estaba."),
     "Nepantla 0.13.0 Beta" to listOf("La vibración con la música se puede ajustar: con qué vibra (graves, voz o general), qué tan fuerte y cuánto sigue."),

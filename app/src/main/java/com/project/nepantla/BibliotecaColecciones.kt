@@ -178,7 +178,8 @@ fun VistaCanciones(
                         total = lista.size,
                         favorito = false,
                         onClick = { acciones.reproducir(lista, i) },
-                        onMantener = { onMantener(c) }
+                        onMantener = { onMantener(c) },
+                        onAlternar = acciones.alternar
                     )
                 }
             }

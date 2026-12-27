@@ -15,12 +15,14 @@ portada { velo: 70%; desenfoque: 60; }
 reproductor { barra: linea; indicador: punto; color-barra: texto; controles: sueltos; portada: tarjeta; }
 mini        { barra: abajo; botones: sueltos; }
 navegacion  { indicador: no; }
+album       { fondo: degradado; titulo: izquierda; filas: lisas; }
 ```
 
 | Parte | Propiedad | Valor | Si falta |
 |---|---|---|---|
 | `tema` | `version` | 1. **Obligatoria** | No se abre |
 | | `nombre`, `autor` | Hasta 40 letras. Dos con el mismo nombre son el mismo tema | «Tema sin nombre», y sin autor |
+| | `modo` | `automatico`, o `noche`: siempre oscuro, aunque el teléfono esté de día. La persona puede encender «Modo claro», que usa la parte `dia` | `automatico` |
 | `color` | `acento`, `secundario`, `terciario` | Un color, para la noche y el día | El acento lo pone la portada, como siempre |
 | `noche`, `dia` | `acento`, `secundario`, `terciario` | Un color. Manda sobre el de `color` | El de `color` |
 | | `fondo` | Un color, o `degradado(…)` con 2 a 4, de arriba abajo | El de Nepantla |
@@ -32,7 +34,7 @@ navegacion  { indicador: no; }
 | `portada` | `velo` | 40 % a 95 %: qué tan tapada va la portada de fondo | 55 % (75 % antes de Android 12) |
 | | `desenfoque` | 0 a 100 | 60 |
 
-El reproductor, el mini y la barra de abajo. Lo que falta queda como en Nepantla Expresive, el aspecto sin tema: la primera opción de cada una.
+El reproductor, el mini, la barra de abajo y los álbumes. Lo que falta queda como en Nepantla Expresive, el aspecto sin tema: la primera opción de cada una.
 
 | Parte | Propiedad | Valor |
 |---|---|---|
@@ -56,6 +58,15 @@ El reproductor, el mini y la barra de abajo. Lo que falta queda como en Nepantla
 | `navegacion` | `estilo` | `pegada` o `flotante` |
 | | `etiquetas`, `indicador` | `si` o `no`: los nombres, y el fondo de la pestaña abierta |
 | | `color` | `acento` o `texto`: el de la pestaña abierta |
+| `album` | `portada` | 40 % a 100 % del ancho (72 %) |
+| | `esquinas` | 0 a 48: las de la portada (36) |
+| | `fondo` | `portada`, `degradado` o `liso`, como en `reproductor`. Con los dos últimos, la lista va sin su panel |
+| | `titulo` | `centro` o `izquierda` |
+| | `botones` | `pildora`, `circulo`, `par` (dos grises, con el acento) o `lleno` (dos, el primero del color del texto) |
+| | `filas` | `tarjetas`, `lisas` o `lineas` |
+| | `numeros`, `duracion` | `si` o `no`, con `lisas` o `lineas` |
+
+`album` vale para los álbumes y las listas. La página de un artista toma de ahí solo el fondo.
 
 El reproductor de radio conserva sus controles; solo toma la barra de volumen y las formas.
 

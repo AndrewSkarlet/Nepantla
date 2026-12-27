@@ -113,7 +113,8 @@ fun PantallaArtista(
         val tinte = semilla ?: base.primary
         if (negro) Color.Black else fondoDeTema(oscuro) ?: if (oscuro) lerp(Color(0xFF111114), tinte, 0.10f) else lerp(Color(0xFFF6F5F8), tinte, 0.06f)
     }
-    val conPortada = PreferenciasVisuales.fondoConPortada
+    val delTema = TemasUsuario.elegido?.album ?: AlbumTema()
+    val conPortada = PreferenciasVisuales.fondoConPortada && !delTema.plano
     val colorArriba = if (conPortada) lerp(semilla ?: fondo, Color.Black, 0.28f) else fondo
     val iconosClaros = colorArriba.luminance() <= 0.5f
     val pestanaActiva = LocalPestanaActiva.current
@@ -139,7 +140,12 @@ fun PantallaArtista(
     MaterialTheme(colorScheme = esquema) {
         if (anadiendo) AnadirALista(todas, colecciones) { anadiendo = false }
         Box(Modifier.fillMaxSize()) {
-            FondoAlbumDesenfocado(idPortada = if (imagen.bitmap != null) null else imagen.idCancion, superficie = fondo, respaldo = imagen.bitmap)
+            // El mismo fondo que los álbumes, también con un tema
+            if (delTema.plano) FondoDeTema(
+                imagen.idCancion, fondo, delTema.fondo == FondoReproductorTema.DEGRADADO, oscuro, respaldo = imagen.bitmap, hasta = 0.50f,
+                corrido = { if (estadoLista.firstVisibleItemIndex == 0) estadoLista.firstVisibleItemScrollOffset.toFloat() else Float.MAX_VALUE }
+            )
+            else FondoAlbumDesenfocado(idPortada = if (imagen.bitmap != null) null else imagen.idCancion, superficie = fondo, respaldo = imagen.bitmap)
 
             LazyColumn(
                 state = estadoLista,
@@ -147,13 +153,9 @@ fun PantallaArtista(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
+                        // Como en el álbum: desde la mitad de lo último de la lista. Pegado al panel, al estirarla asomaba una línea
                         val info = estadoLista.layoutInfo
-                        val panel = info.visibleItemsInfo.firstOrNull { it.key == "panelArriba" }
-                        val desde = when {
-                            panel != null -> (panel.offset + panel.size).toFloat()
-                            estadoLista.firstVisibleItemIndex > 1 -> 0f
-                            else -> null
-                        }
+                        val desde = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 && it.index > 1 }?.let { it.offset + it.size / 2f }
                         if (desde != null && desde < size.height) {
                             drawRect(fondo, topLeft = Offset(0f, desde), size = androidx.compose.ui.geometry.Size(size.width, size.height - desde))
                         }
@@ -248,7 +250,7 @@ fun PantallaArtista(
                         Modifier
                             .fillMaxWidth()
                             .height(28.dp)
-                            .shadow(16.dp, RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp))
+                            .then(if (delTema.plano) Modifier else Modifier.shadow(16.dp, RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)))
                             .background(fondo, RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp))
                     )
                 }
@@ -265,7 +267,8 @@ fun PantallaArtista(
                                 favorito = colecciones.esFavorito(c.id),
                                 seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                                 onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(populares.canciones, i) },
-                                onMantener = { seleccion.mantener(claveCancion(c)) }
+                                onMantener = { seleccion.mantener(claveCancion(c)) },
+                                onAlternar = acciones.alternar
                             )
                         }
                     }
@@ -396,7 +399,8 @@ fun PantallaCancionesDeArtista(
                 favorito = colecciones.esFavorito(c.id),
                 seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                 onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(todas, i) },
-                onMantener = { seleccion.mantener(claveCancion(c)) }
+                onMantener = { seleccion.mantener(claveCancion(c)) },
+                onAlternar = acciones.alternar
             )
         }
     }

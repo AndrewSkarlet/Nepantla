@@ -164,7 +164,8 @@ fun ListaCanciones(
                         modo -> seleccion.alternar(clave)
                         else -> seleccion.empezar(clave)
                     }
-                }
+                },
+                onAlternar = acciones.alternar
             )
         }
     }
@@ -218,22 +219,9 @@ fun FilaAlbumAgrupada(
     val sonando by remember(grupo.clave, estado) { derivedStateOf { grupo.pistas.any { it.id == estado?.idActual } } }
     val reproduciendo by remember(grupo.clave, estado) { derivedStateOf { sonando && estado?.reproduciendo == true } }
     val colores = MaterialTheme.colorScheme
-    val grande = 26.dp
-    val chica = 6.dp
-    val forma = RoundedCornerShape(
-        topStart = if (posicion == 0) grande else chica, topEnd = if (posicion == 0) grande else chica,
-        bottomStart = if (posicion == total - 1) grande else chica, bottomEnd = if (posicion == total - 1) grande else chica
-    )
-    val fondo by animateColorAsState(
-        when {
-            seleccionado -> colores.secondaryContainer
-            sonando -> colores.primaryContainer
-            else -> colores.surfaceContainer
-        },
-        label = "fondoFilaAlbum"
-    )
-    val textoPrincipal = if (sonando) colores.onPrimaryContainer else colores.onSurface
-    val textoSecundario = if (sonando) colores.onPrimaryContainer.copy(alpha = 0.8f) else colores.onSurfaceVariant
+    val forma = formaDeFila(sonando, posicion, total)
+    val textoPrincipal = if (sonando) colores.primary else colores.onSurface
+    val textoSecundario = colores.onSurfaceVariant
     val primera = grupo.pistas.first()
 
     Row(
@@ -242,7 +230,7 @@ fun FilaAlbumAgrupada(
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .presionable(onClick = onClick, escalaPresion = 0.97f, forma = forma, onLongClick = onMantener)
-            .background(fondo)
+            .background(fondoDeFila(sonando, seleccionado, colores.surfaceContainer))
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Box {
@@ -264,7 +252,7 @@ fun FilaAlbumAgrupada(
         }
         AnimatedVisibility(visible = sonando) {
             BarrasEcualizador(
-                animando = reproduciendo, color = colores.onPrimaryContainer,
+                animando = reproduciendo, color = colores.primary,
                 modifier = Modifier.padding(start = 8.dp, end = 8.dp).size(width = 18.dp, height = 18.dp)
             )
         }
@@ -393,9 +381,8 @@ fun FilaTarjeta(
 
 // ---------- Filas agrupadas (vista de lista de canciones) ----------
 
-// Tarjetas pegadas entre sí: la primera con esquinas grandes arriba, la última abajo.
-// La canción que suena se separa del grupo y se transforma en píldora con colores
-// destacados, portada circular y barras que bailan.
+// Tarjetas pegadas entre sí: la primera con esquinas grandes arriba, la última abajo. La que suena cambia igual que en un álbum
+// (FilaQueSuena.kt)
 @Composable
 fun FilaCancionAgrupada(
     cancion: Cancion,
@@ -404,6 +391,8 @@ fun FilaCancionAgrupada(
     favorito: Boolean,
     onClick: () -> Unit,
     onMantener: () -> Unit,
+    // Pausar o reanudar, desde las barritas de la que suena
+    onAlternar: () -> Unit,
     seleccionado: Boolean = false,
     // Número de la canción en la lista (p. ej. 1–5 en la página del artista)
     numero: Int? = null,
@@ -413,117 +402,67 @@ fun FilaCancionAgrupada(
     // derivedStateOf: cuando cambia la canción, solo se recomponen la fila que deja
     // de sonar y la que empieza (no toda la lista). El progreso nunca llega aquí.
     val estado = LocalEstadoReproductor.current
-    val sonando by remember(cancion.id, estado) { derivedStateOf { estado?.idActual == cancion.id } }
-    val reproduciendo by remember(cancion.id, estado) {
-        derivedStateOf { estado?.idActual == cancion.id && estado.reproduciendo }
-    }
+    val suena by remember(cancion.id, estado) { derivedStateOf { estado?.idActual == cancion.id } }
+    val reproduciendo by remember(cancion.id, estado) { derivedStateOf { suena && estado?.reproduciendo == true } }
     val colores = MaterialTheme.colorScheme
-
-    val resorte = spring<Dp>(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)
-    val grande = 26.dp
-    val chica = 6.dp
-    val arriba by animateDpAsState(
-        if (sonando) 44.dp else if (posicion == 0) grande else chica, resorte, label = "arriba"
-    )
-    val abajo by animateDpAsState(
-        if (sonando) 44.dp else if (posicion == total - 1) grande else chica, resorte, label = "abajo"
-    )
-    val separacion by animateDpAsState(if (sonando) 10.dp else 0.dp, resorte, label = "separacion")
-    // La píldora se encoge hacia adentro para que respire y destaque del grupo
-    val margenLateral by animateDpAsState(if (sonando) 26.dp else 12.dp, resorte, label = "margenLateral")
-    val rellenoVertical by animateDpAsState(if (sonando) 8.dp else 12.dp, resorte, label = "rellenoVertical")
-    val tamanoPortada by animateDpAsState(if (sonando) 44.dp else 52.dp, resorte, label = "tamanoPortada")
-    val esquinaPortada by animateDpAsState(if (sonando) 22.dp else 12.dp, resorte, label = "portada")
-    val fondo by animateColorAsState(
-        when {
-            seleccionado -> colores.secondaryContainer
-            sonando -> colores.primaryContainer
-            else -> colorFondo ?: colores.surfaceContainer
-        },
-        label = "fondoFila"
-    )
-    val textoPrincipal by animateColorAsState(
-        if (sonando) colores.onPrimaryContainer else colores.onSurface, label = "textoFila"
-    )
-    val textoSecundario by animateColorAsState(
-        if (sonando) colores.onPrimaryContainer.copy(alpha = 0.8f) else colores.onSurfaceVariant,
-        label = "texto2Fila"
-    )
-    val forma = RoundedCornerShape(topStart = arriba, topEnd = arriba, bottomStart = abajo, bottomEnd = abajo)
+    val forma = formaDeFila(suena, posicion, total)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            // coerceAtLeast: el resorte rebota y puede pasar por valores negativos un instante
-            .padding(horizontal = margenLateral.coerceAtLeast(0.dp), vertical = separacion.coerceAtLeast(0.dp))
+            .padding(horizontal = 12.dp)
             .presionable(
                 onClick = onClick,
                 escalaPresion = 0.97f,
                 forma = forma,
                 onLongClick = onMantener
             )
-            .background(fondo)
-            .padding(horizontal = 14.dp, vertical = rellenoVertical.coerceAtLeast(0.dp))
+            .background(fondoDeFila(suena, seleccionado, colorFondo ?: colores.surfaceContainer))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         numero?.let {
             Text(
-                "$it", color = textoSecundario, style = MaterialTheme.typography.titleMedium,
+                "$it", color = if (suena) colores.primary else colores.onSurfaceVariant, style = MaterialTheme.typography.titleMedium,
                 maxLines = 1, modifier = Modifier.widthIn(min = 22.dp)
             )
             Spacer(Modifier.width(10.dp))
         }
         Box {
-            Caratula(cancion.titulo, tamano = tamanoPortada, esquinas = esquinaPortada, id = cancion.id, resolucionMax = 144)
+            Caratula(cancion.titulo, tamano = 52.dp, esquinas = 12.dp, id = cancion.id, resolucionMax = 144)
             MarcaSeleccion(seleccionado, Modifier.align(Alignment.Center))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            // En la píldora (más pequeña) la letra también se hace más compacta
             TituloConExplicito(
                 cancion = cancion,
                 titulo = cancion.titulo,
-                color = textoPrincipal,
-                style = if (sonando) MaterialTheme.typography.labelLarge
-                else MaterialTheme.typography.bodyLarge,
-                fontWeight = if (sonando) FontWeight.Bold else FontWeight.Medium,
-                colorEtiqueta = textoSecundario
+                color = if (suena) colores.primary else colores.onSurface,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                colorEtiqueta = if (suena) colores.primary else colores.onSurfaceVariant
             )
             Text(
                 cancion.artista,
-                color = textoSecundario,
-                style = if (sonando) MaterialTheme.typography.labelSmall
-                else MaterialTheme.typography.bodyMedium,
-                maxLines = if (sonando) 1 else 2,
+                color = colores.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             EtiquetaOrigen(listOf(cancion))
         }
-        AnimatedVisibility(visible = sonando) {
-            BarrasEcualizador(
-                animando = reproduciendo,
-                color = colores.onPrimaryContainer,
-                modifier = Modifier
-                    .padding(start = 8.dp, end = 12.dp)
-                    .size(width = 18.dp, height = 18.dp)
-            )
-        }
-        if (favorito && !sonando) {
+        if (favorito) {
             Icon(
                 painterResource(R.drawable.ic_favorite),
                 contentDescription = "Favorita",
                 tint = colores.primary,
                 modifier = Modifier
-                    .padding(end = 10.dp)
+                    .padding(start = 8.dp)
                     .size(16.dp)
             )
         }
-        Icon(
-            painterResource(R.drawable.ic_play),
-            contentDescription = null,
-            tint = textoSecundario,
-            modifier = Modifier.size(24.dp)
-        )
+        Spacer(Modifier.width(8.dp))
+        BotonDePista(suena, reproduciendo, onReproducir = onClick, onAlternar = onAlternar)
     }
 }
 

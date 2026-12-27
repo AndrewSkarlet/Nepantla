@@ -162,7 +162,7 @@ class MainActivity : ComponentActivity() {
         )
         EscalaAnimaciones.leerSistema(this)
         setContent(composicionConEscala(window.decorView, lifecycle)) {
-            LaunchedEffect(PreferenciasVisuales.tema, PreferenciasVisuales.amoled, TemasUsuario.elegido) { prepararVentana(this@MainActivity) }
+            LaunchedEffect(modoEnUso(), PreferenciasVisuales.amoled, TemasUsuario.elegido) { prepararVentana(this@MainActivity) }
             NepantlaTheme {
                 NepantlaApp(estado, acciones)
                 CapaCambioDeTema()

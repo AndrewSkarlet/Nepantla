@@ -19,8 +19,14 @@ enum class ModoTema(val titulo: String) {
     fun oscuro(sistema: Boolean) = when (this) { DIA -> false; NOCHE -> true; AUTOMATICO -> sistema }
 }
 
+// El modo que manda: un tema que es siempre de noche va antes que el de Apariencia
+fun modoConTema(elegido: ModoTema, tema: TemaPropio?, claro: Boolean): ModoTema =
+    if (tema?.modo != ModoDeTema.NOCHE) elegido else if (claro) ModoTema.DIA else ModoTema.NOCHE
+
+fun modoEnUso(): ModoTema = modoConTema(PreferenciasVisuales.tema, TemasUsuario.elegido, TemasUsuario.claro)
+
 @Composable
-fun temaOscuro(): Boolean = PreferenciasVisuales.tema.oscuro(isSystemInDarkTheme())
+fun temaOscuro(): Boolean = modoEnUso().oscuro(isSystemInDarkTheme())
 
 // ¿El fondo es negro del todo? Con la portada detrás, el negro va debajo de ella, como en los demás modos
 fun fondoNegroPuro(oscuro: Boolean, amoled: Boolean, conPortada: Boolean): Boolean = oscuro && amoled && !conPortada
@@ -43,14 +49,14 @@ fun conNegro(e: ColorScheme, oscuro: Boolean, amoled: Boolean): ColorScheme = if
 // también acierta al abrirla con la app cerrada; antes sigue al sistema y se corrige aquí
 fun prepararVentana(activity: Activity) {
     val sistema = activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
-    val oscuro = PreferenciasVisuales.tema.oscuro(sistema)
+    val oscuro = modoEnUso().oscuro(sistema)
     val negro = PreferenciasVisuales.amoled
     activity.window.setBackgroundDrawable(ColorDrawable(
         if (oscuro && negro) 0xFF000000.toInt() else fondoDeTema(oscuro)?.toArgb() ?: if (oscuro) 0xFF111114.toInt() else 0xFFF6F5F8.toInt()
     ))
     if (Build.VERSION.SDK_INT >= 31) runCatching {
         activity.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(
-            when (PreferenciasVisuales.tema) {
+            when (modoEnUso()) {
                 ModoTema.DIA -> UiModeManager.MODE_NIGHT_NO
                 ModoTema.NOCHE -> UiModeManager.MODE_NIGHT_YES
                 ModoTema.AUTOMATICO -> UiModeManager.MODE_NIGHT_AUTO

@@ -90,6 +90,17 @@ class TemaPropioTest {
     }
 
     @Test
+    fun los_albumes_se_pueden_cambiar() {
+        val l = bien("tema { version: 1; modo: noche } álbum { portada: 5%; esquinas: 4; fondo: liso; título: izquierda; botones: círculo; filas: líneas; números: no; duración: sí } album { filas: x; color: #fff }")
+        assertEquals(AlbumTema(40, 4, FondoReproductorTema.LISO, TituloAlbumTema.IZQUIERDA, BotonesAlbumTema.CIRCULO, FilasAlbumTema.LINEAS, numeros = false, duracion = true), l.tema.album)
+        assertEquals(ModoDeTema.NOCHE, l.tema.modo)
+        assertEquals(listOf("album › filas", "album › color"), l.saltado)
+        // Cada variante, el suyo; los sencillos, como la app
+        assertEquals(3, VARIANTES.map { it.album }.filter { it.plano }.toSet().size)
+        assertTrue((TEMAS_DE_MUESTRA + TEMA_ZOE).all { it.album == AlbumTema() && it.modo == null })
+    }
+
+    @Test
     fun la_fuente_solo_puede_ser_una_huella() {
         for (mala in listOf("../../databases/x", "http://x/f.ttf", "AB".repeat(32), "ab".repeat(31))) assertEquals(listOf("letra › fuente"), bien(cabeza + "letra { fuente: \"$mala\" }").saltado)
         assertEquals("ab".repeat(32), bien(cabeza + "letra { fuente: ${"ab".repeat(32)} }").tema.fuente)

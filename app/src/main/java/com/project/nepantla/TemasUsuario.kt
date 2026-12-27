@@ -40,6 +40,10 @@ object TemasUsuario {
     var guardados by mutableStateOf<List<TemaPropio>>(emptyList())
         private set
 
+    // «Modo claro», para los temas que son siempre de noche
+    var claro by mutableStateOf(false)
+        private set
+
     private var prefs: SharedPreferences? = null
 
     fun iniciar(context: Context) {
@@ -47,6 +51,7 @@ object TemasUsuario {
         val p = context.getSharedPreferences("nepantla_temas", Context.MODE_PRIVATE)
         prefs = p
         guardados = leerGuardados(p.getString("guardados", null))
+        claro = p.getBoolean("claro", false)
         val clave = p.getString("elegido", null)
         elegido = todos().firstOrNull { it.clave == clave }
         FuentesTema.iniciar(context.applicationContext)
@@ -80,6 +85,11 @@ object TemasUsuario {
     fun elegir(t: TemaPropio?) {
         elegido = t
         prefs?.edit()?.putString("elegido", t?.clave.orEmpty())?.apply()
+    }
+
+    fun cambiarClaro(si: Boolean) {
+        claro = si
+        prefs?.edit()?.putBoolean("claro", si)?.apply()
     }
 
     // Lo agrega o cambia el que se llama igual. `antes`: el que se estaba editando, por si le cambiaron el nombre. false = ya no caben

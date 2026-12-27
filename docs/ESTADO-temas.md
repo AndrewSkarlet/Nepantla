@@ -51,6 +51,19 @@ Andrew, 27 de diciembre de 2026: Google Sans por defecto, la de uso libre, y des
   Clásico no tenía intensidades: «Fiel» es como era, y las otras dos cambian su saturación. Vibrante lleva las tres que ya había.
 - Con un tema puesto, esas opciones se apagan, y «Reiniciar tema» lo quita.
 
+## NepantlaFy oscuro, y los álbumes de cada variante (interfaz 0.20.0)
+
+Andrew, 27 de diciembre de 2026: NepantlaFy tiene que ser siempre negro, como la app original, con una opción para el modo claro; y los álbumes tienen que
+cambiar con cada variante, como en sus apps.
+
+- `modo: noche` en un tema: se ve oscuro aunque el teléfono esté de día. «Modo claro», en Apariencia y en Temas, lo pone claro; mientras tanto, Día, Noche y
+  Automático no responden. Solo lo lleva NepantlaFy.
+- La parte `album`: NepantlaFy, con un tono de la portada arriba, el título a la izquierda, el botón verde a la derecha y las canciones sin número;
+  NepantlaBuz, fondo liso, dos botones, números, duración y líneas; NepantlaMusic, portada grande al centro, dos botones grises y líneas.
+- Las listas cambian igual, y la página de un artista toma el fondo.
+- Se hicieron de memoria: en internet no se encontró una descripción completa de esas pantallas. **Falta que Andrew diga qué tanto se parecen.** El álbum de la Apple
+  Music de 2026 lleva detrás un color de la portada; NepantlaMusic lo lleva liso.
+
 ## Temas con JavaScript: evaluado, sin hacer
 
 La interfaz es nativa (Compose). No hay una página a la que aplicarle CSS o JavaScript: un programa solo podría cambiar lo que la app le ofrezca.

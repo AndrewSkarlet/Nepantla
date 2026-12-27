@@ -54,13 +54,17 @@ internal fun AjustesApariencia(onTemas: () -> Unit) {
     VistaPrevia()
 
     TituloSeccion("Tema")
+    val soloNoche = TemasUsuario.elegido?.modo == ModoDeTema.NOCHE
+    // Con un tema que es siempre de noche, esto se ve pero no responde: manda «Modo claro»
     GrupoConectado(
-        opciones = ModoTema.entries.map { it.titulo }, seleccion = visuales.tema.ordinal, fondoSinElegir = colorTarjeta(),
+        opciones = ModoTema.entries.map { it.titulo }, seleccion = modoEnUso().ordinal, fondoSinElegir = colorTarjeta(),
+        deshabilitadas = if (soloNoche) ModoTema.entries.indices.toSet() else emptySet(),
         onSeleccion = { visuales.cambiarTema(ModoTema.entries[it]) }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = MARGEN_DE_BLOQUE)
     )
     GrupoDeFilas {
         // De día no cambia nada
-        if (visuales.tema != ModoTema.DIA) fila("negro") {
+        if (soloNoche) fila("claro") { InterruptorModoClaro() }
+        if (modoEnUso() != ModoTema.DIA) fila("negro") {
             FilaInterruptor("Negro AMOLED", detalleNegroAmoled(visuales.fondoConPortada), visuales.amoled, icono = R.drawable.ic_moon) { visuales.cambiarAmoled(it) }
         }
         fila("fondo") {

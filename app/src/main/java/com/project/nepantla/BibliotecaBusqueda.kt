@@ -389,7 +389,8 @@ fun ResultadosBusqueda(
                     favorito = colecciones.esFavorito(c.id),
                     seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                     onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(rCanciones, i) },
-                    onMantener = { seleccion.mantener(claveCancion(c)) }
+                    onMantener = { seleccion.mantener(claveCancion(c)) },
+                    onAlternar = acciones.alternar
                 )
                 if (i < rCanciones.lastIndex) Spacer(Modifier.height(3.dp))
             }

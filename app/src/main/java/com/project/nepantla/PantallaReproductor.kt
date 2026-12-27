@@ -1072,15 +1072,23 @@ private fun BarraVolumen(volumen: Float, arrastrando: Boolean, onFijar: (Float) 
 // ---------- Lo que solo se ve con un tema (`reproductor` de un .neptema) ----------
 
 // Liso, o con un tono de la portada arriba que baja hasta el liso. El tono se ajusta hasta que el encabezado se lea
+// También el de un álbum. `corrido`: cuánto subió la lista (px); el tono sube con ella
 @Composable
-private fun FondoDeTema(id: Long?, liso: Color, degradado: Boolean, oscuro: Boolean) {
+internal fun FondoDeTema(id: Long?, liso: Color, degradado: Boolean, oscuro: Boolean, respaldo: ImageBitmap? = null, hasta: Float = 0.72f, corrido: () -> Float = { 0f }) {
     val context = LocalContext.current
-    val tonos by produceState<TonosPortada?>(null, id, degradado) { value = if (degradado) id?.let { tonosDePortada(context, it) } else null }
+    val tonos by produceState<TonosPortada?>(null, id, degradado, respaldo) {
+        value = if (!degradado) null else if (respaldo != null) tonosDe(respaldo) else id?.let { tonosDePortada(context, it) }
+    }
     val texto = MaterialTheme.colorScheme.onSurface.toArgb()
     val tono by animateColorAsState(
         tonos?.let { Color(tonoConTexto(lerp(it.superior, if (oscuro) Color.Black else Color.White, 0.25f).toArgb(), liso.toArgb(), texto)) } ?: liso, tween(500), label = "tonoDePortada"
     )
-    Box(Modifier.fillMaxSize().drawBehind { drawRect(Brush.verticalGradient(0f to tono, 0.72f to liso, 1f to liso)) })
+    Box(Modifier.fillMaxSize().drawBehind {
+        drawRect(liso)
+        val fin = size.height * hasta
+        val y = corrido()
+        if (y < fin) drawRect(Brush.verticalGradient(listOf(tono, liso), startY = -y, endY = fin - y))
+    })
 }
 
 @Composable
@@ -1249,7 +1257,10 @@ private fun TarjetaPanoramica(img: ImageBitmap) {
 private class TonosPortada(val superior: Color, val inferior: Color)
 
 private suspend fun tonosDePortada(context: Context, id: Long): TonosPortada? {
-    val mini = Caratulas.cargarMiniatura(context, id) ?: return null
+    return tonosDe(Caratulas.cargarMiniatura(context, id) ?: return null)
+}
+
+private suspend fun tonosDe(mini: ImageBitmap): TonosPortada? {
     return withContext(Dispatchers.Default) {
         try {
             var bmp = mini.asAndroidBitmap()
