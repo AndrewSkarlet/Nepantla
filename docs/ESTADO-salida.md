@@ -121,6 +121,10 @@ quien no toque nada no nota ningún cambio. Sin probar en un teléfono.
 5. Comparar con AAudio los efectos del teléfono (Dolby, ecualizador de la marca).
 6. Exportar un informe. Si dice `AUDIOTRACK_NO_ABRIO`, el motivo va al lado.
 
+**Por comprobar en un teléfono (27 dic 2026):** AudioTrack puede contar un corte falso al empezar cada canción. La pista arranca vacía, y la documentación de Android dice que así ya
+cuenta como sin datos. Con AudioTrack, tres canciones de principio a fin y «Exportar reporte»: si sale `SUBDESBORDAMIENTO_SISTEMA` al empezar cada una, hay que descontarlo. Mientras
+no se vea, no se cambia nada. Solo afectaría la cuenta, no el sonido.
+
 ## Fuentes
 
 - El audio de Android visto desde un reproductor: <https://nift4.org/2025/08/09/android-audio-stack-music-player/>
