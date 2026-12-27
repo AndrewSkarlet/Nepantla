@@ -212,6 +212,7 @@ jobs:
     needs: compilar
     if: ${{ !cancelled() && (inputs.corrida || needs.compilar.result == 'success') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       actions: read
       contents: read

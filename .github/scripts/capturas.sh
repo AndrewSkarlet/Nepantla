@@ -6,6 +6,9 @@ PAQUETE=com.project.nepantla
 SALIDA="${SALIDA:-${RUNNER_TEMP:-/tmp}/capturas}"; mkdir -p "$SALIDA"
 TEMAS="${TEMAS:-ninguno nepantlafy nepantlabuz nepantlamusic}"
 MUSICA=$(mktemp -d)
+# Si el emulador se cae, adb espera para siempre: con tope se termina y se dice
+adb() { timeout 60 adb "$@"; }
+vivo() { adb get-state > /dev/null 2>&1 || { echo "::error::Se cayó el emulador (no la app)"; tail -30 "${RUNNER_TEMP:-/tmp}/emulador.txt"; exit 1; }; }
 command -v ffmpeg > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1; }
 command -v ffmpeg > /dev/null || { echo "::error::Sin ffmpeg no hay capturas"; exit 1; }
 
@@ -26,6 +29,7 @@ adb shell content call --method scan_volume --uri content://media --arg external
 adb shell settings put system screen_off_timeout 1800000
 
 captura() {
+  vivo
   adb exec-out screencap -p > "$SALIDA/$1.png"
   ffmpeg -v error -i "$SALIDA/$1.png" -vf scale=420:-1 -q:v 5 -y "$SALIDA/$1.jpg"
   echo "INICIO_CAPTURA $1"; base64 -w 2000 "$SALIDA/$1.jpg"; echo "FIN_CAPTURA"
