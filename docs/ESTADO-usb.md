@@ -1,4 +1,4 @@
-# Estado de USB exclusivo (motor 0.37.1)
+# Estado de USB exclusivo (motor 0.38.0)
 
 Al **26 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Fuera de la RC, por decisión de Andrew (25 dic 2026). Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
 
@@ -14,6 +14,7 @@ Después: AudioTrack, DoP y UPnP/DLNA, cada uno con su plan.
 
 ## Decisiones de Andrew
 
+- **Botón de bit perfect** (26 dic 2026): enciende el USB exclusivo y deja todo en neutro. Qué hace y qué dice, abajo.
 - **Plan en cuatro bloques**, con su OK (24 dic 2026). La rama empezó al unirse `motor/dsp-64` a `main`.
 - **Los formatos se leen del DAC**, no van fijos en el código.
 - **Volumen seguro**: empieza bajo y nunca salta al máximo.
@@ -96,6 +97,16 @@ Motorola con el KT, Nepantla 0.8.0 Beta y motor 0.37.0:
 - **Ecualizador encendido y plano**: el motor lo salta y la música sale exacta, comprobado de punta a punta con una salida de mentira (`por_usb_un_ecualizador_encendido_y_plano_no_toca_nada`). Un preamp
   manual distinto de 0 dB sí la cambia. También la cambian el volumen parejo, el crossfeed, el crossfade, la velocidad, el tono, y remuestrear si el DAC no tiene la frecuencia.
 - Un corte se repetía en el registro de la canción siguiente si se abría otra sesión, como si fuera nuevo. Corregido en la 0.37.1.
+
+## Botón de bit perfect (interfaz 0.13.0)
+
+En Ajustes › Audio y salida. **Sin probar en un teléfono.**
+
+- Los ajustes no se borran ni se guardan cambiados: solo dejan de regir mientras está encendido. Siempre empieza apagado, como el USB exclusivo, y con el volumen bajo.
+- Si el modo exclusivo ya estaba encendido desde Depuración, al apagar bit perfect sigue encendido. Si lo encendió el botón, se suelta el DAC, con lo mismo de siempre en los MediaTek.
+- Core dice por cada canción si llega intacta (`cadena.cambios`). No llega: si el DAC no tiene su frecuencia o sus bits, si es DSD o de un formato con pérdida, si tiene más de dos canales, o si el volumen
+  lo tiene que bajar Nepantla.
+- Reemplaza el interruptor «Regla de BitPerfect (prueba)».
 
 ## Cómo suena (bloque 2)
 

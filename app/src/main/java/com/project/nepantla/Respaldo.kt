@@ -42,7 +42,7 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
     "nepantla_ajustes" to
         deTipo(
             TipoAjuste.SI_NO, "audioAvanzado", "volumenVisible", "portadaLigera", "remuestreo_empinado", "limitador_suave", AjustesAudio.CLAVE_AHORRO,
-            AjustesAudio.CLAVE_CROSSFADE_LINEAL, AjustesAudio.CLAVE_CROSSFADE_ALBUMES, AjustesAudio.CLAVE_BITPERFECT_PRUEBA, AjustesAudio.CLAVE_MANTENER_TONO,
+            AjustesAudio.CLAVE_CROSSFADE_LINEAL, AjustesAudio.CLAVE_CROSSFADE_ALBUMES, AjustesAudio.CLAVE_MANTENER_TONO,
             "negro_amoled", "fondo_con_portada", "animaciones", "mostrar_ajolote", "acepto_avanzado"
         ) +
         deTipo(TipoAjuste.ENTERO, "remuestreo_longitud_sinc", "frecuencia_salida", AjustesAudio.CLAVE_CROSSFADE) +

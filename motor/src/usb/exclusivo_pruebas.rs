@@ -273,6 +273,7 @@ fn si_el_dac_no_obedece_lo_baja_nepantla() {
     let (p, visto) = falso(false, usize::MAX);
     let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p).unwrap();
     assert_eq!(e.estado()["volumen_del_dac"], false);
+    assert!(e.baja_el_volumen());
     sonar(&e, 20_000);
     let v = visto.lock().unwrap();
     let tope = v.muestras.iter().map(|m| m.abs()).max().unwrap();
@@ -298,6 +299,7 @@ fn sube_despacio_y_baja_de_golpe() {
         pasos += 1;
     }
     assert_eq!(pasos, 40, "de −40 a 0: 1.6 segundos, y nunca más de 0");
+    assert!(!e.baja_el_volumen(), "lo baja el DAC");
     e.fijar_volumen(MUDO);
     e.ajustar_volumen();
     assert_eq!((visto.lock().unwrap().db[1], f64::from_bits(e.propio.load(Relaxed))), (-50 * 256, 0.0));

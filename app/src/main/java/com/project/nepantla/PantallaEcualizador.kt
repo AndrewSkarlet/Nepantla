@@ -166,7 +166,7 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
     // Mientras se ve: Core baja su búfer (el aviso vale 30 s) y se oye lo que se mueve
     val ciclo = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(ciclo) {
-        respuestaGlobal = MotorNepantla.fijarEcualizador(AjustesAudio.perfilEcualizador)
+        respuestaGlobal = AjustesAudio.fijarEcualizadorGlobal(AjustesAudio.perfilEcualizador)
         sondearMientrasVisible(ciclo, 10_000, alDejarDeVerse = { MotorNepantla.pantallaEcualizador(false); AlmacenEq.escuchar(null) }) { MotorNepantla.pantallaEcualizador(true) }
     }
     DisposableEffect(objetivo) { onDispose { AlmacenEq.escuchar(null) } }
@@ -235,6 +235,7 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
             val manda by produceState<EqDePista?>(null, pista, guardados, salida) { value = pista?.let { p -> AlmacenEq.enHilo { AlmacenEq.eqSinPrueba(context, p.contexto) } } }
             Nota(notaDeNivel(objetivo.nivel, destino, pista?.titulo, pista?.album, manda))
+            if (AjustesAudio.bitPerfect) Nota("Con bit perfect encendido el ecualizador no suena. Lo que cambies se guarda para cuando lo apagues.", MaterialTheme.colorScheme.error)
             error?.let { Nota(it, MaterialTheme.colorScheme.error) }
         }
 

@@ -210,7 +210,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // `yaSonaba`: se reabre la misma canción (otra salida, un ajuste). En Automático conserva su modo aunque la fila haya
     // cambiado: el volumen no salta a la mitad.
     private fun ganancia(el: Elemento, yaSonaba: Boolean = false): String {
-        val modo = AjustesAudio.modoRg.let { m ->
+        val modo = AjustesAudio.modoRgVigente.let { m ->
             if (m != ModoRg.AUTOMATICO) m
             else el.modoRg?.takeIf { yaSonaba } ?: modoAutomatico(aleatorio, lista.size, lista.indexOf(el)) { lista[it].item.lugarEnAlbum }.also { el.modoRg = it }
         }
@@ -243,7 +243,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // En hiloMotor. null si la base de los EQ no se pudo leer (entonces la pista va sin el campo
     // `eq`: Core usa su global, como antes del #4)
-    private fun eqDe(item: MediaItem): EqDePista? =
+    private fun eqDe(item: MediaItem): EqDePista? = if (AjustesAudio.bitPerfect) EqDePista.NINGUNO else
         runCatching { cacheEq.de(contextoEq(item)) }
             .onFailure { android.util.Log.w("NepantlaEq", "No se pudo calcular el EQ de la pista", it) }
             .getOrNull()
@@ -518,8 +518,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AjustesAudio.alCambiarSalida = { principal.post { if (!liberado) reaplicarConfiguracion("AJUSTE_SALIDA") } }
         // 0.16.0 #4D: perfiles o asignaciones de EQ cambiaron: la actual y la siguiente se recalculan
         AlmacenEq.alCambiar(oyenteEq)
-        // 0.23.0: el crossfade va en la petición de la siguiente: se vuelve a pedir. Con él cambia BitPerfect,
-        // que quita o devuelve un comando
+        // 0.23.0: el crossfade va en la petición de la siguiente: se vuelve a pedir
         AjustesAudio.alCambiarCrossfade = { principal.post { if (!liberado) { invalidateState(); repedirSiguiente() } } }
         Temporizador.alCambiarFinal = { principal.post { if (!liberado) repedirSiguiente() } }
         // 0.23.0: el motor ya cambió; aquí, la velocidad que ve Media3. Si «Seguir pista» deja de valer (o
@@ -1509,7 +1508,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // Todo lo que va en getState, menos la fila y la posición
     private fun restoDeAhora(estado: Int): List<Any?> =
-        listOf(AjustesAudio.bitPerfectPrueba, indice, playWhenReady, motivoPlayWhenReady, estado, modo, aleatorio, AjustesAudio.tempo, UsbDac.exclusivo, UsbDac.volumen)
+        listOf(AjustesAudio.bitPerfect, indice, playWhenReady, motivoPlayWhenReady, estado, modo, aleatorio, AjustesAudio.tempo, UsbDac.exclusivo, UsbDac.volumen)
 
     // 0 = no avanza. Recién saltada con crossfade, tampoco hasta que se oye
     private fun avanceDeAhora(estado: Int) =
@@ -1520,7 +1519,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     override fun getState(): State {
         candado.revisar(lista, indice)
         val usb = UsbDac.exclusivo != null
-        val comandos = Player.Commands.Builder().addAll(*comandosDelReproductor(AjustesAudio.bitPerfectPrueba))
+        val comandos = Player.Commands.Builder().addAll(*comandosDelReproductor(AjustesAudio.bitPerfect))
             .apply { if (usb) addAll(Player.COMMAND_GET_DEVICE_VOLUME, Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS, Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS) }.build()
         val playlist = lista.map {
             MediaItemData.Builder(it.uid)

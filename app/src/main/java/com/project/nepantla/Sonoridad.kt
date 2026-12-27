@@ -220,7 +220,7 @@ object Sonoridad {
     // ---------- Para el reproductor (hilo principal: solo memoria) ----------
 
     // Petición de ReplayGain de una pista: ajustes actuales y su análisis si lo hay
-    fun peticion(mediaId: Long?, album: String?, modo: ModoRg = AjustesAudio.modoRg): String =
+    fun peticion(mediaId: Long?, album: String?, modo: ModoRg = AjustesAudio.modoRgVigente): String =
         peticionGanancia(modo, AjustesAudio.preampRg, AjustesAudio.referenciaRg, analisisJson(mediaId, album),
             AjustesAudio.margenRemuestreo, AjustesAudio.limitadorSuave)
 

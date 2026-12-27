@@ -254,27 +254,38 @@ object AjustesAudio {
         private set
     var crossfadeRespetaAlbumes by mutableStateOf(true)
         private set
-    // TEMPORAL: la app aún no tiene un modo BitPerfect. Este interruptor solo prueba su regla: con él no
-    // hay crossfade (solo gapless), ni velocidad ni tono. El día que exista el modo, su valor sale de ahí (crossfadeMs)
-    var bitPerfectPrueba by mutableStateOf(false)
+    // ----- Bit perfect (BitPerfect.kt) -----
+    // Encendido, nada cambia las muestras: ni ecualizador, ni volumen parejo, ni crossfade, crossfeed, velocidad o tono. Los ajustes
+    // no se tocan, solo no rigen: al apagarlo vuelven como estaban. No se guarda: va con el USB exclusivo, que siempre empieza apagado
+    var bitPerfect by mutableStateOf(false)
         private set
+    // El volumen parejo que rige
+    val modoRgVigente: ModoRg get() = if (bitPerfect) ModoRg.APAGADO else modoRg
+
+    // Lo llama UsbDac, que después reabre la canción: ahí entran el volumen parejo y el ecualizador de cada una
+    fun fijarBitPerfect(valor: Boolean) {
+        if (valor == bitPerfect) return
+        bitPerfect = valor
+        MotorNepantla.fijarEcualizador(ecualizadorVigente())
+        aplicarCrossfade()
+        aplicarCrossfeed()
+        aplicarTempo()
+    }
+    private fun ecualizadorVigente() = if (bitPerfect) "" else perfilEcualizador
+
     // Lo que rige ahora, en ms
-    val crossfadeMs: Int get() = crossfadeVigenteMs(crossfadeS, bitPerfectPrueba)
+    val crossfadeMs: Int get() = crossfadeVigenteMs(crossfadeS, bitPerfect)
     // El reproductor vuelve a pedir la siguiente (su crossfade va en la petición)
     var alCambiarCrossfade: (() -> Unit)? = null
 
-    fun cambiarCrossfade(segundos: Int = crossfadeS, lineal: Boolean = crossfadeLineal, respetaAlbumes: Boolean = crossfadeRespetaAlbumes, bitPerfect: Boolean = bitPerfectPrueba) {
+    fun cambiarCrossfade(segundos: Int = crossfadeS, lineal: Boolean = crossfadeLineal, respetaAlbumes: Boolean = crossfadeRespetaAlbumes) {
         crossfadeS = segundos.coerceIn(0, CROSSFADE_MAXIMO_S)
         crossfadeLineal = lineal
         crossfadeRespetaAlbumes = respetaAlbumes
-        bitPerfectPrueba = bitPerfect
         prefs?.edit()?.putInt(CLAVE_CROSSFADE, crossfadeS)?.putBoolean(CLAVE_CROSSFADE_LINEAL, lineal)
-            ?.putBoolean(CLAVE_CROSSFADE_ALBUMES, respetaAlbumes)?.putBoolean(CLAVE_BITPERFECT_PRUEBA, bitPerfect)?.apply()
+            ?.putBoolean(CLAVE_CROSSFADE_ALBUMES, respetaAlbumes)?.apply()
         aplicarCrossfade()
         alCambiarCrossfade?.invoke()
-        // BitPerfect también anula el crossfeed, la velocidad y el tono
-        aplicarCrossfeed()
-        aplicarTempo()
     }
 
     fun aplicarCrossfade() = MotorNepantla.crossfade(crossfadeMs, crossfadeLineal)
@@ -292,14 +303,14 @@ object AjustesAudio {
     // También cada vez que se detecta la salida (DetectorSalida.detectar): al pasar de los audífonos a la bocina se quita solo
     fun aplicarCrossfeed(deteccion: DetectorSalida.Deteccion? = PropiedadesAudio.enCache("deteccion")) {
         val clave = Audifonos.salidaActual(deteccion)?.first
-        MotorNepantla.crossfeed(crossfeedVigente(crossfeed, clave, Audifonos.marca(clave), bitPerfectPrueba).ordinal)
+        MotorNepantla.crossfeed(crossfeedVigente(crossfeed, clave, Audifonos.marca(clave), bitPerfect).ordinal)
     }
 
     // ----- Velocidad y tono (0.23.0): la hoja del reproductor (HojaVelocidadTono) -----
     var tempoPedido by mutableStateOf(AjusteTempo())
         private set
     // Lo que rige ahora (con BitPerfect, normal)
-    val tempo: AjusteTempo get() = tempoVigente(tempoPedido, bitPerfectPrueba)
+    val tempo: AjusteTempo get() = tempoVigente(tempoPedido, bitPerfect)
     // El reproductor: velocidad que ve Media3 y, si cambia si la hay o no, el plan de salida
     var alCambiarTempo: ((antes: AjusteTempo, ahora: AjusteTempo) -> Unit)? = null
     private var tempoAplicado = AjusteTempo()
@@ -496,6 +507,8 @@ object AjustesAudio {
         val r = MotorNepantla.fijarEcualizador(perfil)
         if (r?.has("error") == true) return r
         perfilEcualizador = perfil
+        // Se guarda, pero no suena mientras dure
+        if (bitPerfect) MotorNepantla.fijarEcualizador("")
         prefs?.edit()?.putString(CLAVE_ECUALIZADOR, perfil)?.apply()
         return r
     }
@@ -506,7 +519,7 @@ object AjustesAudio {
 
     // Manda el perfil guardado al motor (al cargarse el motor o los ajustes; repetirlo no cambia nada)
     fun aplicarEcualizador() {
-        if (prefs != null && perfilEcualizador.isNotEmpty()) MotorNepantla.fijarEcualizador(perfilEcualizador)
+        if (prefs != null && ecualizadorVigente().isNotEmpty()) MotorNepantla.fijarEcualizador(ecualizadorVigente())
     }
 
     private var prefs: SharedPreferences? = null
@@ -537,14 +550,13 @@ object AjustesAudio {
         margenRemuestreo = redondearMargen(p.getFloat(CLAVE_MARGEN, MARGEN_PREDETERMINADO_DB.toFloat()).toDouble())
         limitadorSuave = p.getBoolean("limitador_suave", true)
         ahorro = p.getBoolean(CLAVE_AHORRO, false)
-        // Los dos interruptores temporales de DSD (0.20.0) los reemplaza «Ahorro»
-        p.edit().remove("dsd_ligero").remove("dsd_f32").apply()
+        // Los dos interruptores temporales de DSD (0.20.0) los reemplaza «Ahorro», y la regla de prueba, el botón de bit perfect
+        p.edit().remove("dsd_ligero").remove("dsd_f32").remove("bitperfect_prueba").apply()
         Audifonos.iniciar(context)
         crossfeed = NivelCrossfeed.desdeClave(p.getString(CLAVE_CROSSFEED, null))
         crossfadeS = p.getInt(CLAVE_CROSSFADE, 0).coerceIn(0, CROSSFADE_MAXIMO_S) // TEMPORAL (0.23.0)
         crossfadeLineal = p.getBoolean(CLAVE_CROSSFADE_LINEAL, false)
         crossfadeRespetaAlbumes = p.getBoolean(CLAVE_CROSSFADE_ALBUMES, true)
-        bitPerfectPrueba = p.getBoolean(CLAVE_BITPERFECT_PRUEBA, false)
         // Pasa por PerfilEq por si es uno de 10 bandas: Core ya solo lee 12. Uno que no se entienda va tal cual, y Core dice por qué
         perfilEcualizador = (p.getString(CLAVE_ECUALIZADOR, "") ?: "").let { t -> if (t.isBlank()) t else PerfilEq.desdeJson(t).valor?.aJson() ?: t }
         tempoPedido = AjusteTempo(p.getFloat(CLAVE_VELOCIDAD, 1f), p.getFloat(CLAVE_SEMITONOS, 0f), p.getBoolean(CLAVE_MANTENER_TONO, true)).acotado()
@@ -563,7 +575,6 @@ object AjustesAudio {
     // Antes era rg_modo: con otra clave, todos empiezan en Automático (decisión de Andrew, 26 dic 2026)
     const val CLAVE_RG_MODO = "replaygain_modo"
     const val CLAVE_CROSSFADE_ALBUMES = "crossfade_respeta_albumes"
-    const val CLAVE_BITPERFECT_PRUEBA = "bitperfect_prueba"
     // Velocidad y tono (0.23.0)
     const val CLAVE_VELOCIDAD = "velocidad"
     const val CLAVE_SEMITONOS = "tono_semitonos"

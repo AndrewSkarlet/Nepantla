@@ -92,7 +92,7 @@ object ReporteDepuracion {
             .put("margen_db", margenRemuestreo).put("limitador", limitadorSuave)
             .put("crossfade_ms", crossfadeMs).put("crossfade_respeta_albumes", crossfadeRespetaAlbumes).put("crossfeed", crossfeed.name)
             .put("velocidad", tempo.velocidad.toDouble()).put("semitonos", tempo.semitonos.toDouble())
-            .put("ahorro", ahorro).put("bitperfect_prueba", bitPerfectPrueba)
+            .put("ahorro", ahorro).put("bit_perfect", bitPerfect)
     }
 
     // Cuántos archivos de cada formato y si Core los lee: ni nombres ni carpetas

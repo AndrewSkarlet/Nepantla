@@ -82,6 +82,7 @@ fun AjustesAudioPestana() {
         TarjetaFuncion("Motor no disponible") { Text("Nepantla Core no se pudo cargar en este teléfono, así que no puede reproducir música.") }
         return
     }
+    TarjetaBitPerfect()
     if (simple) {
         Text(
             "Estás usando el motor nativo de Nepantla para escuchar tu música :)",
@@ -298,7 +299,7 @@ private fun CambioDeCancion(conDetalles: Boolean) {
         "Cambio de canción",
         when {
             segundos == 0 -> "Pasa a la siguiente sin silencios."
-            AjustesAudio.bitPerfectPrueba -> "La regla de BitPerfect (Motor y mezcla) la anula por ahora."
+            AjustesAudio.bitPerfect -> "No se mezclan mientras esté encendido bit perfect."
             else -> "El final de una canción se mezcla con el inicio de la otra."
         }
     ) {
@@ -340,15 +341,17 @@ internal fun DuracionDeMezcla(titulo: String, detalle: String? = null, minimo: I
     }
 }
 
+private const val SIN_VOLUMEN_PAREJO = "No se usa mientras esté encendido bit perfect."
+
 @Composable
 private fun VolumenParejo(simple: Boolean) {
     val modo = AjustesAudio.modoRg
-    if (simple) TarjetaFuncion("Volumen parejo", "Para que unas canciones no suenen mucho más fuerte que otras.") {
+    if (simple) TarjetaFuncion("Volumen parejo", if (AjustesAudio.bitPerfect) SIN_VOLUMEN_PAREJO else "Para que unas canciones no suenen mucho más fuerte que otras.") {
         // Encendido conserva «por álbum» o «por canción» si ya estaba así
         GrupoConectado(listOf("Encendido", "Apagado"), if (modo == ModoRg.APAGADO) 1 else 0, {
             if (it == 1) AjustesAudio.cambiarModoRg(ModoRg.APAGADO) else if (modo == ModoRg.APAGADO) AjustesAudio.cambiarModoRg(ModoRg.AUTOMATICO)
         }, fondoSinElegir = colorSobreTarjeta())
-    } else TarjetaFuncion("Volumen parejo", "${ayudaModoRg(modo)}. ReplayGain no modifica tus archivos.") { OpcionesReplayGain() }
+    } else TarjetaFuncion("Volumen parejo", "${if (AjustesAudio.bitPerfect) "$SIN_VOLUMEN_PAREJO " else ""}${ayudaModoRg(modo)}. ReplayGain no modifica tus archivos.") { OpcionesReplayGain() }
 }
 
 // También en Motor y mezcla (Avanzado)
@@ -376,7 +379,7 @@ private fun Crossfeed(salida: String?) {
     val marca = Audifonos.marca(clave)
     TarjetaFuncion(
         "Crossfeed para audífonos",
-        listOfNotNull(nivel.ayuda, textoCrossfeed(nivel, nombre, clave, marca, AjustesAudio.bitPerfectPrueba)).joinToString("\n")
+        listOfNotNull(nivel.ayuda, textoCrossfeed(nivel, nombre, clave, marca, AjustesAudio.bitPerfect)).joinToString("\n")
     ) {
         GrupoConectado(
             NivelCrossfeed.entries.map { it.titulo }, nivel.ordinal, { AjustesAudio.cambiarCrossfeed(NivelCrossfeed.entries[it]) }, fondoSinElegir = colorSobreTarjeta()

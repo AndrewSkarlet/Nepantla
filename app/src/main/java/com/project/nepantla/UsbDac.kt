@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -101,8 +102,25 @@ object UsbDac {
 
     private fun reproductor() = ReproductorNepantla.activo?.get()
 
-    // En el hilo principal
-    suspend fun entrar(c: Context) {
+    // Bit perfect encendió el modo exclusivo, así que al apagarlo también se suelta el DAC
+    private var porBitPerfect = false
+
+    // El botón de bit perfect: todo en neutro, y directo al DAC. En el hilo principal
+    suspend fun encenderBitPerfect(c: Context) {
+        if (exclusivo == null) entrar(c, conBitPerfect = true)
+        else if (!ocupado) { porBitPerfect = false; AjustesAudio.fijarBitPerfect(true); reproductor()?.alCambiarUsb() }
+    }
+
+    fun apagarBitPerfect() {
+        if (porBitPerfect && exclusivo != null) return salir()
+        AjustesAudio.fijarBitPerfect(false)
+        reproductor()?.alCambiarUsb()
+    }
+
+    // En el hilo principal. Salir de la pantalla no lo deja a medias: el DAC quedaría tomado sin que nadie lo soltara
+    suspend fun entrar(c: Context, conBitPerfect: Boolean = false) = withContext(NonCancellable) { tomarElDac(c, conBitPerfect) }
+
+    private suspend fun tomarElDac(c: Context, conBitPerfect: Boolean) {
         if (exclusivo != null || !turno.tryLock()) return
         ocupado = true
         aviso = null
@@ -123,6 +141,8 @@ object UsbDac {
             volumen = VOLUMEN_INICIAL
             ContextCompat.registerReceiver(app, t.oyente, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED), ContextCompat.RECEIVER_EXPORTED)
             exclusivo = nombre
+            porBitPerfect = conBitPerfect
+            if (conBitPerfect) AjustesAudio.fijarBitPerfect(true)
             DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_EXCLUSIVO", "$nombre: directo, ${formato?.let(::textoFormatoDac) ?: "formato desconocido"}")
             reproductor()?.alCambiarUsb()
         } finally {
@@ -196,6 +216,8 @@ object UsbDac {
                 if (avisar) alAvisar(t.dispositivo.deviceName, queja)
                 ocupado = false
                 if (conTurno) turno.unlock()
+                // Aquí y no antes: reabrir la canción con el DAC a medio soltar la mandaría a la bocina
+                AjustesAudio.fijarBitPerfect(false)
                 reproductor()?.alCambiarUsb()
             }
         }

@@ -299,6 +299,9 @@ impl Exclusivo {
 
     pub fn fijar_volumen(&self, cdb: i32) { self.objetivo.store(if cdb == MUDO { MUDO } else { cdb.clamp(PISO, 0) }, Relaxed); }
 
+    /// Lo que el DAC no baja lo baja Nepantla, y entonces la música ya no llega intacta
+    pub fn baja_el_volumen(&self) -> bool { f64::from_bits(self.propio.load(Acquire)) != 1.0 }
+
     /// Un paso hacia el volumen pedido. En su propio hilo: hablarle al DAC tarda
     fn ajustar_volumen(&self) {
         let _turno = self.turno_volumen.lock().unwrap_or_else(|x| x.into_inner());

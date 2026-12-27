@@ -174,6 +174,7 @@ entre los otros hilos con el mismo `Output devices`: suele ser el que dice `DEEP
 
 ## AudioTrack (0.34.6)
 
+- `cadena.cambios` (0.38.0): lista con lo que cambia la canción antes de llegar al DAC; vacía = llega intacta, null = no se sabe. Las claves, en `docs/CONTRATO_INTERFAZ.md`.
 - `backend` y `backend_salida` pueden decir `AUDIOTRACK`. `cadena.backend` y `cadena.mezclador_hz` son null si no hay salida abierta.
 - `AUDIOTRACK_NO_ABRIO` (`frecuencia`, `error`, `mensaje`): se eligió AudioTrack y no abrió; la sesión sale por AAudio. Con el error
   `AUDIOTRACK_FALLO_RECIENTE` no se intentó, porque falló sonando hace menos de 30 s.

@@ -1436,6 +1436,31 @@ impl Sesion {
         })
     }
 
+    /// Todo lo que Core le hizo a la pista que suena y cambia sus muestras. Vacío = sale exacta
+    fn cambios_de_core(&self, r: &InfoRemuestreo) -> Vec<&'static str> {
+        let actual = self.token_actual.load(Relaxed);
+        let dsp = self.eq_altero_pista.load(Relaxed);
+        [
+            (r.estado == "ACTIVO", "REMUESTREO"),
+            (r.salida_exacta == Some(false), "FORMATO"),
+            (r.rg_altera(), "VOLUMEN_PAREJO"),
+            (r.downmix, "CANALES"),
+            (dsp && r.crossfeed.is_some(), "CROSSFEED"),
+            (dsp && r.crossfeed.is_none(), "ECUALIZADOR"),
+            // Entró con crossfade: su principio sonó mezclado con otra
+            (self.mezcla_pista.load(Relaxed) == actual, "MEZCLA"),
+            (!self.tempo_dicho.lock().is_ok_and(|t| t.is_none_or(|t| t.0 != actual)), "VELOCIDAD_Y_TONO"),
+        ].into_iter().filter(|x| x.0).map(|x| x.1).collect()
+    }
+
+    /// 0.38.0: lo de Core, y lo que hay entre Core y el DAC. Solo se sabe que llega intacta si va directo por USB. None = aún no se sabe
+    fn cambios_hasta_el_dac(&self, r: Option<&InfoRemuestreo>, con_salida: bool) -> Option<Vec<&'static str>> {
+        let mut v = self.cambios_de_core(r.filter(|_| con_salida)?);
+        if self.backend() != Backend::Usb { v.push("ANDROID"); }
+        else if crate::usb::exclusivo::activo().is_some_and(|e| e.baja_el_volumen()) { v.push("VOLUMEN"); }
+        Some(v)
+    }
+
     /// 0.15.0 #5: la cadena real de la pista que suena, para la pestaña Audio: de dónde viene,
     /// cómo se remuestrea y con qué precisión, y en qué formato se pidió y se entrega la salida.
     /// La interfaz arma sus textos con esto (nada se afirma sin que lo diga el motor).
@@ -1472,6 +1497,7 @@ impl Sesion {
             "backend": salida.as_ref().map(|_| self.backend()),
             "mezclador_hz": salida.as_ref().and_then(|s| s.frecuencia_mezclador_sondeo),
             "salida_exacta": remuestreo.as_ref().and_then(|r| r.salida_exacta),
+            "cambios": self.cambios_hasta_el_dac(remuestreo.as_ref(), salida.is_some()),
         })
     }
 
@@ -1556,13 +1582,8 @@ impl Sesion {
             Some(d) => (d.origen.clone(), d.pcm.clone(), d.salida.clone(), d.conversiones.clone(), d.errores.clone(), d.limitaciones_extra.clone(), d.motivo.clone(), d.remuestreo.clone(), d.ecualizador.clone()),
             None => (None, None, None, vec![], vec![], vec![], None, None, None),
         };
-        // Sin remuestreo del motor y sin que el ecualizador tocara la pista que se decodifica
-        // Ni ReplayGain ni el downmix pueden haber cambiado la señal (0.19.0)
-        let bit_perfecta = remuestreo.as_ref().map(|r| r.estado != "ACTIVO" && r.salida_exacta != Some(false) && !self.eq_altero_pista.load(Relaxed)
-            && !r.rg_altera() && !r.downmix
-            // Entró con crossfade: su principio sonó mezclado con otra
-            && self.mezcla_pista.load(Relaxed) != self.token_actual.load(Relaxed)
-            && self.tempo_dicho.lock().is_ok_and(|t| t.is_none_or(|t| t.0 != self.token_actual.load(Relaxed))));
+        // Lo que pase después de Core (Android, el volumen) no cuenta aquí: `cambios_hasta_el_dac` sí lo dice
+        let bit_perfecta = remuestreo.as_ref().map(|r| self.cambios_de_core(r).is_empty());
         let dsp = SeccionDsp::de(ecualizador.as_ref(), remuestreo.as_ref().map(|r| r.modulos_dsp()).unwrap_or_default());
         let mut limitaciones = informe::limitaciones_base();
         limitaciones.extend(extra);

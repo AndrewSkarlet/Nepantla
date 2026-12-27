@@ -35,7 +35,7 @@ fun crossfeedVigente(nivel: NivelCrossfeed, clave: String?, marca: Boolean?, bit
 // Por qué suena o no ahora. null = apagado, nada que explicar
 fun textoCrossfeed(nivel: NivelCrossfeed, salida: String?, clave: String?, marca: Boolean?, bitPerfect: Boolean): String? = when {
     nivel == NivelCrossfeed.APAGADO -> null
-    bitPerfect -> "La regla de BitPerfect (Motor y mezcla) lo anula por ahora."
+    bitPerfect -> "No se usa mientras esté encendido bit perfect."
     clave == null -> "Pon una canción para saber por dónde suena."
     esAudifonos(clave, marca) -> "Se aplica ahora en ${salida ?: "esta salida"}."
     else -> "No se aplica en ${salida ?: "esta salida"}: no está marcada como audífonos."

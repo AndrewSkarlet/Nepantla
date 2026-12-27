@@ -498,10 +498,10 @@ fun HojaVelocidadTono(onCerrar: () -> Unit) {
     }
     HojaConTitulo("Velocidad y tono", onCerrar = onCerrar, abajo = 12.dp) {
         // Con BitPerfect las muestras no se tocan: los controles se ven atenuados y no responden
-        val bloqueado = AjustesAudio.bitPerfectPrueba
+        val bloqueado = AjustesAudio.bitPerfect
         if (bloqueado) {
             Text(
-                "Con BitPerfect la música sale sin tocar: no se aplican ni la velocidad ni el tono.",
+                "Con bit perfect encendido la música sale sin tocar: no se aplican ni la velocidad ni el tono.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier

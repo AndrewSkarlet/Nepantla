@@ -116,6 +116,8 @@ Mientras tanto, la salida sigue como está: por el mezclador, a su frecuencia.
 
 # 3 · Modo BitPerfect
 
+**Hecho en la interfaz 0.13.0**: un botón que lo une al USB exclusivo (`docs/ESTADO-usb.md`). Lo de abajo es lo que se pensaba antes.
+
 La app no tiene ese modo: «BitPerfect» es solo un texto. La regla acordada (con él se anulan el crossfade, la
 velocidad y el tono) ya está hecha y se prueba con un interruptor temporal (`bitperfect_prueba`). Falta decidir
 **qué lo activa**: un modo nuevo en Ajustes, o que la app lo deduzca cuando la canción sale sin tocar. Con lo
