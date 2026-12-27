@@ -141,10 +141,40 @@ class Nodo(
     }
 
     // El interruptor de todo. Apagado no se olvida nada: al encenderlo, cada uno vuelve a su papel
-    fun encender(si: Boolean) = ajustar { despierta(); datos = datos.copy(encendida = si) }
+    fun encender(si: Boolean) {
+        if (!si) terminarFiesta()
+        ajustar { despierta(); datos = datos.copy(encendida = si) }
+    }
     fun compartir(si: Boolean) = ajustar { despierta(); datos = datos.copy(compartir = si, encendida = datos.encendida || si) }
     fun dejarControlar(si: Boolean) = ajustar { despierta(); datos = datos.copy(controlable = si, encendida = datos.encendida || si) }
     fun soloCompartir(si: Boolean) = ajustar { datos = datos.copy(soloCompartir = si) }
+
+    // ----- La fiesta (Fiesta.kt) -----
+
+    // A los que sacó el anfitrión: con el mismo código no vuelven a entrar a esta
+    private val sacados = HashSet<String>()
+
+    fun empezarFiesta() = ajustar { despierta(); sacados.clear(); datos = datos.copy(fiesta = true, encendida = true) }
+
+    fun terminarFiesta() {
+        if (synchronized(this) { !datos.fiesta }) return
+        decirATodos("fiesta_fin") { Permiso.FIESTA in it.leDejo }
+        ajustar { datos = datos.copy(fiesta = false).sinInvitados() }
+    }
+
+    fun sacarDeFiesta(id: String) {
+        decirATodos("fiesta_fin") { it.id == id }
+        ajustar { sacados += id; datos = datos.sinInvitados { it.id == id } }
+    }
+
+    // El invitado se va
+    fun salirDeFiesta() {
+        decirATodos("fiesta_salgo") { Permiso.FIESTA in it.quiero }
+        ajustar { datos = datos.sinAnfitriones() }
+    }
+
+    private fun decirATodos(que: String, cuales: (Emparejado) -> Boolean) =
+        synchronized(this) { conectados.filterKeys { id -> datos[id]?.let(cuales) == true }.values.map { it.conexion } }.forEach { it.avisar(que) }
 
     // Ya no le dejo
     fun quitar(id: String, p: Permiso) = ajustar { datos = datos.cambiar(id) { it.copy(leDejo = it.leDejo - p) } }
@@ -204,7 +234,7 @@ class Nodo(
             almacen.guardar(datos)
             val activo = datos.activo && !cerrado && !descansa
             if (activo && servidor == null) escuchar() else if (!activo) { servidor?.let { runCatching { it.close() } }; servidor = null }
-            for ((p, si) in listOf(Permiso.BIBLIOTECA to datos.compartir, Permiso.CONTROL to datos.controlable).map { it.first to (it.second && activo) })
+            for ((p, si) in listOf(Permiso.BIBLIOTECA to datos.compartir, Permiso.CONTROL to datos.controlable, Permiso.FIESTA to datos.fiesta).map { it.first to (it.second && activo) })
                 if (!si) codigos.remove(p) else if (p !in codigos) codigos[p] = CodigoEmparejar()
             val anuncio = servidor?.let { Anuncio(identidad.id, limpiarNombre(entorno.nombre()), it.localPort, codigos.isNotEmpty()) }
             if (anuncio != anunciado) {
@@ -263,6 +293,8 @@ class Nodo(
     private fun querer(id: String, p: Permiso) {
         // Se controla un solo teléfono a la vez
         if (p == Permiso.CONTROL) datos = datos.copy(emparejados = datos.emparejados.map { it.copy(quiero = it.quiero - p) })
+        // Y se está en una sola fiesta
+        if (p == Permiso.FIESTA) datos = datos.sinAnfitriones { it.id != id }
         datos = datos.cambiar(id) { it.copy(quiero = it.quiero + p) }
     }
 
@@ -296,7 +328,8 @@ class Nodo(
 
     // Buscar sin fin a quien ya se fue gasta batería en los dos. Si se despidió y no se espera a ningún otro, se deja casi enseguida
     private fun yaEsperoBastante(): Boolean {
-        if (descansa || cerrado || !datos.activo || mirando || emparejando > 0 || conectados.isNotEmpty()) return false
+        // Una fiesta espera invitados hasta que la terminan (ControlFiesta la termina si no viene nadie en horas)
+        if (descansa || cerrado || !datos.activo || datos.fiesta || mirando || emparejando > 0 || conectados.isNotEmpty()) return false
         val limite = if (seDespidio && datos.emparejados.none { datos.quieroDe(it).isNotEmpty() }) TRAS_DESPEDIRSE_MS else SIN_NADIE_MS
         return reloj() - sinNadieDesde > limite
     }
@@ -693,7 +726,7 @@ class Nodo(
 
     private fun emparejarComoServidor(a: Abierta, m: JSONObject, permiso: Permiso, metodo: Metodo, no: (String, Int?) -> Unit) {
         val codigo = synchronized(this) {
-            if (datos[a.id] == null && datos.emparejados.size >= DatosRed.MAXIMO_EMPAREJADOS) null else codigos[permiso]
+            if (datos[a.id] == null && datos.emparejados.size >= DatosRed.MAXIMO_EMPAREJADOS || permiso == Permiso.FIESTA && a.id in sacados) null else codigos[permiso]
         } ?: return no("CERRADO", null)
         val x = IntercambioJpake(identidad.id, a.id, codigo.secreto(metodo))
         a.mandar(JSONObject().put("ok", true).put("nombre", limpiarNombre(entorno.nombre())).put("r1", x.ronda1()))
@@ -719,8 +752,10 @@ class Nodo(
         registrar(a, saliente = false, null)
     }
 
-    // Un código sirve para un intento, salga bien o mal. Un QR, hasta que alguien se conecta
-    private fun gastar(p: Permiso, usado: CodigoEmparejar) = ajustar { if (codigos[p] === usado) codigos[p] = CodigoEmparejar() }
+    // Un código sirve para un intento, salga bien o mal. Un QR, hasta que alguien se conecta.
+    // El de una fiesta es para todos los invitados y dura lo que ella: si cambiara, la invitación que ya se mandó no serviría. Adivinarlo sigue
+    // costando lo mismo, porque los intentos están contados (LimiteDeIntentos)
+    private fun gastar(p: Permiso, usado: CodigoEmparejar) = ajustar { if (p != Permiso.FIESTA && codigos[p] === usado) codigos[p] = CodigoEmparejar() }
 
     // ---------- Conectados ----------
 
@@ -739,6 +774,9 @@ class Nodo(
             when (que) {
                 "estado" -> recibirEstado(c, datos)
                 "olvidar" -> { ajustar { this@Nodo.datos = this@Nodo.datos.sin(c.idRemoto) }; c.cerrar() }
+                // La fiesta de ese teléfono terminó (o me sacó), o se va un invitado de la de aquí
+                "fiesta_fin" -> ajustar { this@Nodo.datos = this@Nodo.datos.sinAnfitriones { it.id == c.idRemoto } }
+                "fiesta_salgo" -> ajustar { this@Nodo.datos = this@Nodo.datos.sinInvitados { it.id == c.idRemoto } }
                 // Los de las funciones llevan un punto: «control.estado»
                 else -> if ('.' in que) this@Nodo.alAvisar(c.idRemoto, que, datos)
             }
@@ -765,6 +803,8 @@ class Nodo(
             datos = datos.cambiar(c.idRemoto) { e ->
                 e.copy(nombre = limpiarNombre(j.opt("nombre") as? String, e.nombre), meDeja = r.deja, direcciones = (listOfNotNull(sitio) + e.direcciones).distinct().take(4))
             }
+            // Su fiesta terminó mientras este no estaba
+            if (Permiso.FIESTA !in r.deja) datos = datos.sinAnfitriones { it.id == c.idRemoto }
         }
     }
 
