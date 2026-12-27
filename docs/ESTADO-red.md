@@ -200,6 +200,10 @@ A suena y B controla, **sin** compartir la biblioteca.
   canción recién cortada la conexión llama ya.
 - **Al desconectarse seguía buscando sin fin** (27 dic 2026, Andrew), con su notificación. Ahora descansa (`Nodo.SIN_NADIE_MS`). Comprobado en la PC.
 
+- **Tenía el álbum y le salían las del otro teléfono** (27 dic 2026, Andrew). Juntar repetidas existía desde el 24 de diciembre, pero pedía el título, el artista y el
+  álbum escritos casi igual, y no veía los discos en un solo archivo. Corregido y comprobado en la PC con datos inventados; no se sabe cuál de los casos era el suyo.
+  El registro dice cuántas juntó: `Biblioteca: … repetidas`, con la etiqueta `NepantlaRed`.
+
 ## Pendientes
 
 Anotados por Andrew el 24 dic 2026.
@@ -244,8 +248,11 @@ Anotados por Andrew el 24 dic 2026.
 - **Tras 5 minutos sin nadie, un teléfono deja de contestar**: para que el otro lo encuentre hay que abrir Nepantla en él.
 - **Un teléfono ya emparejado que se soltó** aparece en la lista: al tocarlo la pantalla pide el código, pero entra con cualquiera,
   porque ya se conoce su llave. Para quitarle el paso está «Olvidar».
-- **Repetidas: salen una vez si son del mismo álbum**, con el mismo título y artista y hasta 2 s de diferencia. En otro álbum (un sencillo, un
-  recopilatorio) salen las dos, para no dejar huecos.
+- **Repetidas: salen una vez si son del mismo álbum**, con el mismo título y artista. No cuentan acentos, signos, la edición («Deluxe», «Remaster») ni el
+  número escrito en el título. Hasta 2 s de diferencia, o 10 s si es la misma pista. En otro álbum (un sencillo, un recopilatorio) salen las dos, para no
+  dejar huecos.
+- **Repetidas: un disco en un solo archivo** del otro teléfono no sale si aquí están sus canciones y juntas duran lo mismo. Al revés, sus pistas separadas aquí
+  por un `.cue` o una ISO cuentan como canciones.
 - **Repetidas: la huella de audio** solo se calcula con el teléfono cargando, y solo de las que se parecen. Mientras falta, la canción sale una vez y suena
   la de aquí; pero no se cambia por la del otro, ni con «Preferir la mejor», hasta estar seguros. El mismo archivo en los dos no la necesita.
 - **Repetidas: con «Preferir la mejor»**, si la del otro no llega, suena la de aquí desde donde iba.

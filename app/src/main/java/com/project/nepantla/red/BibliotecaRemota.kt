@@ -306,9 +306,12 @@ class BibliotecaRemota(
     private fun publicar() {
         // Lo de aquí, contado igual que lo de los demás
         val l = repositorio.propia.value
-        val porId = l?.canciones?.associateBy { it.id.toString() }.orEmpty()
+        // Con las pistas de los discos en un solo archivo (.cue, ISO): el otro puede tener ese disco en canciones
+        val pistas = l?.cue.orEmpty().flatMap { it.pistas }
+        val porId = (l?.canciones.orEmpty() + pistas).associateBy { it.id.toString() }
+        val virtuales = pistas.mapTo(HashSet()) { it.id }
         val detalles = if (mostradas.isEmpty()) emptyMap() else BibliotecaCompartida.fuente(app).detalles()
-        val propias = porId.values.map { c -> fichaDeBiblioteca(c, detalles[c.id]?.let { Detalles(it.genero, it.formato, it.frecuencia, it.bits, it.tamano, it.modificado, it.extension) }) }
+        val propias = porId.values.map { c -> fichaDeBiblioteca(c, detalles[UrisCanciones.archivoDe(c.id)]?.let { Detalles(it.genero, it.formato, it.frecuencia, it.bits, if (c.id in virtuales) 0 else it.tamano, it.modificado, it.extension) }) }
         val remotas = mostradas.values.flatMap { m -> m.fichas.map { CopiaRemota(m.id, it) } }
         val huellas = HashMap<String, IntArray?>()
         val huellasDeAqui by lazy { BibliotecaCompartida.fuente(app).tablas.analisis(ClaseAnalisis.HUELLA) }
@@ -342,9 +345,10 @@ class BibliotecaRemota(
             val id = canciones[r.first]?.get(r.second)?.id ?: continue
             // Con su propio id (una lista puede tener las dos), pero suena el archivo de aquí
             val suya = remota(CopiaRemota(r.first, j.copias.first { it.remota.telefono == r.first && it.remota.ficha.id == r.second }.remota.ficha))
-            alias[id] = j.propia?.let { p -> porId[p.id]?.let { suya.copy(uri = it.uri) } } ?: suya.also { nuevos[id] = mostradas.getValue(r.first).nombre }
+            alias[id] = j.propia?.let { p -> porId[p.id]?.let { suya.copy(uri = it.uri, tramo = it.tramo) } } ?: suya.also { nuevos[id] = mostradas.getValue(r.first).nombre }
             eleccion[id] = Eleccion(j, conectados)
         }
+        for ((t, id) in plan.discos) canciones[t]?.get(id)?.let { alias[it.id] = it; nuevos[it.id] = mostradas.getValue(t).nombre }
 
         // Solo se van las de un teléfono que se fue: una repetida que deja de salir sigue sonando
         val seFueron = idsDeQuien.keys - deQuien.keys
@@ -362,7 +366,7 @@ class BibliotecaRemota(
             // Si vuelve mientras termina la que suena, se queda
             ReproductorNepantla.activo?.get()?.quitarDeLaFila { i -> esUriRemota(i.localConfiguration?.uri) && i.mediaId.toLongOrNull().let { it in seFueron && it !in idsDeQuien } }
         }
-        Log.i(TAG, "Biblioteca: ${propias.size} de aquí, ${remotas.size} de otros, ${plan.ocultas.size} repetidas, ${plan.dudosas.size} sin confirmar, ${hay.size} mejores allá")
+        Log.i(TAG, "Biblioteca: ${propias.size} de aquí, ${remotas.size} de otros, ${plan.ocultas.size + plan.discos.size} repetidas, ${plan.dudosas.size} sin confirmar, ${hay.size} mejores allá")
         pedirHuellas(plan)
         mirarLasDeAqui(l)
     }
@@ -385,7 +389,8 @@ class BibliotecaRemota(
             } catch (e: Exception) { Log.i(TAG, "Sin huellas por ahora: ${e.message}") }
             if (llegaron) m.huellas = leerHuellas(t)
         }
-        val deAqui = plan.dudosas.map { it.first.id.toLong() }.toSet()
+        // De un trozo de archivo no se saca huella
+        val deAqui = plan.dudosas.map { it.first.id.toLong() }.filterTo(HashSet()) { UrisCanciones.archivoDe(it) == it }
         porHuella.addAll(deAqui - BibliotecaCompartida.fuente(app).tablas.huellasDe(deAqui).keys)
         seguirConHuellas()
         if (llegaron) enHilo { publicar() }
