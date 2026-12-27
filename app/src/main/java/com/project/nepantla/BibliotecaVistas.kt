@@ -302,6 +302,8 @@ fun ListaArtistas(
 
 // ---------- Tarjetas pegadas (artistas y resultados de búsqueda) ----------
 
+fun textoCanciones(n: Int) = "$n ${if (n == 1) "canción" else "canciones"}"
+
 fun textoPistas(n: Int) = "$n ${if (n == 1) "pista" else "pistas"}"
 
 // Letra que encabeza un grupo de tarjetas

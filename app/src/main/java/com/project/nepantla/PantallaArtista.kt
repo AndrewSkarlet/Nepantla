@@ -389,7 +389,7 @@ fun PantallaCancionesDeArtista(
                 Spacer(Modifier.width(14.dp))
                 Column {
                     Text(artista.nombre, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${todas.size} canciones", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(textoCanciones(todas.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

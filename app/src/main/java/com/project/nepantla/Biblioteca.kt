@@ -189,20 +189,9 @@ internal fun Modifier.rellenoSuperiorVariable(arriba: Density.() -> Dp): Modifie
         layout(p.width, restricciones.constrainHeight(p.height + t)) { p.placeRelative(0, t) }
     }
 
-internal const val VISTA_FAVORITOS = "fav"
-internal const val VISTA_LISTAS = "listas"
 internal const val PREFIJO_LISTA = "lista:"
 internal const val PREFIJO_ALBUM = "album:"
-internal const val VISTA_AUDIOLIBROS = "audiolibros"
-internal const val VISTA_RECIENTES = "recientes"
 
-// Cuántas se agregaron en los últimos `dias` (para la burbuja de Recientes)
-fun agregadasEnDias(canciones: List<Cancion>, dias: Int, ahoraS: Long): Int =
-    canciones.count { ahoraS - it.fechaAgregada in 0..dias * 86_400L }
-
-// «Recién agregados»: la más nueva primero (por la fecha de agregado; empate por título)
-fun recienAgregadas(canciones: List<Cancion>): List<Cancion> =
-    canciones.sortedWith(compareByDescending<Cancion> { it.fechaAgregada }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.titulo })
 internal const val PREFIJO_ARTISTA = "artista:"
 internal const val PREFIJO_CANCIONES_ARTISTA = "cancionesArtista:"
 
@@ -282,7 +271,6 @@ fun PantallaBiblioteca(
     var listaDelMenu by remember { mutableStateOf<String?>(null) }
     // Canciones (por ejemplo, un álbum completo) que se van a mandar a una lista
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
-    var creandoListaVacia by remember { mutableStateOf(false) }
 
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
@@ -429,8 +417,7 @@ fun PantallaBiblioteca(
     // Con una sub-vista abierta, "atrás" la cierra primero (aunque se haya abierto desde
     // la búsqueda: al volver, la búsqueda sigue con sus resultados)
     AtrasEnPestana(enabled = subVista != null) {
-        // Una lista abierta desde «Listas» regresa a «Listas»; desde la búsqueda, a los resultados
-        if (subVista?.startsWith(PREFIJO_LISTA) == true && !buscando) subVista = VISTA_LISTAS else regresar()
+        regresar()
     }
     // Va después de los anteriores: con una selección abierta, «atrás» la cierra primero
     AtrasEnPestana(enabled = seleccion.activa) { seleccion.salir() }
@@ -476,33 +463,6 @@ fun PantallaBiblioteca(
     // que dibuja su fondo detrás de ella (de borde a borde)
     Box(Modifier.fillMaxSize()) {
     when {
-        vista == VISTA_FAVORITOS -> VistaCanciones(
-            titulo = "Favoritos",
-            lista = remember(canciones, colecciones.favoritos) { canciones.filter { colecciones.esFavorito(it.id) } },
-            vacio = "Mantén presionada una canción para agregarla a favoritos",
-            acciones = acciones,
-            onAtras = { regresar() },
-            onMantener = { abrirMenu(it, null) }
-        )
-
-        vista == VISTA_RECIENTES -> VistaCanciones(
-            titulo = "Recién agregados",
-            lista = remember(canciones) { recienAgregadas(canciones) },
-            vacio = "Todavía no hay canciones",
-            acciones = acciones,
-            onAtras = { regresar() },
-            onMantener = { abrirMenu(it, null) }
-        )
-
-        vista == VISTA_AUDIOLIBROS -> VistaCanciones(
-            titulo = "Audiolibros",
-            lista = audiolibros,
-            vacio = "No encontré audiolibros. Android reconoce como audiolibro los archivos marcados así (por ejemplo, .m4b).",
-            acciones = acciones,
-            onAtras = { regresar() },
-            onMantener = { abrirMenu(it, null) }
-        )
-
         vista != null && vista.startsWith(PREFIJO_ALBUM) -> {
             val clave = vista.removePrefix(PREFIJO_ALBUM)
             val grupo = albumesBase.firstOrNull { it.clave == clave }
@@ -551,15 +511,6 @@ fun PantallaBiblioteca(
             )
         }
 
-        vista == VISTA_LISTAS -> VistaListas(
-            colecciones = colecciones,
-            porId = porId,
-            acciones = acciones,
-            onAbrir = { subVista = PREFIJO_LISTA + it },
-            onNueva = { creandoListaVacia = true },
-            onAtras = { regresar() }
-        )
-
         vista != null && vista.startsWith(PREFIJO_LISTA) -> {
             val nombre = vista.removePrefix(PREFIJO_LISTA)
             VistaDeLista(
@@ -567,7 +518,7 @@ fun PantallaBiblioteca(
                 porId = porId,
                 colecciones = colecciones,
                 acciones = acciones,
-                onAtras = { if (buscando) regresar() else subVista = VISTA_LISTAS },
+                onAtras = { regresar() },
                 onAnadirALista = { anadiendoALista = it },
                 onMantener = { playlistDelMenu = nombre; abrirMenu(it, nombre.takeUnless { n -> n.startsWith(PREFIJO_AUTO) }) },
                 onRenombrada = { subVista = PREFIJO_LISTA + it }
@@ -688,18 +639,6 @@ fun PantallaBiblioteca(
 
     anadiendoALista?.let { grupo ->
         AnadirALista(grupo, colecciones) { anadiendoALista = null }
-    }
-
-    if (creandoListaVacia) {
-        DialogoNuevaLista(
-            onCerrar = { creandoListaVacia = false },
-            onCrear = { nombre ->
-                if (!colecciones.crearLista(nombre)) {
-                    Toast.makeText(context, "Ya existe una lista con ese nombre", Toast.LENGTH_SHORT).show()
-                }
-                creandoListaVacia = false
-            }
-        )
     }
 }
 

@@ -256,7 +256,7 @@ fun VistaListas(
                     val ids = colecciones.listas[nombre] ?: emptyList()
                     CuadroLista(
                         nombre = nombre,
-                        detalle = "${ids.size} canciones",
+                        detalle = textoCanciones(ids.size),
                         personalizada = personalizada(nombre),
                         idPortada = rememberPrimeraDeLista(nombre, ids, porId, colecciones.orden(nombre)),
                         icono = R.drawable.ic_playlist,
@@ -436,7 +436,7 @@ private fun rememberExportarLista(nombre: String): (List<Cancion>) -> Unit {
         val canciones = pendiente
         if (uri != null) alcance.launch {
             val bien = canciones.isNotEmpty() && withContext(Dispatchers.IO) { exportarLista(context, uri, canciones) }
-            Toast.makeText(context, if (bien) "«$nombre» exportada: ${canciones.size} canciones" else "No se pudo guardar la lista", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, if (bien) "«$nombre» exportada: ${textoCanciones(canciones.size)}" else "No se pudo guardar la lista", Toast.LENGTH_LONG).show()
         }
     }
     return { canciones -> pendiente = canciones; elegir.launch(archivoDeLista(nombre)) }

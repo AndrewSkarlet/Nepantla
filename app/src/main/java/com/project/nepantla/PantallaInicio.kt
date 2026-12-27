@@ -459,7 +459,7 @@ private fun FilaDePlaylists(armadas: Map<PlaylistAutomatica, List<Cancion>>, onA
                     Spacer(Modifier.height(8.dp))
                     Text(playlist.titulo, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
                     Text(
-                        "${canciones.size} canciones", style = MaterialTheme.typography.bodySmall,
+                        textoCanciones(canciones.size), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                         modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp)
                     )

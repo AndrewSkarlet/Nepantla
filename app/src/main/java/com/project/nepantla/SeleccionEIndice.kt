@@ -381,13 +381,15 @@ fun BoxScope.PanelSeleccionCanciones(
                 seleccion.salir()
             },
             onReproducirSiguiente = {
-                acciones.reproducirSiguiente(elegidas())
-                Toast.makeText(context, acciones.avisoDeSiguiente(varias = true), Toast.LENGTH_SHORT).show()
+                val lista = elegidas()
+                acciones.reproducirSiguiente(lista)
+                Toast.makeText(context, acciones.avisoDeSiguiente(varias = lista.size > 1), Toast.LENGTH_SHORT).show()
                 seleccion.salir()
             },
             onAgregarAFila = {
-                acciones.agregarAFila(elegidas())
-                Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
+                val lista = elegidas()
+                acciones.agregarAFila(lista)
+                Toast.makeText(context, if (lista.size == 1) "Agregada a la fila" else "Agregadas a la fila", Toast.LENGTH_SHORT).show()
                 seleccion.salir()
             },
             todosFavoritos = todosFavoritos,
@@ -395,7 +397,7 @@ fun BoxScope.PanelSeleccionCanciones(
                 val lista = elegidas()
                 val quitar = lista.all { colecciones.esFavorito(it.id) }
                 colecciones.fijarFavoritos(lista.map { it.id }, favorito = !quitar)
-                Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, (if (quitar) "Quitada" else "Agregada") + (if (lista.size == 1) "" else "s") + if (quitar) " de favoritos" else " a favoritos", Toast.LENGTH_SHORT).show()
                 seleccion.salir()
             },
             // Los archivos de otro teléfono no se borran desde aquí; quitar de una lista sí se puede
