@@ -10,8 +10,7 @@ package com.project.nepantla
 // - detener, cola nueva, fin de cola, error o liberar también lo cancelan.
 //
 // Mientras se espera, Media3 lo ve como «reproduciendo, pero callado por el foco» y no como una pausa: a los 10 minutos de
-// una pausa quita el servicio de primer plano, y al terminar una llamada más larga la música volvía sin él. Android la
-// detenía al rato, con la pantalla apagada o en otra app.
+// una pausa quita el servicio de primer plano, y Android lo cerraba. Al terminar una llamada más larga, la música ya no volvía.
 class PausaPorFoco {
     // Core está en pausa por una pérdida transitoria (y por nada más)
     var activa = false

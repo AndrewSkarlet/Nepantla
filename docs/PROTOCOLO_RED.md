@@ -117,7 +117,12 @@ del control. No se guarda: cada lado lo calcula, y termina con el control. Un te
 Un permiso se comprueba en cada pedido, con lo que hay en ese momento: apagar un interruptor vale al instante.
 
 **Volver a conectar.** Llama quien usa algo del otro, a donde lo ve mDNS y a las últimas direcciones conocidas. Si no contesta,
-espera el doble cada vez, hasta 5 minutos; al aparecer en mDNS o al cambiar de red, llama ya.
+espera el doble cada vez, hasta 15 segundos si no hay nadie conectado y hasta 5 minutos si hay otro; al aparecer en mDNS, al cambiar de red o al
+pedir una canción recién cortada la conexión, llama ya.
+
+**Descansar** (0.14.2). Tras 5 minutos sin nadie conectado se cierra todo (puerto, anuncio, búsqueda y servicio), sin olvidar nada; 30 segundos si el
+último se despidió y no se espera a otro. Con la pantalla de conectar a la vista, no. Despierta al abrir la app o al tocar algo de la conexión. Quien se
+desconecta manda su `estado` antes de cerrar, para que el otro sepa que no fue un corte.
 
 ## 6. Control remoto
 

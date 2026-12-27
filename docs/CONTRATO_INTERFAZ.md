@@ -38,7 +38,7 @@ se reabre como antes) y el vaciado final del búfer (`VACIANDO`), que sigue sien
   alternar play/pausa se usa `sonandoOCargando(isPlaying, playWhenReady, playbackState)`
   (`ReproductorNepantla.kt`): muestra «pausa» mientras carga si el usuario ya pidió reproducir.
 - Mientras otra app tiene el audio un momento (una llamada), `playWhenReady` sigue en `true`, `isPlaying` es `false` y
-  `playbackSuppressionReason` es `TRANSIENT_AUDIO_FOCUS_LOSS` (0.14.2). El botón muestra «reproducir», y la música vuelve sola. Antes se veía como una
+  `playbackSuppressionReason` es `TRANSIENT_AUDIO_FOCUS_LOSS` (0.14.3). El botón muestra «reproducir», y la música vuelve sola. Antes se veía como una
   pausa, y Media3 quitaba el servicio de primer plano a los 10 minutos.
 - La posición no avanza durante `BUFFERING` (no se extrapola); durante un seek se muestra la
   posición pedida.

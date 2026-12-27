@@ -190,12 +190,23 @@ A suena y B controla, **sin** compartir la biblioteca.
 - **Del Motorola al LG no sonaba** (23 dic 2026). Se actualizó el Motorola antes que el LG; el LG, con la app anterior, copió la biblioteca sin la fecha
   de los archivos y anotó que estaba al día. Ahora, cuando `FichaBiblioteca` guarda un dato nuevo hay que subir `TablasRed.LECTOR`: se copia todo otra vez.
 
+- **A veces no mandaba la canción con el teléfono suspendido** (27 dic 2026, Andrew). No se ha repetido en un teléfono: las causas salen de leer el código.
+  La CPU solo se sostenía con alguien ya conectado, así que tras un corte el teléfono se dormía sin alcanzar a contestar al que volvía; y quien escuchaba
+  esperaba cada vez más entre llamadas, hasta 5 minutos. Además, desde Android 14 el sostén del Wi-Fi (`WIFI_MODE_FULL_HIGH_PERF`) solo vale con la pantalla
+  encendida (documentación de Android), y no hay otro. Ahora la CPU se sostiene mientras vive el servicio, se llama cada 15 s como mucho, y pedir una
+  canción recién cortada la conexión llama ya.
+- **Al desconectarse seguía buscando sin fin** (27 dic 2026, Andrew), con su notificación. Ahora descansa (`Nodo.SIN_NADIE_MS`). Comprobado en la PC.
+
 ## Pendientes
 
 Anotados por Andrew el 24 dic 2026.
 
 ### Por probar
 
+- [ ] **Lo corregido el 27 dic 2026** (0.14.2), en los dos teléfonos:
+  - A comparte, con la pantalla apagada 15 minutos o más y sin cargar; desde B, tocar canciones que no estén en la caché.
+  - Apagar el Wi-Fi de B unos 30 segundos y encenderlo, con A suspendido: vuelve en segundos.
+  - Desconectar o cerrar la app en B: en A la notificación se va sola a los 5 minutos, y vuelve a buscar al abrir Nepantla.
 - [ ] **Lo corregido el 25 dic 2026**, comprobado en la PC y no en un teléfono:
   - Enviar y recibir entre los dos: recibir archivos lo decide este teléfono, y lo que se deja de compartir se cancela.
   - «Conservar» una canción prestada, y controlar con y sin biblioteca.
@@ -215,7 +226,8 @@ Anotados por Andrew el 24 dic 2026.
 
 - **Android 10 o posterior**: antes no hay TLS 1.3. En Android 8 y 9 la pantalla lo avisa.
 - **Al reiniciar el teléfono, o si Android cierra la app**, hay que abrirla una vez: desde el fondo no podría hacer sonar nada.
-- **Con alguien conectado**, la CPU y el Wi-Fi no se duermen. Falta medir la batería (Pendientes).
+- **Con alguien conectado, y hasta 5 minutos después**, la CPU no se duerme. Falta medir la batería (Pendientes).
+- **Tras 5 minutos sin nadie, un teléfono deja de contestar**: para que el otro lo encuentre hay que abrir Nepantla en él.
 - **Un teléfono ya emparejado que se soltó** aparece en la lista: al tocarlo la pantalla pide el código, pero entra con cualquiera,
   porque ya se conoce su llave. Para quitarle el paso está «Olvidar».
 - **Repetidas: salen una vez si son del mismo álbum**, con el mismo título y artista y hasta 2 s de diferencia. En otro álbum (un sencillo, un

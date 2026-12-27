@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Guion para abrir-en-emulador.sh: una llamada de más de 10 minutos con la música sonando y la pantalla apagada. Al colgar, la música
-# tiene que volver y seguir. Antes de la 0.14.2 volvía sin el servicio en primer plano, y Android podía detenerla.
+# tiene que volver y seguir. Antes de la 0.14.3 Android cerraba el servicio durante la llamada, y ya no volvía.
 set -uo pipefail
 PAQUETE=com.project.nepantla
 SALIDA="${SALIDA:-${RUNNER_TEMP:-/tmp}/capturas}"; mkdir -p "$SALIDA"

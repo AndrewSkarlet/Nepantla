@@ -94,11 +94,13 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
-    "Nepantla 0.14.2 Beta" to listOf(
-        "Después de una llamada de más de 10 minutos, la música vuelve y sigue: Android la detenía al rato.",
+    "Nepantla 0.14.3 Beta" to listOf(
+        "Después de una llamada de más de 10 minutos, la música vuelve sola: Android la había detenido y ya no volvía.",
         "Si los audífonos pierden el contacto un momento con la pantalla apagada, la música sigue sola, como con la pantalla encendida.",
         "Si la salida de audio cambia varias veces seguidas, como al conectar Bluetooth, la música insiste hasta un minuto en vez de quedarse en pausa.",
-        "«Exportar reporte» dice por qué se detuvo la música las últimas 40 veces."
+        "«Exportar reporte» dice por qué se detuvo la música las últimas 40 veces.",
+        "Conectar teléfonos: con la pantalla apagada, el teléfono que comparte sigue despierto para mandar las canciones, y si la conexión se corta vuelve en segundos.",
+        "Al desconectarse ya no se queda buscando: descansa a los 5 minutos sin nadie, o a los 30 segundos si fue a propósito. Al abrir la app busca otra vez."
     ),
     "Nepantla 0.14.1 Beta" to listOf(
         "La versión rápida de la app ya abre: se cerraba al iniciar.",

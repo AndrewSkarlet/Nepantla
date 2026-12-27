@@ -24,13 +24,15 @@ cambios de dispositivo y errores. **Los cambios de la 0.34.4 y AudioTrack (0.34.
 | Los cortes que cuenta AAudio solo se anotaban | Además, su búfer crece una ráfaga, si cabe (`BUFER_SALIDA_AGRANDADO`) |
 | El aviso de que Android remuestrea se fiaba del sondeo | Manda lo que dice el flujo que suena, si Android 14 lo da |
 
-## Música que se detiene sola (Nepantla 0.14.2, 27 de diciembre de 2026)
+## Música que se detiene sola (Nepantla 0.14.3, 27 de diciembre de 2026)
 
-Andrew la reportó: a veces, con la pantalla apagada o en otra app. No hay un reporte de cuando pasa: estas causas salieron de leer el código.
+Andrew la reportó: a veces, con la pantalla apagada o en otra app. No hay un reporte de cuando pasa: estas causas salieron de leer el código. La primera se provocó
+en el emulador con la 0.14.1 (`llamada-larga.sh`, Android 14): Android cerró el servicio durante la llamada («Stopping service due to app idle»), y al
+colgar la música ya no volvió. Las otras no se han visto fallar.
 
 | Qué pasaba | Ahora |
 |---|---|
-| Una llamada u otra app con el audio más de 10 minutos: Media3 quitaba el primer plano, la música volvía sin él y Android podía detenerla | Se dice como «callada por el foco», no como pausa, y conserva el primer plano |
+| Una llamada u otra app con el audio más de 10 minutos: Media3 quitaba el primer plano y Android cerraba el servicio: al terminar, la música ya no volvía | Se dice como «callada por el foco», no como pausa, y conserva el primer plano |
 | Microcorte de los audífonos con la pantalla apagada: el teléfono se dormía en pausa y lo notaba tarde | No se duerme hasta 8 s después, y cuenta la hora en que Android avisó que volvieron |
 | La salida perdida 4 veces en 10 s dejaba la música en pausa | Se insiste un minuto, cada vez con más espera (`RecuperacionSalida`) |
 | Al abrir cada canción que no se encadena se volvía a pedir el foco, y si Android lo negaba, pausa | Con el foco puesto no se vuelve a pedir |

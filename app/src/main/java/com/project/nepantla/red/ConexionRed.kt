@@ -67,11 +67,16 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     // En el hilo principal
     internal fun alAbrir(pedir: (Array<String>) -> Unit) {
         this.pedir = pedir
-        orden.execute { if (nodo == null && tienePermiso() && almacen.leer().activo) conNodo { } else principal.post {
-            ponerServicio(foto)
-            // También si ya estaba: empezado desde el fondo no puede cambiar el volumen (Android 17). Con la app a la vista recupera ese permiso
-            if (this.pedir != null && debeSeguir(foto)) ServicioRed.empezar(app)
-        } }
+        orden.execute {
+            if (nodo == null && tienePermiso() && almacen.leer().activo) return@execute conNodo { }
+            // Pudo descansar mientras no se veía
+            nodo?.let { runCatching { it.despertar() } }
+            principal.post {
+                ponerServicio(foto)
+                // También si ya estaba: empezado desde el fondo no puede cambiar el volumen (Android 17). Con la app a la vista recupera ese permiso
+                if (this.pedir != null && debeSeguir(foto)) ServicioRed.empezar(app)
+            }
+        }
     }
 
     internal fun alCerrar() { pedir = null }
@@ -131,7 +136,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
         _estado.update { estadoDe(f, it) }
         principal.post { ponerServicio(f) }
         entorno.oirParaTodos(f.escuchando)
-        entorno.vigilar(f.datos.activo || mirando) { hacer { it.cambioLaRed() } }
+        entorno.vigilar(f.escuchando || mirando) { hacer { it.cambioLaRed() } }
     }
 
     // Con la app a la vista o a punto: Android no deja empezarlo desde el fondo
@@ -146,7 +151,6 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     internal val debeSeguir: Boolean get() = debeSeguir(foto)
     internal val textoNotificacion: String
         get() = envios.texto ?: foto.conectados.values.map { it.nombre }.ifEmpty { null }?.joinToString(prefix = "Conectado con ") ?: "Esperando al otro teléfono"
-    internal val hayConectados: Boolean get() = foto.conectados.isNotEmpty()
 
     // ---------- Lo que pide la interfaz ----------
 
