@@ -34,8 +34,12 @@ adb shell input swipe 540 1700 540 700 400; sleep 2; tocar "Fuego"; tocar "Gener
 # la app cerrada, y dentro del visualizador se toca por coordenadas (1080 × 2400)
 AJUSTES=/data/data/$PAQUETE/shared_prefs/nepantla_ajustes.xml
 ajustar() { # texto|boolean clave valor
-  adb shell "sed -i '/name=\"$2\"/d' $AJUSTES"
-  if [ "$1" = texto ]; then adb shell "sed -i 's#</map>#<string name=\"$2\">$3</string></map>#' $AJUSTES"; else adb shell "sed -i 's#</map>#<boolean name=\"$2\" value=\"$3\" /></map>#' $AJUSTES"; fi
+  local linea="<string name=\"$2\">$3</string>"
+  [ "$1" = texto ] || linea="<boolean name=\"$2\" value=\"$3\" />"
+  adb shell cat $AJUSTES | tr -d '\r' | grep -v "name=\"$2\"" | sed "s#</map>#$linea</map>#" > "$MUSICA/ajustes.xml"
+  adb push "$MUSICA/ajustes.xml" /data/local/tmp/ajustes.xml > /dev/null
+  # Con cat el archivo sigue siendo de la app: uno nuevo sería de root, y no lo podría leer
+  adb shell "cat /data/local/tmp/ajustes.xml > $AJUSTES"
 }
 cerrar_app() { sleep 2; adb shell am force-stop $PAQUETE; sleep 1; }
 abrir_reproductor() {
