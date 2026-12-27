@@ -24,7 +24,8 @@ on:
 # En ramas de trabajo, un push nuevo cancela la compilación anterior de esa misma rama (ahorra minutos).
 # En main nunca se cancela: cada merge deja su APK.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Volver a abrir la APK de otra corrida no estorba a la que está compilando
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.corrida }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Los trabajos van en paralelo y no se esperan: el APK está en unos minutos aunque una prueba falle.

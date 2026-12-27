@@ -48,7 +48,7 @@ class YtDlp private constructor(contexto: Context) {
         return Hallazgo(
             url = j.getString("url"), titulo = j.texto("titulo"), artista = j.texto("artista"), album = j.texto("album"),
             segundos = j.optInt("segundos").takeIf { it > 0 }, portada = j.texto("portada"), formato = j.texto("formato"),
-            fuente = j.texto("fuente"), conVideo = j.getBoolean("con_video"),
+            fuente = j.texto("fuente").takeIf { it != "Generic" }.orEmpty(), conVideo = j.getBoolean("con_video"),
         )
     }
 
