@@ -4,7 +4,7 @@
 set -uo pipefail
 PAQUETE=com.project.nepantla
 SALIDA="${SALIDA:-${RUNNER_TEMP:-/tmp}/capturas}"; mkdir -p "$SALIDA"
-TEMAS="${TEMAS:-nepantlafy nepantlabuz nepantlamusic ninguno}"
+TEMAS="${TEMAS:-ninguno nepantlafy nepantlabuz nepantlamusic}"
 MUSICA=$(mktemp -d)
 # Si el emulador se cae, adb espera para siempre: con tope se termina y se dice
 adb() { timeout 60 adb "$@"; }

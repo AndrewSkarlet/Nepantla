@@ -707,8 +707,7 @@ internal fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color, respaldo
                     Brush.verticalGradient(
                         0f to Color.Black.copy(alpha = 0.28f),
                         // De día la letra es oscura: con una portada oscura, al subir la lista el nombre quedaba sobre lo oscuro y no se leía
-                        *(if (superficie.luminance() > 0.5f) arrayOf(0.15f to superficie.copy(alpha = 0.62f), 0.30f to superficie.copy(alpha = 0.68f))
-                        else arrayOf(0.30f to superficie.copy(alpha = 0.35f))),
+                        if (superficie.luminance() > 0.5f) 0.16f to superficie.copy(alpha = 0.64f) else 0.30f to superficie.copy(alpha = 0.35f),
                         0.55f to superficie.copy(alpha = 0.80f),
                         0.72f to superficie.copy(alpha = 0.97f),
                         1f to superficie
