@@ -24,6 +24,7 @@ mod crossfeed;
 mod cruce;
 mod tempo;
 mod vibracion;
+mod visual;
 mod virtuales;
 
 // ---------- Archivos de prueba ----------

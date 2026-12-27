@@ -1,0 +1,105 @@
+package com.project.nepantla
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.annotation.DrawableRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+// ---------- Extensiones ----------
+//
+// Pedido de Andrew, 27 de diciembre de 2026. Hay de dos clases:
+//  · Las que trae la app: visualizadores. Se encienden y se apagan, y de fábrica están apagadas.
+//  · Las de otras apps: cada una es una APK aparte con una pantalla que responde a ACCION_EXTENSION. Nepantla la enseña y la
+//    abre, y no le da ningún permiso: solo puede hacer lo que Android le deje a ella. Cómo se hace una: docs/EXTENSIONES.md.
+
+const val ACCION_EXTENSION = "com.project.nepantla.EXTENSION"
+
+enum class Visualizador(val clave: String, val titulo: String, val detalle: String, @param:DrawableRes val icono: Int) {
+    IMAGEN("imagen", "Tu imagen", "Una imagen tuya que crece con los graves y se llena de color por partes, con un VU por canal", R.drawable.ic_image),
+    AGUJERO("agujero", "Agujero negro", "Avanza más rápido o más lento según la velocidad de la música", R.drawable.ic_vinyl),
+    BANDAS("bandas", "Bandas", "Barras que suben y bajan, de los graves a los agudos", R.drawable.ic_equalizer)
+}
+
+class ExtensionExterna(val nombre: String, val detalle: String?, val componente: ComponentName)
+
+object Extensiones {
+    const val CLAVE = "extensiones_encendidas"
+
+    private var encendidas by mutableStateOf(emptySet<String>())
+    private var prefs: SharedPreferences? = null
+
+    // En el orden de la app, no en el que se encendieron
+    val visualizadores: List<Visualizador> get() = Visualizador.entries.filter { it.clave in encendidas }
+
+    fun iniciar(context: Context) {
+        if (prefs != null) return
+        val p = context.applicationContext.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
+        prefs = p
+        encendidas = p.getStringSet(CLAVE, null)?.toSet().orEmpty()
+    }
+
+    fun encendida(v: Visualizador): Boolean = v.clave in encendidas
+
+    fun cambiar(v: Visualizador, si: Boolean) {
+        encendidas = if (si) encendidas + v.clave else encendidas - v.clave
+        prefs?.edit()?.putStringSet(CLAVE, encendidas)?.apply()
+    }
+
+    // Las instaladas que se anuncian como extensión. Bloqueante
+    fun externas(context: Context): List<ExtensionExterna> {
+        val pm = context.packageManager
+        return runCatching {
+            pm.queryIntentActivities(Intent(ACCION_EXTENSION), PackageManager.GET_META_DATA)
+                // Una pantalla no exportada no se puede abrir desde aquí
+                .filter { it.activityInfo.exported && it.activityInfo.packageName != context.packageName }
+                .map { r ->
+                    val a = r.activityInfo
+                    val detalle = if (a.descriptionRes != 0) pm.getText(a.packageName, a.descriptionRes, a.applicationInfo)?.toString() else null
+                    ExtensionExterna(recortar(r.loadLabel(pm).toString(), 60), detalle?.let { recortar(it, 160) }, ComponentName(a.packageName, a.name))
+                }.sortedBy { it.nombre.lowercase() }
+        }.getOrDefault(emptyList())
+    }
+
+    // El nombre lo pone otra app: ni varios renglones ni uno larguísimo
+    internal fun recortar(texto: String, maximo: Int): String = texto.replace(Regex("""\s+"""), " ").trim().let { if (it.length <= maximo) it else it.take(maximo - 1) + "…" }
+
+    fun abrir(context: Context, e: ExtensionExterna): Boolean =
+        runCatching { context.startActivity(Intent(ACCION_EXTENSION).setComponent(e.componente)) }.isSuccess
+}
+
+// La imagen del visualizador: una copia, para no depender de que la original siga en su lugar
+object ImagenVisual {
+    // Cambia al guardar otra, para volver a leerla
+    var version by mutableIntStateOf(0)
+        private set
+
+    private const val LADO = 1600
+    private fun archivo(c: Context) = File(c.filesDir, "visualizador.jpg")
+
+    suspend fun guardar(c: Context, uri: Uri): Boolean {
+        val bien = withContext(Dispatchers.IO) {
+            runCatching {
+                val b = leerImagenOrientada(c, uri, LADO) ?: return@runCatching false
+                val nueva = File(c.filesDir, "visualizador.tmp")
+                nueva.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 92, it) } && nueva.renameTo(archivo(c))
+            }.getOrDefault(false)
+        }
+        if (bien) version++
+        return bien
+    }
+
+    // null = no ha escogido ninguna. Bloqueante
+    fun leer(c: Context): Bitmap? = archivo(c).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) }
+}

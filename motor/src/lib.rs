@@ -38,7 +38,9 @@ pub mod sesion;
 pub mod tempo;
 pub mod usb;
 pub mod virtuales;
+pub mod reloj;
 pub mod vibracion;
+pub mod visual;
 #[cfg(test)]
 mod pruebas_cadena;
 #[cfg(test)]
@@ -49,11 +51,11 @@ mod pruebas_codecs;
 pub mod memoria_pruebas;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use jni::objects::{JByteArray, JObject, JString};
+use jni::objects::{JByteArray, JFloatArray, JObject, JString};
 use jni::sys::{jboolean, jbyteArray, jfloat, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::{Env, EnvUnowned, Outcome};
 use serde_json::json;
@@ -336,6 +338,7 @@ fn reproducir(
     aplicar_crossfade(&sesion);
     aplicar_crossfeed(&sesion);
     aplicar_vibracion(&sesion);
+    aplicar_visual(&sesion);
     aplicar_tempo(&sesion);
     // 0.15.0 #3: reabre la canción que sonaba (otra configuración): entra con fundido
     if fundido_entrada {
@@ -385,6 +388,7 @@ fn publicar(sesion: Arc<Sesion>, hilo: JoinHandle<()>) {
     aplicar_crossfade(&sesion);
     aplicar_crossfeed(&sesion);
     aplicar_vibracion(&sesion);
+    aplicar_visual(&sesion);
     aplicar_tempo(&sesion);
 }
 
@@ -572,6 +576,28 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVibracion(m
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeSiguienteGolpe(mut env: EnvUnowned, _yo: JObject, adelanto_ms: jint) -> jint {
     nativa(&mut env, "nativeSiguienteGolpe", || -100, |_| sesion_actual().map_or(-100, |s| s.compartido.vibracion.siguiente(adelanto_ms as f64)))
+}
+
+/// 0.41.0: lo que dibujan los visualizadores. Solo se mide con uno abierto; no cambia nada de lo que suena
+static VISUAL: AtomicBool = AtomicBool::new(false);
+
+fn aplicar_visual(s: &Sesion) { s.compartido.visual.activar(VISUAL.load(Relaxed)); }
+
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVisual(mut env: EnvUnowned, _yo: JObject, si: jboolean) {
+    nativa(&mut env, "nativeVisual", || (), |_| {
+        VISUAL.store(si == JNI_TRUE, Relaxed);
+        if let Some(s) = sesion_actual() { aplicar_visual(&s); }
+    })
+}
+
+/// Llena `destino` con lo que se oye ahora, en el orden de `Cuadro::numeros`. false = no suena nada, y no lo toca
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCuadroVisual(mut env: EnvUnowned, _yo: JObject, destino: JFloatArray) -> jboolean {
+    nativa(&mut env, "nativeCuadroVisual", || JNI_FALSE, |env| {
+        let Some(c) = sesion_actual().and_then(|s| s.compartido.visual.ahora()) else { return JNI_FALSE };
+        if destino.set_region(env, 0, &c.numeros()).is_ok() { JNI_TRUE } else { JNI_FALSE }
+    })
 }
 
 /// Los segundos de crossfade de Ajustes en ms (0 = apagado; más de 12 000 se queda en 12 000) y si la

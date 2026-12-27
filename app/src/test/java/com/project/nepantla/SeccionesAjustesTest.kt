@@ -15,13 +15,13 @@ class SeccionesAjustesTest {
         val g = titulos(avanzado = false)
         assertEquals(listOf("Tú", "Sonido", "Entre teléfonos", "Tu app", "Información"), g.map { it.first })
         assertEquals(listOf(SeccionAjustes.AUDIO, SeccionAjustes.ECUALIZADOR), g[1].second)
-        assertEquals(listOf(SeccionAjustes.BIBLIOTECA, SeccionAjustes.APARIENCIA, SeccionAjustes.COMPORTAMIENTO, SeccionAjustes.RESPALDO), g[3].second)
+        assertEquals(listOf(SeccionAjustes.BIBLIOTECA, SeccionAjustes.APARIENCIA, SeccionAjustes.COMPORTAMIENTO, SeccionAjustes.RESPALDO, SeccionAjustes.EXTENSIONES), g[3].second)
     }
 
     @Test
-    fun avanzadoAgregaMotorYExtensiones() {
+    fun avanzadoAgregaMotorYTemas() {
         val todas = titulos(avanzado = true).flatMap { it.second }
-        assertTrue(SeccionAjustes.MOTOR in todas && SeccionAjustes.EXTENSIONES in todas)
+        assertTrue(SeccionAjustes.MOTOR in todas && SeccionAjustes.TEMAS in todas)
         assertEquals(2, todas.size - titulos(avanzado = false).flatMap { it.second }.size)
     }
 

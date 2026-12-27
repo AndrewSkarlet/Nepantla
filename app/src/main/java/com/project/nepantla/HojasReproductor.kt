@@ -161,7 +161,7 @@ fun HojaSalidaAudio(onCerrar: () -> Unit) {
     }
 }
 
-enum class DialogoReproductor { DETALLES, INFO_AUDIO, TEMPORIZADOR, VELOCIDAD, FILA }
+enum class DialogoReproductor { DETALLES, INFO_AUDIO, TEMPORIZADOR, VELOCIDAD, VISUALIZADOR, FILA }
 
 // ---------- Temporizador de apagado ----------
 

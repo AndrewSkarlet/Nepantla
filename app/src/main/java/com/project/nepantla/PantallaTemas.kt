@@ -55,7 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-// ---------- Ajustes › Extensiones y temas ----------
+// ---------- Ajustes › Temas ----------
 
 private const val TEMA_NUEVO = "tema { version: 1; nombre: \"Mi tema\"; }\ncolor { acento: #FFB951; }\nnoche { fondo: #15110C; tarjetas: #2B241C; texto: #F0E0CF; }\n"
 

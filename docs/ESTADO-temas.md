@@ -6,7 +6,7 @@ extensiones); se escogieron los temas. Ese día agregó que quiere «libertad de
 ## Hecho (interfaz 0.10.0). Sin probar en un teléfono
 
 - Archivos `.neptema`, parecidos al CSS: [FORMATO_NEPTEMA.md](FORMATO_NEPTEMA.md). Colores, fondo y degradados, letra, esquinas y portada de fondo.
-- En Ajustes › Extensiones y temas, y en Apariencia: escoger, crear (con controles o escribiendo el código), abrir, compartir y guardar en un archivo.
+- En Ajustes › Temas (hasta la interfaz 0.20.0, «Extensiones y temas»), y en Apariencia: escoger, crear (con controles o escribiendo el código), abrir, compartir y guardar en un archivo.
 - Cinco de muestra: Xochimilco, Cempasúchil, Talavera, Terminal y Obsidiana. **Los nombres y colores los propuso Claude; faltan de aprobar.**
 - De fábrica no hay ninguno puesto, y todo se ve como antes. Entran en el respaldo `.nep`.
 - PlaylistDJ no usa el tema: conserva sus colores.

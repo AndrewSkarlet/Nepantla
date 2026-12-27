@@ -649,6 +649,7 @@ fun PantallaReproductor(
                     OpcionPista.TEMPORIZADOR -> dialogo = DialogoReproductor.TEMPORIZADOR
                     OpcionPista.ECUALIZADOR -> ecualizadorAbierto = true
                     OpcionPista.VELOCIDAD -> dialogo = DialogoReproductor.VELOCIDAD
+                    OpcionPista.VISUALIZADOR -> dialogo = DialogoReproductor.VISUALIZADOR
                     OpcionPista.VOLUMEN -> AjustesAudio.cambiarVolumenVisible(!AjustesAudio.volumenVisible)
                     OpcionPista.FAVORITA -> cancionActual?.let { colecciones.alternarFavorito(it.id) }
                     OpcionPista.ANADIR_A_LISTA -> cancionActual?.let { anadiendoALista = listOf(it) }
@@ -663,6 +664,7 @@ fun PantallaReproductor(
         DialogoReproductor.DETALLES -> HojaDetalles(cancionActual, info, estado.duracionMs) { dialogo = null }
         DialogoReproductor.TEMPORIZADOR -> HojaTemporizador(estado.idActual) { dialogo = null }
         DialogoReproductor.VELOCIDAD -> HojaVelocidadTono { dialogo = null }
+        DialogoReproductor.VISUALIZADOR -> PantallaVisualizador(estado, acciones) { dialogo = null }
         DialogoReproductor.FILA -> HojaFila(
             estado = estado,
             acciones = acciones,

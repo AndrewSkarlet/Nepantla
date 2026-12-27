@@ -171,6 +171,12 @@ object MotorNepantla {
     // Más de 0 = vibra ya, con esa fuerza (1 a 100). Si no, en cuántos ms volver a preguntar, en negativo
     fun siguienteGolpe(adelantoMs: Int): Int = if (!disponible) -100 else runCatching { nativeSiguienteGolpe(adelantoMs) }.getOrDefault(-100)
 
+    // Los visualizadores (MusicaVisible.kt). Encendido, Core mide lo que suena; el sonido no cambia
+    fun visual(si: Boolean) { if (disponible) runCatching { nativeVisual(si) } }
+
+    // Llena `destino` (NUMEROS_VISUALES) con lo que se oye ahora. false = no suena nada
+    fun cuadroVisual(destino: FloatArray): Boolean = disponible && runCatching { nativeCuadroVisual(destino) }.getOrDefault(false)
+
     // Velocidad (0.5 a 2) y tono (−12 a 12 semitonos). Lo que suena cambia ya, con rampa; a 1 y 0 vuelve
     // a salir tal cual (0.23.0)
     fun velocidadTono(a: AjusteTempo) { if (disponible) runCatching { nativeVelocidadTono(a.velocidad, a.semitonos, a.mantenerTono) } }
@@ -396,6 +402,8 @@ object MotorNepantla {
     @Keep private external fun nativeCrossfeed(nivel: Int)
     @Keep private external fun nativeVibracion(si: Boolean, fuente: Int, detalle: Int)
     @Keep private external fun nativeSiguienteGolpe(adelantoMs: Int): Int
+    @Keep private external fun nativeVisual(si: Boolean)
+    @Keep private external fun nativeCuadroVisual(destino: FloatArray): Boolean
     @Keep private external fun nativeSaltar(token: Long, ms: Int): Boolean
     @Keep private external fun nativeVelocidadTono(velocidad: Float, semitonos: Float, mantenerTono: Boolean)
     @Keep private external fun nativeOpcionesDsd(ligero: Boolean, f32: Boolean)

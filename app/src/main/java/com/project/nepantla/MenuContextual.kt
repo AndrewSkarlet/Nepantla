@@ -34,7 +34,7 @@ const val ESTABLECER_EQ = "Establecer EQ para esta canción"
 enum class OpcionPista {
     REPRODUCIR_SIGUIENTE, AGREGAR_A_FILA, FAVORITA, ANADIR_A_LISTA, QUITAR_DE_LISTA,
     IR_AL_ALBUM, DETALLES, COMPARTIR, COMPARTIR_LETRA,
-    TEMPORIZADOR, ECUALIZADOR, VELOCIDAD, VOLUMEN,
+    TEMPORIZADOR, ECUALIZADOR, VELOCIDAD, VISUALIZADOR, VOLUMEN,
     EQ_DE_CANCION
 }
 
@@ -84,6 +84,8 @@ fun HojaOpcionesPista(
             add(tarjeta("Ecualizador", R.drawable.ic_equalizer, OpcionPista.ECUALIZADOR))
             // Con algo puesto dice qué (lo que rige: con BitPerfect, nada)
             add(tarjeta("Velocidad y tono", R.drawable.ic_speed, OpcionPista.VELOCIDAD, textoResumenTempo(AjustesAudio.tempo)))
+            // Solo con alguno encendido en Ajustes › Extensiones
+            if (Extensiones.visualizadores.isNotEmpty()) add(tarjeta("Visualizador", R.drawable.ic_waveform, OpcionPista.VISUALIZADOR))
             add(
                 tarjeta(
                     if (AjustesAudio.volumenVisible) "Ocultar volumen" else "Mostrar volumen",
@@ -178,7 +180,7 @@ fun MenuCancion(
                     OpcionPista.COMPARTIR_LETRA -> alcance.launch { compartirLetra(context, cancion); onCerrar() }
                     // Solo están en el reproductor
                     OpcionPista.TEMPORIZADOR, OpcionPista.ECUALIZADOR,
-                    OpcionPista.VELOCIDAD, OpcionPista.VOLUMEN -> Unit
+                    OpcionPista.VELOCIDAD, OpcionPista.VISUALIZADOR, OpcionPista.VOLUMEN -> Unit
                 }
             }
         )

@@ -601,6 +601,7 @@ object AjustesAudio {
         aplicarCrossfeed()
         aplicarTempo()
         Vibracion.iniciar(context)
+        Extensiones.iniciar(context)
     }
 
     private const val CLAVE_MARGEN = "margen_remuestreo"

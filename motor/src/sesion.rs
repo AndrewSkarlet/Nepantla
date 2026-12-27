@@ -1687,8 +1687,11 @@ impl Vigia {
         }
         self.ultimo = Instant::now();
         // En pausa la salida entrega silencio, y con eso no se puede medir
-        if s.compartido.vibracion.activa() && s.compartido.listo.load(Relaxed) && !s.compartido.pausa.load(Relaxed) {
-            if let Some(ms) = flujo.and_then(|f| f.retraso_ms()) { s.compartido.vibracion.medir_retraso(ms); }
+        if (s.compartido.vibracion.activa() || s.compartido.visual.activo()) && s.compartido.listo.load(Relaxed) && !s.compartido.pausa.load(Relaxed) {
+            if let Some(ms) = flujo.and_then(|f| f.retraso_ms()) {
+                s.compartido.vibracion.medir_retraso(ms);
+                s.compartido.visual.medir_retraso(ms);
+            }
         }
         let m = &s.metricas;
         // Muestra de ocupación a intervalo fijo, solo mientras suena de verdad
@@ -2302,6 +2305,7 @@ fn intentar_abrir(s: &Sesion, destino: u32, formato: i32, formatos: &[i32], inte
                     }
                     s.compartido.fundido_frames.store(destino / 1000 * FUNDIDO_BUSQUEDA_MS, Relaxed);
                     s.compartido.vibracion.abrir(destino, info_salida.latencia_estimada_ms);
+                    s.compartido.visual.abrir(destino, info_salida.latencia_estimada_ms);
                     registrar_salida_abierta(s, destino, mezclador, info_salida);
                     let eq = crate::ecualizador::Ecualizador::nuevo(destino, 2, s.ecualizador.clone());
                     return Ok(SalidaAbierta { flujo, productor, frecuencia: destino, formato: fmt, eq, crossfeed: Crossfeed::nuevo(destino), historial: cruce::Historial::nuevo(s.final_escrito(), destino), tempo: None, sonaba: false });
@@ -3802,6 +3806,7 @@ fn empujar(
         let en = productor.escritas();
         let n = productor.escribir(&resto[..resto.len().min(libre)], trozo.dither);
         sesion.compartido.vibracion.escrito(&resto[..n], en);
+        sesion.compartido.visual.escrito(&resto[..n], en);
         resto = &resto[n..];
         sesion.metricas.frames_escritos_bufer.fetch_add((n / 2) as u64, Relaxed);
         let ocupado = productor.occupied_len().saturating_sub(viejos);

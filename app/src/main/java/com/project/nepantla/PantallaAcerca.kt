@@ -94,6 +94,12 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.15.0 Beta" to listOf(
+        "Extensiones: se encienden en Ajustes › Extensiones, y vienen apagadas.",
+        "Tres visualizadores: tu imagen, que se mueve con la música y lleva un VU por canal; un agujero negro que avanza según su velocidad, y las bandas.",
+        "Una extensión también puede ser una app aparte: si la instalas, aparece ahí."
+    ),
+    "Interfaz 0.21.0" to listOf("«Visualizador», en los tres puntos del reproductor. Los temas tienen su propia página en Ajustes."),
     "Nepantla 0.14.1 Beta" to listOf(
         "La versión rápida de la app ya abre: se cerraba al iniciar.",
         "El temporizador de apagado funciona con la pantalla apagada: ahí nunca pausaba la música. En «Fin de la canción» para justo al terminar, y si escoges otra canción vale para esa.",
@@ -244,6 +250,7 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.41.0" to listOf("Para los visualizadores, mide el volumen de cada canal, las bandas y la velocidad de lo que se oye. El sonido no cambia."),
     "Motor 0.40.1" to listOf("Al volver a entrar al modo directo después de un cierre de golpe, recuerda el volumen y el reloj que tenía el DAC."),
     "Motor 0.40.0" to listOf("Para la vibración, encuentra también los golpes de la voz o de todo, con más o menos detalle. El sonido no cambia."),
     "Motor 0.39.1" to listOf("Junta la vibración con el registro que dice qué frenó al teléfono en cada corte."),

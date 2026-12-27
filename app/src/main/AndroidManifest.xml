@@ -33,6 +33,13 @@
     <!-- Vibrar con la música (Vibracion), apagado de fábrica -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Las extensiones de otras apps (Extensiones.kt): sin esto, Android no deja saber cuáles hay -->
+    <queries>
+        <intent>
+            <action android:name="com.project.nepantla.EXTENSION" />
+        </intent>
+    </queries>
+
     <!-- usesCleartextTraffic: muchas estaciones de radio solo emiten en http, y el enlace lo pone la persona. Lo demás de la app
          que sale a internet usa https -->
     <application

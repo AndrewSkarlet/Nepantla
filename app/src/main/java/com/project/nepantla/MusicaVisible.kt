@@ -1,0 +1,93 @@
+package com.project.nepantla
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.pow
+
+// ---------- Lo que ven los visualizadores ----------
+//
+// Core dice qué se oye ahora (motor/src/visual.rs); aquí se le da movimiento: cuánto tarda en bajar una barra o en llegar la
+// aguja. Sin nada de Android, para poder probarlo.
+
+const val BANDAS_VISUALES = 24
+// El orden de `Cuadro::numeros`, en Core
+const val NUMEROS_VISUALES = 6 + BANDAS_VISUALES
+
+// 0 VU. La música de hoy ronda los −9 dBFS: con el −18 de un estudio, la aguja se quedaría pegada al final
+private const val CERO_VU_DBFS = -9.0
+private const val FIN_VU = 3.0
+// Volumen medio con el que la aguja llega al final
+private val MEDIO_AL_FINAL = 10.0.pow((CERO_VU_DBFS + FIN_VU) / 20).toFloat()
+
+// Dónde va una marca del VU, de 0 a 1: la escala de uno de aguja es la del voltaje
+fun lugarEnVu(vu: Double): Float = 10.0.pow((vu - FIN_VU) / 20).toFloat()
+
+// Cuántas veces más rápido que a 110 golpes por minuto. null = no se sabe
+fun rapidezDe(bpm: Float?): Float = if (bpm == null || !bpm.isFinite() || bpm <= 0f) 0.9f else (bpm / 110f).pow(1.7f).coerceIn(0.25f, 3f)
+
+class MusicaVisible {
+    // Cambia en cada cuadro. Se lee solo al dibujar: así se vuelve a pintar sin recomponer
+    var cuadro by mutableLongStateOf(0L)
+        private set
+
+    // Izquierda y derecha, de 0 a 1 (la aguja puede pasarse un poco)
+    val agujas = FloatArray(2)
+    val picos = BooleanArray(2)
+    val bandas = FloatArray(BANDAS_VISUALES)
+    val topes = FloatArray(BANDAS_VISUALES)
+    var graves = 0f
+        private set
+    var volumen = 0f
+        private set
+    // Lo recorrido, y las vueltas del disco
+    var avance = 0f
+        private set
+    var giro = 0f
+        private set
+    var bpm: Float? = null
+        private set
+
+    private val faltaTope = FloatArray(BANDAS_VISUALES)
+    private val faltaPico = FloatArray(2)
+    private var rapidez = QUIETO
+
+    // `n`: lo que se oye ahora; null = nada. `segundos`: desde el cuadro anterior. `bpmSabido`: el de la biblioteca, que se calculó
+    // con la canción entera; sin él, el que estima Core
+    fun avanzar(n: FloatArray?, segundos: Float, bpmSabido: Float? = null) {
+        val dt = segundos.coerceIn(0f, 0.1f)
+        for (c in 0..1) {
+            val meta = ((n?.get(c) ?: 0f) / MEDIO_AL_FINAL).coerceIn(0f, 1.06f)
+            // Una aguja de VU tarda 300 ms en llegar
+            agujas[c] += (meta - agujas[c]) * acercar(dt, 0.065f)
+            if ((n?.get(2 + c) ?: 0f) >= 0.99f) faltaPico[c] = 0.4f else faltaPico[c] -= dt
+            picos[c] = faltaPico[c] > 0f
+        }
+        for (i in 0 until BANDAS_VISUALES) {
+            val meta = n?.get(6 + i) ?: 0f
+            bandas[i] = if (meta > bandas[i]) bandas[i] + (meta - bandas[i]) * acercar(dt, 0.018f) else max(meta, bandas[i] - dt * 1.5f)
+            // El tope se queda un momento y luego cae
+            if (bandas[i] >= topes[i]) { topes[i] = bandas[i]; faltaTope[i] = 0.45f }
+            else { faltaTope[i] -= dt; if (faltaTope[i] < 0f) topes[i] = max(bandas[i], topes[i] - dt * 0.7f) }
+        }
+        val g = n?.get(4) ?: 0f
+        graves += (g - graves) * acercar(dt, if (g > graves) 0.025f else 0.16f)
+        volumen += (((n?.let { (it[0] + it[1]) / 2 } ?: 0f) / MEDIO_AL_FINAL).coerceIn(0f, 1f) - volumen) * acercar(dt, 0.25f)
+        bpm = if (n == null) null else bpmSabido ?: n[5].takeIf { it.isFinite() }
+        // El cambio de velocidad es poco a poco, y en silencio casi se detiene
+        val meta = if (n == null || volumen < 0.01f) QUIETO else rapidezDe(bpm)
+        rapidez += (meta - rapidez) * acercar(dt, 0.7f)
+        // Con un tope, para que después de horas los números sigan siendo precisos. 1000 es un número entero de vueltas de las estrellas
+        avance = (avance + dt * rapidez * (0.7f + 0.6f * graves)) % 1000f
+        giro = (giro + dt * rapidez * 0.28f) % 1000f
+        cuadro++
+    }
+
+    private companion object {
+        const val QUIETO = 0.06f
+        // Qué parte de lo que falta se recorre en `dt`: igual a 60 que a 120 cuadros por segundo
+        fun acercar(dt: Float, tarda: Float): Float = 1f - exp(-dt / tarda)
+    }
+}

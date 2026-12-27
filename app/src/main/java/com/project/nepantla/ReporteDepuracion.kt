@@ -94,6 +94,7 @@ object ReporteDepuracion {
             .put("velocidad", tempo.velocidad.toDouble()).put("semitonos", tempo.semitonos.toDouble())
             .put("ahorro", ahorro).put("bit_perfect", bitPerfect).put("vibrar", Vibracion.encendida)
             .put("vibrar_fuente", Vibracion.fuente.name).put("vibrar_intensidad", Vibracion.intensidad).put("vibrar_detalle", Vibracion.detalle)
+            .put("visualizadores", Extensiones.visualizadores.joinToString(",") { it.clave })
     }
 
     // Cuántos archivos de cada formato y si Core los lee: ni nombres ni carpetas

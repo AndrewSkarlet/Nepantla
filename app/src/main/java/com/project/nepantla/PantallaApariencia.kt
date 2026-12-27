@@ -77,7 +77,7 @@ internal fun AjustesApariencia(onTemas: () -> Unit) {
     }
 
     SeccionDeFilas("Color") {
-        // Aquí también porque en el modo Simple no se ve «Extensiones y temas»
+        // Aquí también porque en el modo Simple no se ve «Temas»
         fila("temas") {
             FilaAjuste("Temas", TemasUsuario.elegido?.nombre ?: SIN_TEMA, icono = R.drawable.ic_palette, onClick = onTemas) {
                 Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

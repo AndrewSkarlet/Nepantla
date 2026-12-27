@@ -85,6 +85,8 @@ pub struct Compartido {
     pub corte_frames: AtomicU64,
     /// 0.39.0: los golpes graves, para vibrar con ellos
     pub vibracion: crate::vibracion::Vibracion,
+    /// 0.41.0: lo que dibujan los visualizadores
+    pub visual: crate::visual::Visual,
 }
 
 impl Compartido {
@@ -92,6 +94,13 @@ impl Compartido {
     /// Android 11 dice «tiempo agotado» al conectar audífonos) o el callback falló (3). Tras cualquiera
     /// de los tres AAudio ya no pide audio, o solo recibe silencio
     pub fn salida_perdida(&self) -> bool { self.error_backend.load(Relaxed) != 0 }
+
+    /// Por dónde va lo entregado, para lo que acompaña a la música. Apagado, solo mira dos banderas
+    #[inline]
+    fn entregado(&self, hasta: u64, salto: bool) {
+        self.vibracion.entregado(hasta, salto);
+        self.visual.entregado(hasta, salto);
+    }
 
     pub fn nuevo(metricas: Arc<Metricas>) -> Self {
         Self {
@@ -108,6 +117,7 @@ impl Compartido {
             corte_en: AtomicU64::new(0),
             corte_frames: AtomicU64::new(0),
             vibracion: crate::vibracion::Vibracion::nueva(),
+            visual: crate::visual::Visual::nuevo(),
         }
     }
 }
@@ -231,7 +241,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
         c.listo.store(false, Relaxed);
         m.registrar_callback(solicitados, fundidos as u64);
         c.posicion_frames.fetch_add(fundidos as u64, Relaxed);
-        c.vibracion.entregado(consumidor.leidas(), true);
+        c.entregado(consumidor.leidas(), true);
         // Lo último: quien espera a que se tire el búfer ya ve la posición con el fundido contado
         c.descartar.store(false, Release);
         return;
@@ -240,7 +250,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
         // En pausa o llenando: silencio, sin consumir y sin avanzar la posición
         destino.fill(T::SILENCIO);
         m.registrar_callback(solicitados, 0);
-        c.vibracion.entregado(consumidor.leidas(), true);
+        c.entregado(consumidor.leidas(), true);
         return;
     }
     // Fundido de entrada tras una búsqueda: los primeros frames de este callback
@@ -269,7 +279,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
             consumidor.cruzar(&mut destino[antes..antes + cruzar * 2], corte * 2, |i| entrada(faltan + i));
             antes += cruzar * 2;
             c.corte_frames.store(0, Release);
-            c.vibracion.entregado(consumidor.leidas(), true);
+            c.entregado(consumidor.leidas(), true);
         }
     }
     // Solo frames completos (nunca dejar un canal a medias)
@@ -287,7 +297,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
     }
     m.registrar_callback(solicitados, (leidos / 2) as u64);
     c.posicion_frames.fetch_add((leidos / 2) as u64, Relaxed);
-    c.vibracion.entregado(consumidor.leidas(), false);
+    c.entregado(consumidor.leidas(), false);
 }
 
 /// Petición de salida

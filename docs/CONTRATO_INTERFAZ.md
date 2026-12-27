@@ -1664,3 +1664,14 @@ canción (`DestinoEq`), o el de un dispositivo. Solo arma el perfil v1 de `Perfi
 
 La consola no es el reproductor y no pasa por Media3: `ConsolaDj` habla con `MotorConsola`, y se abre en `ActividadConsola`. Qué hace y qué falta, en
 [ESTADO-dj.md](ESTADO-dj.md).
+
+---
+
+## Visualizadores (motor 0.41.0)
+
+- `MotorNepantla.visual(si)`: encendido, Core mide lo que suena. Se apaga al cerrar el visualizador y con la app detrás. No cambia el sonido.
+- `MotorNepantla.cuadroVisual(destino)`: llena un `FloatArray(NUMEROS_VISUALES)` con lo que se oye **ahora**, ya descontado el retraso de la salida. Se puede llamar en cada cuadro
+  de la pantalla. `false` = no suena nada (pausa, sin sesión, o recién encendido: tarda hasta 1 s), y no toca el arreglo.
+- El orden: volumen medio izquierdo y derecho (RMS, 1.0 = 0 dBFS), máximo izquierdo y derecho, graves (0 a 1, contra lo más fuerte de los últimos segundos), BPM estimado (`NaN` = no se
+  sabe) y 24 bandas de 45 Hz a 16 kHz (0 a 1).
+- `MusicaVisible` le da movimiento a eso: es lo que leen los dibujos.
