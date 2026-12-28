@@ -266,7 +266,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "Puedes administrar o desactivar los respaldos desde los ajustes de Android."
     ),
     "Respaldos .nep" to listOf(
-        "Puedes guardar un archivo .nep con tus ajustes, ecualizadores, favoritos, puntuaciones, listas, historial, estaciones de radio, perfil e imágenes elegidas.",
+        "Puedes guardar un archivo .nep con tus ajustes, ecualizadores, favoritos, puntuaciones, velocidades por canción, listas, historial, estaciones de radio, perfil e imágenes elegidas.",
         "Solo se crea cuando tú lo pides, en el lugar que eliges. Nepantla no lo envía a nadie.",
         "El archivo no va cifrado. Incluye los nombres y las carpetas de las canciones que aparecen en tus listas, favoritos e historial, y los nombres de los dispositivos de audio con ecualizador propio.",
         "No incluye tus archivos de música ni los dispositivos vinculados.",

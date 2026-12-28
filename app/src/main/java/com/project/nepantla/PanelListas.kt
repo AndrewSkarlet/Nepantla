@@ -24,6 +24,7 @@ fun PanelListas(
     onReproducirSiguiente: () -> Unit,
     onAgregarAFila: () -> Unit,
     onEditar: (() -> Unit)?,       // null: no se puede (varias listas o una automática)
+    onEcualizar: (() -> Unit)?,    // lo mismo
     borrables: Int,                // cuántas de las elegidas son tuyas
     onBorrar: () -> Unit,
     modifier: Modifier = Modifier
@@ -70,6 +71,8 @@ fun PanelListas(
                 PildoraAccion("Agregar a la fila", R.drawable.ic_queue_add, onAgregarAFila, Modifier.weight(1f))
                 PildoraAccion("Editar lista", R.drawable.ic_edit, { onEditar?.invoke() }, Modifier.weight(1f), habilitada = onEditar != null)
             }
+            Spacer(Modifier.height(10.dp))
+            PildoraAccion("Ecualizador de la lista", R.drawable.ic_equalizer, { onEcualizar?.invoke() }, Modifier.fillMaxWidth(), habilitada = onEcualizar != null)
             if (borrables > 0) {
                 Spacer(Modifier.height(12.dp))
                 Button(

@@ -142,8 +142,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     // Una sola pieza abajo, salvo que un tema quiera las dos aparte. En el muelle, `altoBarra` ya cuenta el mini
     val enMuelle = usaMuelle(TemasUsuario.elegido)
     val altoAbajo = altoBarra + if (hayMini && !enMuelle) altoMini else 0
-    // «Establecer EQ para esta canción», desde cualquier menú
-    var eqDeCancion by remember { mutableStateOf<Cancion?>(null) }
+    // «Asignar EQ» a una canción o un álbum, y el ecualizador de una lista, desde cualquier menú
+    var ecualizando by remember { mutableStateOf<DestinoEq?>(null) }
     // Desde la notificación: abre el reproductor principal (si hay algo sonando)
     LaunchedEffect(EstadoUI.abrirReproductorPedido) {
         if (EstadoUI.abrirReproductorPedido) {
@@ -261,7 +261,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         ) {
             CompositionLocalProvider(
                 LocalEspacioInferior provides espacioInferior,
-                LocalEcualizarCancion provides remember { { c: Cancion -> eqDeCancion = c } },
+                LocalEcualizar provides remember { { d: DestinoEq -> ecualizando = d } },
                 // Desde el menú de una canción fuera de Biblioteca: cambia de pestaña y abre el álbum
                 LocalIrAlAlbum provides remember {
                     { album: String ->
@@ -351,7 +351,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 ) { Telefonos.conexion.responderEnlace(true) }
             }
 
-            eqDeCancion?.let { c -> PantallaEqCompleta(DestinoEq.cancion(c)) { eqDeCancion = null } }
+            ecualizando?.let { d -> PantallaEqCompleta(d) { ecualizando = null } }
 
             // ----- Reproductor de radio: sube igual que el principal -----
             // La última se conserva para verla mientras baja

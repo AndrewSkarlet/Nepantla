@@ -115,6 +115,20 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
         alCambiarSonido?.invoke()
     }
 
+    // Velocidad y tono propios de una canción: mandan sobre los de su lista y los generales
+    var tempos by mutableStateOf(leerTempos(prefs.getString("tempo_canciones", null)))
+        private set
+
+    // null: deja de tener los suyos
+    fun fijarTempo(id: Long, tempo: AjusteTempo?) = fijarTempos(if (tempo == null) tempos - id else tempos + (id to tempo.acotado()))
+
+    private fun fijarTempos(nuevos: Map<Long, AjusteTempo>) {
+        if (nuevos == tempos) return
+        tempos = nuevos
+        prefs.edit().putString("tempo_canciones", escribirTempos(nuevos)).apply()
+        alCambiarSonido?.invoke()
+    }
+
     fun orden(nombre: String): CriterioOrden = ordenes[nombre] ?: CriterioOrden.PERSONALIZADO
 
     fun fijarOrden(nombre: String, criterio: CriterioOrden) {
@@ -219,6 +233,7 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
     // El archivo es el mismo y tiene otro id (viejo → nuevo)
     fun mudar(ids: Map<Long, Long>) {
         fijarPuntos(favoritos.mudados(ids).toSet(), noGustan.mudados(ids).toSet(), estrellas.mapKeys { ids[it.key] ?: it.key })
+        fijarTempos(tempos.mapKeys { ids[it.key] ?: it.key })
         val otras = listas.mapValues { (_, l) -> l.mudados(ids).distinct() }
         if (otras != listas) { listas = otras; guardarListas() }
         // Que esté en el disco antes de dar la mudanza por hecha

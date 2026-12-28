@@ -4,6 +4,13 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.26.0
+
+- Temporizador a tu gusto, de 5 minutos a 3 horas.
+- Velocidad por pulsos por minuto (BPM), y tocando al ritmo que quieras.
+- La velocidad y el tono se pueden recordar para una sola canción.
+- El ecualizador dice qué se está ajustando: el global, una lista, una pista, un álbum o un dispositivo. En el modo gráfico, la curva va sobre las barras.
+
 ## 0.25.0
 
 - Puntuar canciones con «Me gusta» y «No me gusta», o con estrellas. Se elige en Ajustes › Biblioteca; de fábrica siguen solo las favoritas.

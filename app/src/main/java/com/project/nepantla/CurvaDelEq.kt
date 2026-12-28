@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -71,8 +73,8 @@ fun textoHzCorto(hz: Double): String {
 // «+4.5», «−3», «0»
 fun textoDbCorto(db: Double): String = String.format(java.util.Locale.US, "%+.1f", db).removeSuffix(".0").replace('-', '−').let { if (it == "+0" || it == "−0") "0" else it }
 
-// Los números de los filtros del paramétrico, o un punto por banda del gráfico
-data class PuntoEq(val hz: Double, val numero: Int?, val elegido: Boolean = false, val apagado: Boolean = false)
+// Los números de los filtros del paramétrico
+data class PuntoEq(val hz: Double, val numero: Int, val elegido: Boolean = false, val apagado: Boolean = false)
 
 // Cuántos dB caben arriba y abajo: 12, o más si la curva se sale
 fun escalaDeCurva(db: List<Double>): Double = listOf(12.0, 18.0, 24.0, 36.0).firstOrNull { m -> db.all { abs(it) <= m } } ?: 48.0
@@ -104,27 +106,73 @@ fun DibujoDeCurva(curva: CurvaEq?, puntos: List<PuntoEq>, modifier: Modifier = M
         drawPath(linea, c.primary, style = Stroke(3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         puntos.sortedBy { it.elegido }.forEach { p ->
             val i = curva.frecuenciasHz.indexOfFirst { it >= p.hz }.takeIf { it >= 0 } ?: db.lastIndex
-            val radio = if (p.numero == null) 4.5.dp.toPx() else if (p.elegido) 11.dp.toPx() else 9.dp.toPx()
+            val radio = if (p.elegido) 11.dp.toPx() else 9.dp.toPx()
             val centro = Offset((lugarDeHz(p.hz) * size.width).coerceIn(radio, size.width - radio), y(db[i]))
             val color = if (p.apagado) c.outline else c.primary
-            drawCircle(if (p.numero == null || p.elegido) color else fondo, radio, centro)
+            drawCircle(if (p.elegido) color else fondo, radio, centro)
             drawCircle(color, radio, centro, style = Stroke(2.dp.toPx()))
-            p.numero?.let { n ->
-                val t = medidor.measure("$n", TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (p.elegido) c.onPrimary else color))
-                drawText(t, topLeft = centro - Offset(t.size.width / 2f, t.size.height / 2f))
+            val t = medidor.measure("${p.numero}", TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (p.elegido) c.onPrimary else color))
+            drawText(t, topLeft = centro - Offset(t.size.width / 2f, t.size.height / 2f))
+        }
+    }
+}
+
+// Lugar a lo ancho de una frecuencia entre las 12 barras, de 0 a 1: cada barra al centro de su doceavo, y entre dos, por proporción
+fun lugarEntreBarras(hz: Double): Float {
+    val c = CENTROS_GRAFICO_EQ
+    val i = c.indexOfLast { it <= hz }.coerceIn(0, c.lastIndex - 1)
+    return ((i + 0.5 + log10(hz / c[i]) / log10(c[i + 1] / c[i])) / c.size).toFloat().coerceIn(0f, 1f)
+}
+
+private val RADIO_DE_PERILLA = 8.dp
+
+// Las 12 bandas del modo gráfico, y encima la curva que calcula Core, a la misma escala: donde dos bandas vecinas se suman, se ve que la
+// curva pasa de los tiradores. Se arrastra desde donde está (tocar no la hace saltar: al desplazar la página no se mueve sola) y con
+// dos toques vuelve a 0
+@Composable
+fun BandasGraficas(gananciasDb: List<Double>, curva: CurvaEq?, onCambio: (Int, Double) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
+            gananciasDb.forEach { db ->
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(
+                        textoDbCorto(db), autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(7.sp, 10.sp, 0.5.sp), lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                        // El valor en pastilla, del mismo color que el de las barras horizontales (ValorEnPastilla)
+                        color = if (db == 0.0) c.onSurfaceVariant else c.onPrimaryContainer,
+                        modifier = Modifier.background(if (db == 0.0) Color.Transparent else c.primaryContainer, RoundedCornerShape(10.dp)).padding(horizontal = 2.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(224.dp)) {
+            Row(Modifier.matchParentSize()) { gananciasDb.forEachIndexed { i, db -> Banda(CENTROS_GRAFICO_EQ[i], db) { onCambio(i, it) } } }
+            // Encima solo se dibuja: los toques son de las barras
+            Canvas(Modifier.matchParentSize()) {
+                fun y(db: Double) = altoDeDb(db, size.height, RADIO_DE_PERILLA.toPx())
+                drawLine(c.outline, Offset(0f, y(0.0)), Offset(size.width, y(0.0)), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx())))
+                if (curva != null && curva.bandasDb.size > 1) {
+                    val linea = Path()
+                    curva.bandasDb.forEachIndexed { i, v -> (lugarEntreBarras(curva.frecuenciasHz[i]) * size.width).let { x -> if (i == 0) linea.moveTo(x, y(v)) else linea.lineTo(x, y(v)) } }
+                    val area = Path().apply { addPath(linea); lineTo(size.width, y(0.0)); lineTo(0f, y(0.0)); close() }
+                    drawPath(area, c.primary.copy(alpha = 0.12f))
+                    drawPath(linea, c.primary, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
+            CENTROS_GRAFICO_EQ.forEach { hz ->
+                Text(nombreDeBanda(hz), Modifier.weight(1f), fontSize = 10.sp, lineHeight = 14.sp, maxLines = 1, softWrap = false, textAlign = TextAlign.Center, color = c.onSurfaceVariant)
             }
         }
     }
 }
 
-// Las 12 bandas del modo gráfico. Se arrastra desde donde está (tocar no la hace saltar: al desplazar la página no se mueve
-// sola) y con dos toques vuelve a 0
-@Composable
-fun BandasGraficas(gananciasDb: List<Double>, onCambio: (Int, Double) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(256.dp)) {
-        gananciasDb.forEachIndexed { i, db -> Banda(CENTROS_GRAFICO_EQ[i], db) { onCambio(i, it) } }
-    }
-}
+private fun nombreDeBanda(hz: Double): String = if (hz < 1000) "${Math.round(hz)}" else textoHzCorto(hz)
+
+// Dónde cae un valor en una barra de ese alto. `margen`: para que la perilla no se corte en las orillas
+fun altoDeDb(db: Double, alto: Float, margen: Float): Float =
+    margen + ((GANANCIA_GRAFICO_MAX_DB - db.coerceIn(-GANANCIA_GRAFICO_MAX_DB, GANANCIA_GRAFICO_MAX_DB)) / (GANANCIA_GRAFICO_MAX_DB * 2)).toFloat() * (alto - margen * 2)
 
 @Composable
 private fun RowScope.Banda(hz: Double, db: Double, onCambio: (Double) -> Unit) {
@@ -132,52 +180,37 @@ private fun RowScope.Banda(hz: Double, db: Double, onCambio: (Double) -> Unit) {
     val actual by rememberUpdatedState(db)
     val cambiar by rememberUpdatedState(onCambio)
     var arrastre by remember { mutableFloatStateOf(0f) }
-    val (carril, relleno, orilla) = Triple(c.secondaryContainer, c.primary, colorTarjeta())
+    val orilla = colorTarjeta()
     fun mandar(v: Double) = ((Math.round(v * 2) / 2.0).coerceIn(-GANANCIA_GRAFICO_MAX_DB, GANANCIA_GRAFICO_MAX_DB)).let { if (it != actual) cambiar(it) }
-    val nombre = textoHzCorto(hz).let { if (hz < 1000) "${Math.round(hz)}" else it }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.weight(1f).fillMaxHeight().semantics(mergeDescendants = true) {
-            contentDescription = "$nombre hercios"
-            stateDescription = "${textoDbCorto(db)} decibeles"
-            progressBarRangeInfo = ProgressBarRangeInfo(db.toFloat(), -GANANCIA_GRAFICO_MAX_DB.toFloat()..GANANCIA_GRAFICO_MAX_DB.toFloat(), 47)
-            setProgress { mandar(it.toDouble()); true }
-        }
-    ) {
-        Text(
-            textoDbCorto(db), autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(7.sp, 10.sp, 0.5.sp), lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
-            // El valor en pastilla, del mismo color que el de las barras horizontales (ValorEnPastilla)
-            color = if (db == 0.0) c.onSurfaceVariant else c.onPrimaryContainer,
-            modifier = Modifier.background(if (db == 0.0) Color.Transparent else c.primaryContainer, RoundedCornerShape(10.dp)).padding(horizontal = 2.dp, vertical = 2.dp)
-        )
-        Box(
-            Modifier.weight(1f).fillMaxWidth()
-                .pointerInput(Unit) { detectTapGestures(onDoubleTap = { mandar(0.0) }) }
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures(onDragStart = { arrastre = actual.toFloat() }) { cambio, dy ->
-                        cambio.consume()
-                        val tope = GANANCIA_GRAFICO_MAX_DB.toFloat()
-                        arrastre = (arrastre - dy / size.height * tope * 2).coerceIn(-tope, tope)
-                        mandar(arrastre.toDouble())
-                    }
+    Box(
+        Modifier.weight(1f).fillMaxHeight()
+            .semantics {
+                contentDescription = "${nombreDeBanda(hz)} hercios"
+                stateDescription = "${textoDbCorto(db)} decibeles"
+                progressBarRangeInfo = ProgressBarRangeInfo(db.toFloat(), -GANANCIA_GRAFICO_MAX_DB.toFloat()..GANANCIA_GRAFICO_MAX_DB.toFloat(), 47)
+                setProgress { mandar(it.toDouble()); true }
+            }
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { mandar(0.0) }) }
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(onDragStart = { arrastre = actual.toFloat() }) { cambio, dy ->
+                    cambio.consume()
+                    val tope = GANANCIA_GRAFICO_MAX_DB.toFloat()
+                    arrastre = (arrastre - dy / size.height * tope * 2).coerceIn(-tope, tope)
+                    mandar(arrastre.toDouble())
                 }
-                .drawBehind {
-                    // Como las barras horizontales (Slider de Material 3): carril de 16 dp, lo elegido en el color
-                    // principal (aquí desde 0 dB), y la perilla es una raya delgada separada del carril por un hueco
-                    val ancho = 16.dp.toPx()
-                    val x = (size.width - ancho) / 2
-                    val perilla = Size(minOf(44.dp.toPx(), size.width - 2.dp.toPx()), 4.dp.toPx())
-                    val hueco = 6.dp.toPx()
-                    val margen = perilla.height / 2 + hueco
-                    val y = margen + ((GANANCIA_GRAFICO_MAX_DB - db) / (GANANCIA_GRAFICO_MAX_DB * 2)).toFloat() * (size.height - margen * 2)
-                    val medio = size.height / 2
-                    drawRoundRect(carril, Offset(x, 0f), Size(ancho, size.height), CornerRadius(ancho / 2))
-                    if (db != 0.0) drawRoundRect(relleno, Offset(x, minOf(y, medio)), Size(ancho, abs(medio - y)), CornerRadius(2.dp.toPx()))
-                    // El hueco alrededor de la perilla, del color de la tarjeta
-                    drawRect(orilla, Offset(x, y - perilla.height / 2 - hueco), Size(ancho, perilla.height + hueco * 2))
-                    drawRoundRect(relleno, Offset((size.width - perilla.width) / 2, y - perilla.height / 2), perilla, CornerRadius(perilla.height / 2))
-                }
-        )
-        Text(nombre, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 1, softWrap = false, color = c.onSurfaceVariant)
-    }
+            }
+            .drawBehind {
+                // Carril de 16 dp con sus bolitas cada 6 dB, como las barras horizontales con pasos, y lo elegido desde 0 dB. El relleno va
+                // tenue para que se lea la curva que pasa por encima
+                val radio = RADIO_DE_PERILLA.toPx()
+                val x = size.width / 2
+                fun alto(v: Double) = altoDeDb(v, size.height, radio)
+                val (y, medio) = alto(db) to alto(0.0)
+                drawRoundRect(c.secondaryContainer, Offset(x - radio, 0f), Size(radio * 2, size.height), CornerRadius(radio))
+                if (db != 0.0) drawRoundRect(c.primary.copy(alpha = 0.38f), Offset(x - radio, minOf(y, medio)), Size(radio * 2, abs(medio - y)), CornerRadius(2.dp.toPx()))
+                for (paso in -12..12 step 6) drawCircle(c.primary.copy(alpha = 0.55f), 2.dp.toPx(), Offset(x, alto(paso.toDouble())))
+                drawCircle(orilla, radio + 2.dp.toPx(), Offset(x, y))
+                drawCircle(c.primary, radio, Offset(x, y))
+            }
+    )
 }

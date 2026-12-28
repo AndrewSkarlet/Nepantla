@@ -289,9 +289,16 @@ object AjustesAudio {
     // Velocidad y tono movidos mientras rigen los de una lista: son los de ella (el reproductor los guarda)
     var alCambiarTempoDeLista: ((lista: String, tempo: AjusteTempo) -> Unit)? = null
 
-    fun fijarSonidoDeLista(lista: String?, sonido: SonidoDeLista) {
-        if (lista == listaQueSuena && sonido == sonidoDeLista) return
+    // La canción que suena, si la velocidad y el tono que rigen son los suyos («Recordar para esta canción»)
+    var cancionConTempo by mutableStateOf<Long?>(null)
+        private set
+    var alCambiarTempoDeCancion: ((id: Long, tempo: AjusteTempo?) -> Unit)? = null
+
+    // `cancionConTempo`: `sonido` ya trae el tempo de esa canción
+    fun fijarSonidoDeLista(lista: String?, sonido: SonidoDeLista, cancionConTempo: Long? = null) {
+        if (lista == listaQueSuena && sonido == sonidoDeLista && cancionConTempo == this.cancionConTempo) return
         listaQueSuena = lista
+        this.cancionConTempo = cancionConTempo
         sonidoDeLista = sonido
         aplicarCrossfade()
         aplicarTempo()
@@ -359,7 +366,7 @@ object AjustesAudio {
     // ----- Velocidad y tono (0.23.0): la hoja del reproductor (HojaVelocidadTono) -----
     var tempoPedido by mutableStateOf(AjusteTempo())
         private set
-    // El de la lista que suena, si tiene, o el general
+    // El de la canción, el de la lista que suena o el general
     val tempoElegido: AjusteTempo get() = sonidoDeLista.tempo ?: tempoPedido
     // Lo que rige ahora (con BitPerfect, normal)
     val tempo: AjusteTempo get() = tempoVigente(tempoElegido, bitPerfect)
@@ -370,9 +377,26 @@ object AjustesAudio {
     private var tempoAplicado = AjusteTempo()
 
     fun cambiarTempo(a: AjusteTempo) {
+        cancionConTempo?.let { alCambiarTempoDeCancion?.invoke(it, a.acotado()); return }
         val lista = listaQueSuena
         // El general no se oiría: manda el de la lista
         if (lista != null && sonidoDeLista.tempo != null) { alCambiarTempoDeLista?.invoke(lista, a.acotado()); return }
+        cambiarTempoGeneral(a)
+    }
+
+    // «Recordar para esta canción». Al encenderlo, lo movido pasa a ser solo de ella: el general, si de ahí salía, vuelve a la normal
+    fun recordarTempo(id: Long, si: Boolean) {
+        if (!si) { alCambiarTempoDeCancion?.invoke(id, null); return }
+        val suyo = tempoElegido
+        val eraElGeneral = sonidoDeLista.tempo == null
+        // Antes de tocar el general, para que lo que suena no cambie ni un momento
+        fijarSonidoDeLista(listaQueSuena, sonidoDeLista.copy(tempo = suyo), id)
+        alCambiarTempoDeCancion?.invoke(id, suyo)
+        if (eraElGeneral) cambiarTempoGeneral(AjusteTempo())
+    }
+
+    // El general, aunque ahora mande otro
+    fun cambiarTempoGeneral(a: AjusteTempo) {
         tempoPedido = a.acotado()
         prefs?.edit()?.putFloat(CLAVE_VELOCIDAD, tempoPedido.velocidad)?.putFloat(CLAVE_SEMITONOS, tempoPedido.semitonos)
             ?.putBoolean(CLAVE_MANTENER_TONO, tempoPedido.mantenerTono)?.apply()

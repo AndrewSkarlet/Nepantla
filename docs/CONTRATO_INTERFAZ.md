@@ -399,6 +399,8 @@ de salida en el reproductor».
   con `UsbDac.apagarDirecto()`. `estadoXMixed(cadena, dac)` afirma que solo lo procesa Nepantla únicamente si `cadena.backend` es `USB_EXCLUSIVO`.
 - `AjustesAudio.bitPerfect`: encendido, no rigen el ecualizador (ni el de cada canción), el volumen parejo (`modoRgVigente`), el crossfade, el crossfeed, la velocidad ni el tono. **Los
   ajustes guardados no se tocan**, así que al apagarlo, o si la app se cierra, siguen como estaban. Empieza apagado, y se apaga si se va el DAC.
+- Velocidad y tono (app 0.26.0): rige el de la canción (`Colecciones.tempos`), si no el de su lista (`sonidoDeLista.tempo`), si no el general (`tempoPedido`); `tempoElegido` ya lo resuelve.
+  `cancionConTempo` es la que suena si manda el suyo, y entonces `cambiarTempo` guarda en ella. `recordarTempo(id, si)` lo enciende o lo quita. Dos canciones con distinto tempo no se encadenan sin cortes.
 - `AjustesAudio.recordarDirecto` (app 0.14.0; `cambiarRecordarDirecto`): al abrir, `UsbDac.volverAlDirecto` vuelve al modo que quedó encendido. Se apaga a mano con `UsbDac.apagarBitPerfect()` o `apagarDirecto()`, no con `salir()`.
 - `UsbDac.porDevolver` (0.19.1): la app se cerró con el DAC tomado. `UsbDac.devolver(context)` se lo devuelve a Android como estaba.
 - La burbuja del reproductor (0.17.1): `textoPildora(info)`. «EarPods · 24-bit · 48 kHz», sin el formato del archivo. Directo al DAC, `modoDirecto` y la calidad del archivo: «BitPerfect · 24-bit · 48 kHz» solo si

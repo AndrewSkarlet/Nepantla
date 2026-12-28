@@ -282,6 +282,7 @@ fun VistaListas(
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             val propias = elegidas.filter { !it.startsWith(PREFIJO_AUTO) }
+            val ecualizar = LocalEcualizar.current
             PanelListas(
                 cantidad = elegidas.size,
                 onSalir = { elegidas = emptySet() },
@@ -298,6 +299,7 @@ fun VistaListas(
                     elegidas = emptySet()
                 },
                 onEditar = propias.singleOrNull()?.takeIf { elegidas.size == 1 }?.let { n -> { editando = n } },
+                onEcualizar = propias.singleOrNull()?.takeIf { elegidas.size == 1 }?.let { n -> { elegidas = emptySet(); ecualizar(DestinoEq.lista(n)) } },
                 borrables = propias.size,
                 onBorrar = { borrando = propias }
             )
@@ -517,6 +519,7 @@ fun VistaDeLista(
             onAnadirALista = onAnadirALista,
             colecciones = colecciones,
             subtituloLista = armada?.detalle ?: if (automatica) "Lista automática" else "Lista",
+            listaPropia = clave.takeUnless { automatica },
             onPedirOrden = { eligiendoOrden = true },
             onQuitarDeLista = if (automatica) null else ({ quitadas -> colecciones.quitarDeLista(clave, quitadas.map { it.id }) }),
             portadaPropia = propia,

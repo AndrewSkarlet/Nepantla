@@ -135,6 +135,7 @@ fun PantallaReproductor(
     var salidaAbierta by remember { mutableStateOf(false) }
     var diagnosticoAbierto by remember { mutableStateOf(false) }
     var ecualizadorAbierto by remember { mutableStateOf(false) }
+    var asignandoEq by remember { mutableStateOf<Cancion?>(null) }
     var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
     var verLetras by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -208,7 +209,7 @@ fun PantallaReproductor(
     }
     // Con «Siempre activado», 5 segundos sin tocar nada y se queda solo el visualizador. En pausa, con la letra o con algo abierto, no
     val toques = remember { mutableIntStateOf(0) }
-    val ocupado = verLetras || menuAbierto || salidaAbierta || diagnosticoAbierto || ecualizadorAbierto || eligiendoRepeticion || dialogo != null || anadiendoALista != null || arrastreProgreso != null
+    val ocupado = verLetras || menuAbierto || salidaAbierta || diagnosticoAbierto || ecualizadorAbierto || asignandoEq != null || eligiendoRepeticion || dialogo != null || anadiendoALista != null || arrastreProgreso != null
     LaunchedEffect(visual != null, soloVideo, ocupado, estado.reproduciendo) {
         // Con TalkBack los controles se buscan sin tocarlos
         val conTalkBack = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
@@ -677,6 +678,7 @@ fun PantallaReproductor(
         HojaDiagnostico(onCerrar = { diagnosticoAbierto = false })
     }
     if (ecualizadorAbierto) PantallaEqCompleta(null) { ecualizadorAbierto = false }
+    asignandoEq?.let { c -> PantallaEqCompleta(DestinoEq.cancion(c)) { asignandoEq = null } }
     if (menuAbierto) {
         HojaOpcionesPista(
             titulo = estado.titulo ?: "",
@@ -696,13 +698,14 @@ fun PantallaReproductor(
                     OpcionPista.COMPARTIR_LETRA -> cancionActual?.let { scope.launch { compartirLetra(context, it) } }
                     OpcionPista.TEMPORIZADOR -> dialogo = DialogoReproductor.TEMPORIZADOR
                     OpcionPista.ECUALIZADOR -> ecualizadorAbierto = true
+                    OpcionPista.EQ_DE_CANCION -> asignandoEq = cancionActual
                     OpcionPista.VELOCIDAD -> dialogo = DialogoReproductor.VELOCIDAD
                     OpcionPista.VISUALIZADOR -> dialogo = DialogoReproductor.VISUALIZADOR
                     OpcionPista.VOLUMEN -> AjustesAudio.cambiarVolumenVisible(!AjustesAudio.volumenVisible)
                     OpcionPista.FAVORITA -> cancionActual?.let { colecciones.alternarFavorito(it.id) }
                     OpcionPista.ANADIR_A_LISTA -> cancionActual?.let { anadiendoALista = listOf(it) }
                     // No se ofrecen en el reproductor
-                    OpcionPista.REPRODUCIR_SIGUIENTE, OpcionPista.AGREGAR_A_FILA, OpcionPista.QUITAR_DE_LISTA, OpcionPista.EQ_DE_CANCION -> Unit
+                    OpcionPista.REPRODUCIR_SIGUIENTE, OpcionPista.AGREGAR_A_FILA, OpcionPista.QUITAR_DE_LISTA -> Unit
                 }
             }
         )
@@ -711,7 +714,7 @@ fun PantallaReproductor(
         DialogoReproductor.INFO_AUDIO -> HojaInfoAudio(cancionActual, info, estado.duracionMs) { dialogo = null }
         DialogoReproductor.DETALLES -> HojaDetalles(cancionActual, info, estado.duracionMs) { dialogo = null }
         DialogoReproductor.TEMPORIZADOR -> HojaTemporizador(estado.idActual) { dialogo = null }
-        DialogoReproductor.VELOCIDAD -> HojaVelocidadTono { dialogo = null }
+        DialogoReproductor.VELOCIDAD -> HojaVelocidadTono(cancionActual?.takeUnless { com.project.nepantla.red.esUriRemota(it.uri) }?.id) { dialogo = null }
         DialogoReproductor.VISUALIZADOR -> PantallaVisualizador(estado, acciones, cancionActual) { dialogo = null }
         DialogoReproductor.FILA -> HojaFila(
             estado = estado,

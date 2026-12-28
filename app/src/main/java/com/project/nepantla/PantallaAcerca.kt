@@ -95,6 +95,17 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.26.0 Beta" to listOf(
+        "Temporizador a tu gusto: de 5 minutos a 3 horas, y te dice a qué hora se pausa.",
+        "Velocidad por ritmo: súbela o bájala de un pulso en un pulso, o toca con el dedo al ritmo que quieras.",
+        "«Recordar para esta canción» guarda la velocidad y el tono solo para ella. Manda sobre los de su lista y los generales. Al pasar a una canción con otra velocidad no hay mezcla ni unión sin pausas.",
+        "El ecualizador de un álbum se asigna desde su menú, y el de una lista, también al mantenerla presionada."
+    ),
+    "Interfaz 0.31.0" to listOf(
+        "El ecualizador dice arriba qué estás ajustando: el global, una lista, una pista, un álbum o un dispositivo. El de Sonido es solo el global; el de una pista está en su menú, en «Asignar EQ».",
+        "En el modo gráfico, la curva pasa por encima de las barras, y cada barra lleva bolitas cada 6 dB.",
+        "El temporizador y la velocidad, con las opciones juntas y la grande abajo."
+    ),
     "Nepantla 0.25.0 Beta" to listOf(
         "Puntúa tus canciones con «Me gusta» y «No me gusta», o con estrellas. Se elige en Ajustes › Biblioteca › Puntuar canciones; de fábrica siguen solo las favoritas.",
         "Las que te gustan, y las de 4 y 5 estrellas, entran en Favoritas. La mezcla de hoy deja fuera las que no te gustan."

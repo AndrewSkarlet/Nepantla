@@ -29,7 +29,7 @@ val LocalIrAlAlbum = compositionLocalOf<(String) -> Unit> { {} }
 // no tienen sentido en cada lugar: el reproductor ofrece temporizador, ecualizador,
 // velocidad y volumen; el resto, «Reproducir siguiente» y «Agregar a la fila».
 
-const val ESTABLECER_EQ = "Establecer EQ para esta canción"
+const val ASIGNAR_EQ = "Asignar EQ a esta canción"
 
 enum class OpcionPista {
     REPRODUCIR_SIGUIENTE, AGREGAR_A_FILA, FAVORITA, ANADIR_A_LISTA, QUITAR_DE_LISTA,
@@ -77,13 +77,13 @@ fun HojaOpcionesPista(
     val sobreLaPista = buildList {
         add(tarjeta("Ir al álbum", R.drawable.ic_album, OpcionPista.IR_AL_ALBUM))
         add(tarjeta("Detalles", R.drawable.ic_info, OpcionPista.DETALLES))
-        // En el reproductor está «Ecualizador», que ya tiene «Esta pista»
-        if (!enReproductor) add(tarjeta("Establecer EQ", R.drawable.ic_equalizer, OpcionPista.EQ_DE_CANCION, "Para esta canción"))
+        // En el reproductor van los dos: este y el global
+        add(tarjeta("Asignar EQ", R.drawable.ic_equalizer, OpcionPista.EQ_DE_CANCION, "Solo para esta canción"))
         if (!deOtroTelefono) add(tarjeta("Compartir", R.drawable.ic_share, OpcionPista.COMPARTIR))
         add(tarjeta("Compartir letra", R.drawable.ic_lyrics, OpcionPista.COMPARTIR_LETRA))
         if (enReproductor) {
             add(tarjeta("Temporizador de apagado", R.drawable.ic_timer, OpcionPista.TEMPORIZADOR, Temporizador.descripcion()))
-            add(tarjeta("Ecualizador", R.drawable.ic_equalizer, OpcionPista.ECUALIZADOR))
+            add(tarjeta("Ecualizador", R.drawable.ic_equalizer, OpcionPista.ECUALIZADOR, "Para toda tu música"))
             // Con algo puesto dice qué (lo que rige: con BitPerfect, nada)
             add(tarjeta("Velocidad y tono", R.drawable.ic_speed, OpcionPista.VELOCIDAD, textoResumenTempo(AjustesAudio.tempo)))
             // Solo con alguno encendido en Ajustes › Extensiones
@@ -132,7 +132,7 @@ fun MenuCancion(
 ) {
     val context = LocalContext.current
     val irAlAlbum = LocalIrAlAlbum.current
-    val ecualizar = LocalEcualizarCancion.current
+    val ecualizar = LocalEcualizar.current
     var paso by remember(cancion.id) { mutableStateOf(PasoMenu.OPCIONES) }
     val alcance = rememberCoroutineScope()
 
@@ -175,7 +175,7 @@ fun MenuCancion(
                     }
                     OpcionPista.EQ_DE_CANCION -> {
                         onCerrar()
-                        ecualizar(cancion)
+                        ecualizar(DestinoEq.cancion(cancion))
                     }
                     OpcionPista.DETALLES -> paso = PasoMenu.DETALLES
                     OpcionPista.COMPARTIR -> {

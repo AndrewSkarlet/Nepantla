@@ -14,6 +14,9 @@ import kotlinx.coroutines.launch
 object Temporizador {
     var finEnMs by mutableStateOf<Long?>(null)
         private set
+    // Cuántos se pidieron, para marcar cuál está puesto
+    var minutosPuestos by mutableStateOf<Int?>(null)
+        private set
     // Id de la canción que sonaba al elegir "Fin de la canción" (null = no aplica)
     var alTerminarCancion by mutableStateOf<Long?>(null)
         private set
@@ -33,16 +36,19 @@ object Temporizador {
     fun programar(minutos: Int, pausar: () -> Unit) {
         cancelar()
         finEnMs = System.currentTimeMillis() + minutos * 60_000L
+        minutosPuestos = minutos
         trabajo = alcance.launch {
             delay(minutos * 60_000L)
             pausar()
             finEnMs = null
+            minutosPuestos = null
         }
     }
 
     fun alFinal(idActual: Long?) {
         trabajo?.cancel()
         finEnMs = null
+        minutosPuestos = null
         marcar(idActual)
     }
 

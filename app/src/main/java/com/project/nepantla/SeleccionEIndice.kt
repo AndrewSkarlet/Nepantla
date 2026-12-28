@@ -230,7 +230,7 @@ fun PanelSeleccion(
                         }
                         if (onEcualizar != null) {
                             Spacer(Modifier.height(10.dp))
-                            PildoraAccion(ESTABLECER_EQ, R.drawable.ic_equalizer, onEcualizar, Modifier.fillMaxWidth())
+                            PildoraAccion(ASIGNAR_EQ, R.drawable.ic_equalizer, onEcualizar, Modifier.fillMaxWidth())
                         }
                         if (onOtroTelefono != null) {
                             Spacer(Modifier.height(10.dp))
@@ -305,13 +305,13 @@ fun irAlAlbumDeLaSeleccion(seleccion: SeleccionBiblioteca, elegidas: () -> List<
     return album?.let { clave -> { seleccion.salir(); abrir(clave) } }
 }
 
-// «Establecer EQ para esta canción»: solo con una canción elegida (un álbum de una pista no cuenta: se eligió el álbum)
+// «Asignar EQ a esta canción»: solo con una canción elegida (un álbum de una pista no cuenta: se eligió el álbum)
 @Composable
 fun ecualizarLaSeleccion(seleccion: SeleccionBiblioteca, elegidas: () -> List<Cancion>, sonAlbumes: Boolean = false): (() -> Unit)? {
     val elegidasActual by rememberUpdatedState(elegidas)
-    val abrir = LocalEcualizarCancion.current
+    val abrir = LocalEcualizar.current
     val cancion by remember(seleccion) { derivedStateOf { if (seleccion.activa && seleccion.cantidad == 1) elegidasActual().singleOrNull() else null } }
-    return cancion?.takeIf { !sonAlbumes }?.let { c -> { seleccion.salir(); abrir(c) } }
+    return cancion?.takeIf { !sonAlbumes }?.let { c -> { seleccion.salir(); abrir(DestinoEq.cancion(c)) } }
 }
 
 // El panel de selección de canciones con su animación y lo que hace igual en Inicio, Biblioteca y

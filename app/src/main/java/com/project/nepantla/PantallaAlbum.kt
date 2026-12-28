@@ -97,6 +97,8 @@ fun PantallaAlbum(
     onEditar: (() -> Unit)? = null,
     // Solo en listas: guardarla en un archivo, en el orden en que se ve
     onExportar: ((List<Cancion>) -> Unit)? = null,
+    // Solo en listas propias: su nombre, para darle su ecualizador
+    listaPropia: String? = null,
     // El álbum de la biblioteca, para su descripción de internet; null en una lista
     grupo: GrupoAlbum? = null
 ) {
@@ -419,6 +421,9 @@ fun PantallaAlbum(
 
             // ----- Barra superior flotante (solo ella se separa de la barra de estado) -----
             var menuAbierto by remember { mutableStateOf(false) }
+            val ecualizar = LocalEcualizar.current
+            // «Álbum desconocido» junta canciones de muchos: no lleva uno propio
+            val destinoEq = if (subtituloLista != null) listaPropia?.let(DestinoEq::lista) else primera?.takeUnless { esAlbumDesconocido(it.album) }?.let { DestinoEq.album(it) }
             // Nepantla Red: enviar el álbum, o guardarlo aquí. En una lista, solo sus canciones
             val red by Telefonos.conexion.estado.collectAsState()
             val hayOtroTelefono = menuAbierto && remember(ordenadas, red) { opcionesDeRed(ordenadas, red).isNotEmpty() }
@@ -463,7 +468,8 @@ fun PantallaAlbum(
                         onEditar = onEditar,
                         onExportar = onExportar?.let { exportar -> { exportar(ordenadas) } },
                         onOtroTelefono = if (hayOtroTelefono) ({ enviando = true }) else null,
-                        onPedirOrden = onPedirOrden
+                        onPedirOrden = onPedirOrden,
+                        ecualizador = destinoEq?.let { d -> (if (d.seAsigna) "Asignar EQ" else "Ecualizador") to { ecualizar(d) } }
                     )
                 }
             }
@@ -537,7 +543,9 @@ private fun MenuAlbum(
     onEditar: (() -> Unit)? = null,
     onExportar: (() -> Unit)? = null,
     onOtroTelefono: (() -> Unit)? = null,
-    onPedirOrden: (() -> Unit)? = null
+    onPedirOrden: (() -> Unit)? = null,
+    // Cómo se llama y qué abre
+    ecualizador: Pair<String, () -> Unit>? = null
 ) {
     var eligiendoOrden by remember { mutableStateOf(false) }
     LaunchedEffect(abierto) { if (!abierto) eligiendoOrden = false }
@@ -574,6 +582,12 @@ private fun MenuAlbum(
                         SeparadorMenu()
                         ItemMenuFlotante("Agregar a la lista", R.drawable.ic_playlist_add) {
                             onAnadirALista(); onCerrar()
+                        }
+                    }
+                    if (ecualizador != null) {
+                        SeparadorMenu()
+                        ItemMenuFlotante(ecualizador.first, R.drawable.ic_equalizer) {
+                            ecualizador.second(); onCerrar()
                         }
                     }
                     if (onOtroTelefono != null) {

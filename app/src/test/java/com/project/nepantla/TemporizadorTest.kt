@@ -56,4 +56,9 @@ class TemporizadorTest {
         Temporizador.alCambiarDeCancion(8, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, remoto = false)
         assertEquals(0, pausas)
     }
+
+    @Test
+    fun losMinutosSeLeenBien() {
+        assertEquals(listOf("5 min", "1 h", "1 h 35 min", "3 h"), listOf(5, 60, 95, 180).map(::textoMinutos))
+    }
 }

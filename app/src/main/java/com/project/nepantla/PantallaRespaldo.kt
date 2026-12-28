@@ -75,7 +75,7 @@ internal fun AjustesRespaldo() {
         }
     }
     TarjetaFuncion("Qué guarda") {
-        Parrafo("Tus ajustes, ecualizadores, favoritos, listas, historial, estaciones de radio, audiolibros marcados, y el BPM y la tonalidad que corregiste a mano.")
+        Parrafo("Tus ajustes, ecualizadores, favoritos, puntuaciones, velocidades por canción, listas, historial, estaciones de radio, audiolibros marcados, y el BPM y la tonalidad que corregiste a mano.")
         Parrafo("También tu nombre y tu foto de perfil, y las imágenes que pusiste a listas y artistas.")
     }
     TarjetaFuncion("Qué no guarda") {

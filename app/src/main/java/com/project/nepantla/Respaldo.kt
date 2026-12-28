@@ -63,7 +63,7 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
     "nepantla_analisis" to deTipo(TipoAjuste.SI_NO, "solo_cargando"),
     "nepantla_radio" to deTipo(TipoAjuste.TEXTO, "estaciones"),
     COLECCIONES_NEP to deTipo(TipoAjuste.CONJUNTO, "favoritos", "no_gustan", "listas_avanzadas") +
-        deTipo(TipoAjuste.TEXTO, "listas", "ordenes", "sonido_listas", "puntuar", "estrellas"),
+        deTipo(TipoAjuste.TEXTO, "listas", "ordenes", "sonido_listas", "puntuar", "estrellas", "tempo_canciones"),
     // Las claves que acaban en «*» llevan detrás un id o un mes
     HISTORIAL_NEP to deTipo(TipoAjuste.TEXTO, "recientes", "mes_*") + deTipo(TipoAjuste.ENTERO, "veces_*"),
     CORRECCIONES_NEP to deTipo(TipoAjuste.TEXTO, "*"),
@@ -220,6 +220,7 @@ fun idsEnAjustes(a: AjustesGuardados): Set<Long> = buildSet {
     val c = a[COLECCIONES_NEP].orEmpty()
     listOf("favoritos", "no_gustan").forEach { k -> (c[k] as? Set<*>)?.forEach { (it as? String)?.toLongOrNull()?.let(::add) } }
     addAll(leerEstrellas(c["estrellas"] as? String).keys)
+    addAll(leerTempos(c["tempo_canciones"] as? String).keys)
     leerListas(c["listas"] as? String).values.forEach(::addAll)
     for ((k, v) in a[HISTORIAL_NEP].orEmpty()) when {
         k == "recientes" -> (v as String).split(',').forEach { t -> t.toLongOrNull()?.let(::add) }
@@ -247,6 +248,7 @@ fun conIdsDeAqui(a: AjustesGuardados, id: (Long) -> Long?): AjustesGuardados = a
             when (k) {
                 "favoritos", "no_gustan" -> conjunto(v)
                 "estrellas" -> escribirEstrellas(leerEstrellas(v as String).entries.mapNotNull { (i, n) -> id(i)?.let { it to n } }.toMap())
+                "tempo_canciones" -> escribirTempos(leerTempos(v as String).entries.mapNotNull { (i, t) -> id(i)?.let { it to t } }.toMap())
                 "listas" -> escribirListas(leerListas(v as String).mapValues { (_, l) -> l.mapNotNull(id).distinct() })
                 else -> v
             }

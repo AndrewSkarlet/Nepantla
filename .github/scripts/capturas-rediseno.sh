@@ -28,6 +28,19 @@ tocar "Me gusta o no" && captura "10c-puntuar-gusta"; tocar "Estrellas"
 tocar "Biblioteca" && tocar "Canciones" && tocar "Canción número 1" && adb shell input tap 400 1995 && sleep 4
 tocar "4 estrellas" && captura "10d-reproductor-estrellas"
 adb shell input keyevent KEYCODE_BACK; sleep 2; captura "10e-canciones-estrellas"
+# Parte 2: el reproductor abierto, y sus hojas
+adb shell input tap 400 1995; sleep 4
+tocar "Más opciones" && { adb shell input swipe 540 2000 540 700 400; sleep 2; captura "10f-menu-reproductor"; }
+tocar "Temporizador de apagado" && { tocar "Cinco minutos más"; captura "10g-temporizador"; }
+tocar "Poner"
+tocar "Más opciones" && { adb shell input swipe 540 2000 540 700 400; sleep 2; }
+tocar "Velocidad y tono" && { captura "10h-velocidad"; tocar "Recordar para esta canción"; tocar "1.25x"; captura "10i-velocidad-recordada"; }
+adb shell input keyevent KEYCODE_BACK; sleep 2
+tocar "Más opciones" && { adb shell input swipe 540 2000 540 700 400; sleep 2; }
+tocar "Asignar EQ" && captura "10j-asignar-eq"; tocar "Rock" && { adb shell input swipe 540 1700 540 1000 400; sleep 2; captura "10k-asignar-eq-barras"; }
+for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
+tocar "Biblioteca" && tocar "Álbumes" && tocar "Mar de fondo" && tocar "Más opciones" && captura "10l-menu-album" && tocar "Asignar EQ" && captura "10m-eq-album"
+for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
 tocar "Inicio" && captura "11-inicio-sonando"
 tocar "Juntos: otros" && captura "12-juntos"; adb shell input keyevent KEYCODE_BACK; sleep 2
 tocar "Buscar en tu música" && captura "13-busqueda"

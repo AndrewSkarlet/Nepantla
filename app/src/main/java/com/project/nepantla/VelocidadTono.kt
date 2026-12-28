@@ -30,6 +30,42 @@ data class AjusteTempo(
     )
 }
 
+// ----- Por pulsos por minuto (BPM). `base`: los de la canción a 1x -----
+
+fun bpmConVelocidad(base: Double, velocidad: Float): Int = Math.round(base * velocidad).toInt()
+
+// Un pulso más o menos. La velocidad va de centésima en centésima, y en una canción rápida una centésima es más de un pulso: entonces
+// pasa al siguiente que sí se puede
+fun velocidadConUnPulso(base: Double, velocidad: Float, haciaArriba: Boolean): Float {
+    val centesima = Math.round(velocidad * 100)
+    val pedida = Math.round((bpmConVelocidad(base, velocidad) + if (haciaArriba) 1 else -1) / base * 100).toInt()
+    val v = if (haciaArriba) maxOf(pedida, centesima + 1) else minOf(pedida, centesima - 1)
+    return (v / 100f).coerceIn(VELOCIDAD_MINIMA, VELOCIDAD_MAXIMA)
+}
+
+const val TOQUES_PARA_CONTAR = 4
+private const val PAUSA_ENTRE_TOQUES_MS = 2_500L
+
+// Los últimos 8 toques. Tras una pausa se empieza de nuevo
+fun conToque(toques: List<Long>, ahora: Long): List<Long> =
+    ((if (toques.isNotEmpty() && ahora - toques.last() > PAUSA_ENTRE_TOQUES_MS) emptyList() else toques) + ahora).takeLast(8)
+
+// null: aún no alcanzan para decir un ritmo
+fun bpmDeToques(toques: List<Long>): Double? {
+    if (toques.size < TOQUES_PARA_CONTAR || toques.last() <= toques.first()) return null
+    return 60_000.0 * (toques.size - 1) / (toques.last() - toques.first())
+}
+
+// La velocidad con la que la canción va a ese ritmo. Quien toca cada dos pulsos, o dos por pulso, quiere lo mismo: se busca la más
+// cercana a la normal
+fun velocidadAlRitmo(base: Double, tocado: Double): Float {
+    if (!(base > 0) || !(tocado > 0) || !base.isFinite() || !tocado.isFinite()) return 1f
+    var v = tocado / base
+    while (v > 1.5) v /= 2
+    while (v < 0.75) v *= 2
+    return (Math.round(v * 100) / 100f).coerceIn(VELOCIDAD_MINIMA, VELOCIDAD_MAXIMA)
+}
+
 // Lo que rige: con BitPerfect no se tocan las muestras, así que ni velocidad ni tono
 fun tempoVigente(pedido: AjusteTempo, bitPerfect: Boolean): AjusteTempo = if (bitPerfect) AjusteTempo() else pedido.acotado()
 
