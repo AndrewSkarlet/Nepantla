@@ -16,7 +16,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -140,6 +142,7 @@ fun PantallaReproductor(
     var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
     var verLetras by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val fila = rememberEstadoDeFila()
     var altoControles by remember { mutableIntStateOf(0) }
     // Lo que cambia el tema puesto. Vacío: Nepantla Expresive
     val delTema = TemasUsuario.elegido?.reproductor ?: ReproductorTema()
@@ -210,7 +213,7 @@ fun PantallaReproductor(
     }
     // Con «Siempre activado», 5 segundos sin tocar nada y se queda solo el visualizador. En pausa, con la letra o con algo abierto, no
     val toques = remember { mutableIntStateOf(0) }
-    val ocupado = verLetras || menuAbierto || salidaAbierta || diagnosticoAbierto || ecualizadorAbierto || asignandoEq != null || compartiendoLetra != null || eligiendoRepeticion || dialogo != null || anadiendoALista != null || arrastreProgreso != null
+    val ocupado = verLetras || menuAbierto || salidaAbierta || diagnosticoAbierto || ecualizadorAbierto || asignandoEq != null || compartiendoLetra != null || eligiendoRepeticion || dialogo != null || anadiendoALista != null || arrastreProgreso != null || fila.seVe
     LaunchedEffect(visual != null, soloVideo, ocupado, estado.reproduciendo) {
         // Con TalkBack los controles se buscan sin tocarlos
         val conTalkBack = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
@@ -219,6 +222,12 @@ fun PantallaReproductor(
     HojaDeslizable(fondoInferior, onCerrar, Modifier.pointerInput(Unit) {
         // Solo mira que se tocó: no le quita el toque a nadie
         awaitPointerEventScope { while (true) { awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial); toques.intValue++ } }
+    }, fila = fila, encima = {
+        FilaDelReproductor(
+            fila, estado, acciones, canciones, porId, idPortada, marcador, fondoInferior,
+            desdePortada = !verLetras && !enTarjeta && !conFondoVivo, conPortadaDetras = liso == null && !negro && !conFondoVivo && conPortada,
+            onAnadirALista = { anadiendoALista = it }, onMas = { menuAbierto = true }
+        )
     }) {
         // Dos estilos de portada (Ajustes > Portada del reproductor):
         //  · Normal: fondo con la portada desenfocada + portada que se desvanece.
@@ -426,7 +435,7 @@ fun PantallaReproductor(
                 )
             }
             Row(Modifier.align(Alignment.CenterEnd)) {
-                IconButton(onClick = { dialogo = DialogoReproductor.FILA }) {
+                IconButton(onClick = { fila.ir(true) }) {
                     Icon(painterResource(R.drawable.ic_queue_add), "Fila", tint = colorBarra)
                 }
                 IconButton(onClick = { menuAbierto = true }) {
@@ -714,21 +723,10 @@ fun PantallaReproductor(
     }
     when (dialogo) {
         DialogoReproductor.INFO_AUDIO -> HojaInfoAudio(cancionActual, info, estado.duracionMs) { dialogo = null }
-        DialogoReproductor.DETALLES -> HojaDetalles(cancionActual, info, estado.duracionMs) { dialogo = null }
+        DialogoReproductor.DETALLES -> HojaDetalles(cancionActual, info, estado.duracionMs, onIrAlAlbum) { dialogo = null }
         DialogoReproductor.TEMPORIZADOR -> HojaTemporizador(estado.idActual) { dialogo = null }
         DialogoReproductor.VELOCIDAD -> HojaVelocidadTono(cancionActual?.takeUnless { com.project.nepantla.red.esUriRemota(it.uri) }?.id) { dialogo = null }
         DialogoReproductor.VISUALIZADOR -> PantallaVisualizador(estado, acciones, cancionActual) { dialogo = null }
-        DialogoReproductor.FILA -> HojaFila(
-            estado = estado,
-            acciones = acciones,
-            canciones = canciones,
-            porId = porId,
-            onAnadirALista = {
-                dialogo = null
-                anadiendoALista = it
-            },
-            onCerrar = { dialogo = null }
-        )
         null -> {}
     }
     // Guardar la fila (o la canción actual) en una lista
@@ -829,22 +827,26 @@ private fun ZonaFavoritoPortada(id: Long?, colecciones: Colecciones, alTocar: ((
 
 // Galleta de 7 lados (equivalente a MaterialShapes.Cookie7Sided de Expressive),
 // construida con RoundedPolygon de graphics-shapes (FormaPoligono está en Componentes)
-internal val FormaGalleta7: Shape by lazy {
-    FormaPoligono(
-        RoundedPolygon.star(
-            numVerticesPerRadius = 7,
-            innerRadius = 0.75f,
-            rounding = CornerRounding(0.5f),
-            innerRounding = CornerRounding(0.5f)
-        ).normalized()
-    )
+internal val GALLETA_7 by lazy {
+    RoundedPolygon.star(
+        numVerticesPerRadius = 7,
+        innerRadius = 0.75f,
+        rounding = CornerRounding(0.5f),
+        innerRounding = CornerRounding(0.5f)
+    ).normalized()
 }
+internal val FormaGalleta7: Shape by lazy { FormaPoligono(GALLETA_7) }
 
 // Una pantalla que sube sobre la app y se cierra deslizándola hacia abajo: el reproductor y el de radio. El gesto vive en la
 // caja de afuera (no se mueve) y lo que baja es la de adentro. `fondoInferior` se extiende por DEBAJO del borde: es lo que
 // asoma si el resorte rebota al abrir.
 @Composable
-internal fun HojaDeslizable(fondoInferior: Color, onCerrar: () -> Unit, modifier: Modifier = Modifier, contenido: @Composable BoxScope.() -> Unit) {
+internal fun HojaDeslizable(
+    fondoInferior: Color, onCerrar: () -> Unit, modifier: Modifier = Modifier,
+    // Lo que sale al deslizar hacia arriba, y lo que se dibuja encima con eso (FilaDelReproductor.kt)
+    fila: EstadoDeFila? = null, encima: @Composable BoxScope.() -> Unit = {},
+    contenido: @Composable BoxScope.() -> Unit
+) {
     val scope = rememberCoroutineScope()
     val bajada = remember { Animatable(0f) }
     val onCerrarActual by rememberUpdatedState(onCerrar)
@@ -856,15 +858,26 @@ internal fun HojaDeslizable(fondoInferior: Color, onCerrar: () -> Unit, modifier
             }
             .pointerInput(Unit) {
                 var total = 0f
+                // Un mismo gesto mueve la hoja o la fila, según hacia dónde empezó: así bajar la fila de golpe no cierra el reproductor
+                var conFila: Boolean? = null
+                val velocidad = VelocityTracker()
                 detectVerticalDragGestures(
-                    onDragStart = { total = 0f },
+                    onDragStart = { total = 0f; conFila = null; velocidad.resetTracking() },
                     onVerticalDrag = { cambio, dy ->
-                        total = (total + dy).coerceAtLeast(0f)
                         cambio.consume()
-                        scope.launch { bajada.snapTo(total) }
+                        velocidad.addPosition(cambio.uptimeMillis, cambio.position)
+                        if (conFila == null) conFila = fila != null && (fila.seVe || dy < 0f)
+                        if (conFila == true && fila != null) {
+                            if (total == 0f) { fila.empezar(); total = 1f }
+                            fila.mover(dy)
+                        } else {
+                            total = (total + dy).coerceAtLeast(0f)
+                            scope.launch { bajada.snapTo(total) }
+                        }
                     },
                     onDragEnd = {
-                        scope.launch {
+                        if (conFila == true) fila?.soltar(velocidad.calculateVelocity().y / density)
+                        else scope.launch {
                             if (total > 160.dp.toPx()) {
                                 onCerrarActual()
                             } else {
@@ -872,9 +885,10 @@ internal fun HojaDeslizable(fondoInferior: Color, onCerrar: () -> Unit, modifier
                             }
                         }
                     },
-                    onDragCancel = { scope.launch { bajada.animateTo(0f) } }
+                    onDragCancel = { if (conFila == true) fila?.soltar(0f) else scope.launch { bajada.animateTo(0f) } }
                 )
             }
+            .onSizeChanged { fila?.recorridoPx = (it.height * 0.7f).coerceAtLeast(1f) }
     ) {
         // Estilo Apple Music: en cuanto empieza a bajar, las esquinas de arriba se
         // redondean (0 → 32 dp en los primeros ~48 dp de arrastre) y se recorta TODO,
@@ -892,9 +906,13 @@ internal fun HojaDeslizable(fondoInferior: Color, onCerrar: () -> Unit, modifier
                     val radioEsquinas = radioEsquinasHoja(bajada.value, 48.dp.toPx())
                     shape = RoundedCornerShape(topStart = radioEsquinas, topEnd = radioEsquinas)
                     clip = true
-                },
-            content = contenido
-        )
+                }
+        ) {
+            // Con la fila abierta lo de atrás ni se dibuja ni lo lee TalkBack
+            val tapado = fila?.completa == true
+            Box(Modifier.fillMaxSize().then(if (tapado) Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {} else Modifier), content = contenido)
+            encima()
+        }
     }
 }
 

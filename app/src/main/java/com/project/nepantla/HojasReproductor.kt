@@ -158,114 +158,7 @@ fun HojaSalidaAudio(onCerrar: () -> Unit) {
     }
 }
 
-enum class DialogoReproductor { DETALLES, INFO_AUDIO, TEMPORIZADOR, VELOCIDAD, VISUALIZADOR, FILA }
-
-// ---------- Detalles ----------
-
-// Todo lo que Android sabe del archivo (lo que no venga en las etiquetas no se muestra)
-private suspend fun leerDetalles(context: Context, cancion: Cancion, info: InfoAudio?, duracionMs: Long): List<Pair<String, String>> =
-    withContext(Dispatchers.IO) {
-        val filas = mutableListOf<Pair<String, String?>>()
-        filas += "Título" to cancion.titulo
-        filas += "Artista" to cancion.artista
-        filas += "Álbum" to cancion.album
-        val mmr = MediaMetadataRetriever()
-        var loAbreAndroid = false
-        try {
-            mmr.setDataSource(context, cancion.uri)
-            loAbreAndroid = true
-            fun meta(clave: Int) = try { mmr.extractMetadata(clave)?.trim()?.takeIf { it.isNotEmpty() } } catch (_: Exception) { null }
-            filas += "Artista del álbum" to meta(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
-            filas += "Género" to meta(MediaMetadataRetriever.METADATA_KEY_GENRE)
-            filas += "Compositor" to meta(MediaMetadataRetriever.METADATA_KEY_COMPOSER)
-            filas += "Fecha" to (meta(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { formatoFecha(it) } ?: meta(MediaMetadataRetriever.METADATA_KEY_YEAR))
-            // Las de un disco en un solo archivo van abajo: las del archivo son de todo el disco
-            if (cancion.tramo == null) {
-                filas += "Pista #" to meta(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.substringBefore('/')
-                filas += "Disco #" to meta(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)?.substringBefore('/')
-            }
-            filas += "Formato" to info?.formato
-            filas += "Códec" to meta(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)?.substringAfter('/')
-            filas += "Frecuencia de muestreo" to info?.tasaHz?.let { textoKhz(it) }
-            filas += "Profundidad de bits" to info?.bits?.let { "$it-bit" }
-            filas += "Tasa de bits" to meta(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.let { "${it / 1000} kbps" }
-            if (cancion.tramo == null) filas += "Duración" to duracionMs.takeIf { it > 0 }?.let { textoDuracion(it) }
-        } catch (_: Exception) {
-        } finally {
-            try { mmr.release() } catch (_: Exception) {}
-        }
-        // La ISO de un SACD, DSD, APE…: Android no sabe abrirlos, y lo que dicen lo lee Core
-        if (!loAbreAndroid) MotorNepantla.metadatos(context, cancion.uri)?.let { m ->
-            filas += "Artista del álbum" to m.textoONulo("artista_album")
-            filas += "Género" to m.textoONulo("genero")
-            filas += "Fecha" to m.textoONulo("anio")
-            if (cancion.tramo == null) {
-                filas += "Pista #" to m.largoONulo("pista")?.toString()
-                filas += "Disco #" to m.largoONulo("disco")?.toString()
-            }
-            filas += "Medio" to m.textoONulo("medio")
-            filas += "Formato" to (info?.formato ?: m.textoONulo("codec"))
-            filas += "Canales" to m.largoONulo("canales")?.let { when (it) { 1L -> "Mono"; 2L -> "Estéreo"; else -> "$it canales" } }
-            if (cancion.tramo == null) filas += "Duración" to duracionMs.takeIf { it > 0 }?.let { textoDuracion(it) }
-        }
-        if (cancion.tramo != null) {
-            filas += "Pista #" to cancion.pista.takeIf { it > 0 }?.toString()
-            filas += "Disco #" to cancion.disco.takeIf { it > 0 }?.toString()
-            filas += "Duración" to duracionMs.takeIf { it > 0 }?.let { textoDuracion(it) }
-            filas += "Archivo" to "El disco entero está en un solo archivo" + rutaLegible(cancion.ruta)?.let { ": ${it.substringAfterLast('/')}" }.orEmpty()
-        }
-        // Tamaño y ubicación, desde la biblioteca de Android
-        try {
-            val uri = cancion.uri
-            context.contentResolver.query(uri, arrayOf(MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DATA), null, null, null)?.use {
-                if (it.moveToFirst()) {
-                    val bytes = it.getLong(0)
-                    if (bytes > 0) filas += "Tamaño" to String.format(Locale.US, "%.1f MB", bytes / 1_048_576.0)
-                    filas += "Ubicación" to it.getString(1)
-                }
-            }
-        } catch (_: Exception) {
-        }
-        filas.mapNotNull { (k, v) -> v?.let { k to it } }
-    }
-
-private fun formatoFecha(crudo: String): String {
-    // Android suele dar "20261008T000000.000Z": se muestra como 2026-10-08
-    val digitos = crudo.takeWhile { it.isDigit() }
-    return if (digitos.length >= 8) "${digitos.substring(0, 4)}-${digitos.substring(4, 6)}-${digitos.substring(6, 8)}" else crudo
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun HojaDetalles(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerrar: () -> Unit) {
-    val context = LocalContext.current
-    val filas by produceState(initialValue = emptyList<Pair<String, String>>(), cancion?.id) {
-        value = cancion?.let { leerDetalles(context, it, info, duracionMs) } ?: emptyList()
-    }
-    HojaConTitulo("Detalles", cancion?.let { "${it.titulo} · ${it.artista}" }, onCerrar = onCerrar) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            filas.forEachIndexed { i, (etiqueta, valor) ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(formaEnGrupo(i, filas.size))
-                        .background(colorTarjeta())
-                        .padding(horizontal = 18.dp, vertical = 16.dp)
-                ) {
-                    Text(
-                        etiqueta,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(120.dp)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(valor, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                }
-            }
-        }
-    }
-}
+enum class DialogoReproductor { DETALLES, INFO_AUDIO, TEMPORIZADOR, VELOCIDAD, VISUALIZADOR }
 
 // ---------- Información de audio (se abre al tocar la insignia de calidad) ----------
 
@@ -395,19 +288,17 @@ fun HojaInfoAudio(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerra
 
 // ---------- Fila de reproducción ("A continuación") ----------
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HojaFila(
+fun ContenidoDeFila(
     estado: EstadoReproductor,
     acciones: AccionesReproductor,
     canciones: List<Cancion>,
-    porId: Map<Long, Cancion>,   // Índice de la biblioteca (del repositorio: no se reconstruye al abrir la hoja)
+    porId: Map<Long, Cancion>,   // Índice de la biblioteca (del repositorio: no se reconstruye al abrir la fila)
     onAnadirALista: (List<Cancion>) -> Unit,
-    onCerrar: () -> Unit
+    onElegirRepeticion: () -> Unit,
+    modifier: Modifier
 ) {
     val cola = estado.cola
-    var eligiendoRepeticion by remember { mutableStateOf(false) }
-    if (eligiendoRepeticion) HojaRepeticion(estado.repeticion, acciones.cambiarRepeticion) { eligiendoRepeticion = false }
     val densidad = LocalDensity.current
     val altoFila = 76.dp
     val altoFilaPx = with(densidad) { (altoFila + 3.dp).toPx() }
@@ -423,111 +314,108 @@ fun HojaFila(
     fun destinoDe(i: Int) = (i + (desplazamiento / altoFilaPx).roundToInt()).coerceIn(lugaresAlArrastrar(i, estado.indiceCola, estado.bloqueadas, cola.size))
     val destino = arrastrada?.let(::destinoDe)
 
-    // La fila trae su propia lista desplazable: ocupa lo que quede dentro del tope de la solapa
-    Solapa(onCerrar, desplazable = false) {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            EncabezadoFila(estado, acciones, onGuardar = { onAnadirALista(cola.mapNotNull { porId[it] }) }, onElegirRepeticion = { eligiendoRepeticion = true })
-            FilledTonalButton(onClick = { acciones.mezclar(canciones) }, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                Icon(painterResource(R.drawable.ic_shuffle), null, Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Mezclar la biblioteca", style = MaterialTheme.typography.titleSmall)
-            }
-            Spacer(Modifier.height(12.dp))
+    Column(modifier) {
+        EncabezadoFila(estado, acciones, onGuardar = { onAnadirALista(cola.mapNotNull { porId[it] }) }, onElegirRepeticion = onElegirRepeticion)
+        FilledTonalButton(onClick = { acciones.mezclar(canciones) }, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            Icon(painterResource(R.drawable.ic_shuffle), null, Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Mezclar la biblioteca", style = MaterialTheme.typography.titleSmall)
+        }
+        Spacer(Modifier.height(12.dp))
 
-            LazyColumn(
-                state = estadoLista,
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-                contentPadding = WindowInsets.navigationBars.asPaddingValues(),
-                modifier = Modifier.weight(1f, fill = false)
-            ) {
-                itemsIndexed(cola, key = { i, _ -> claves[i] }) { i, id ->
-                    val c = porId[id]
-                    val actual = i == estado.indiceCola
-                    val desde = arrastrada
-                    val esArrastrada = desde == i
-                    // Las demás filas se hacen a un lado mientras se arrastra una
-                    val corrimiento = when {
-                        desde == null || destino == null || esArrastrada -> 0f
-                        i in (desde + 1)..destino -> -altoFilaPx
-                        i in destino until desde -> altoFilaPx
-                        else -> 0f
+        LazyColumn(
+            state = estadoLista,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+            modifier = Modifier.weight(1f, fill = false)
+        ) {
+            itemsIndexed(cola, key = { i, _ -> claves[i] }) { i, id ->
+                val c = porId[id]
+                val actual = i == estado.indiceCola
+                val desde = arrastrada
+                val esArrastrada = desde == i
+                // Las demás filas se hacen a un lado mientras se arrastra una
+                val corrimiento = when {
+                    desde == null || destino == null || esArrastrada -> 0f
+                    i in (desde + 1)..destino -> -altoFilaPx
+                    i in destino until desde -> altoFilaPx
+                    else -> 0f
+                }
+                val forma = formaDeFila(actual, i, cola.size, grande = esquina(24))
+                val fondo by animateColorAsState(fondoDeFila(actual, seleccionada = false, colorTarjeta()), label = "fondoCola")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .zIndex(if (esArrastrada) 1f else 0f)
+                        .graphicsLayer {
+                            translationY = if (esArrastrada) desplazamiento else corrimiento
+                            shadowElevation = if (esArrastrada) 12f else 0f
+                            shape = forma
+                        }
+                        .fillMaxWidth()
+                        .height(altoFila)
+                        .clip(forma)
+                        .background(fondo)
+                        .clickable { acciones.saltarA(i) }
+                        .padding(start = 16.dp, end = 4.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Caratula(c?.titulo ?: "", tamano = 52.dp, esquinas = 12.dp, id = id, resolucionMax = 144)
+                        if (actual) {
+                            Box(Modifier.size(52.dp).background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(12.dp)))
+                            BarrasEcualizador(animando = estado.reproduciendo, color = Color.White, modifier = Modifier.size(20.dp))
+                        }
                     }
-                    val forma = formaDeFila(actual, i, cola.size, grande = esquina(24))
-                    val fondo by animateColorAsState(fondoDeFila(actual, seleccionada = false, colorTarjeta()), label = "fondoCola")
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .zIndex(if (esArrastrada) 1f else 0f)
-                            .graphicsLayer {
-                                translationY = if (esArrastrada) desplazamiento else corrimiento
-                                shadowElevation = if (esArrastrada) 12f else 0f
-                                shape = forma
-                            }
-                            .fillMaxWidth()
-                            .height(altoFila)
-                            .clip(forma)
-                            .background(fondo)
-                            .clickable { acciones.saltarA(i) }
-                            .padding(start = 16.dp, end = 4.dp)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            c?.titulo ?: "Pista desconocida",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (actual) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (actual) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            c?.artista ?: "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        EtiquetaDeRed(listOf(id))
+                    }
+                    if (i in estado.indiceCola + 1..estado.indiceCola + estado.bloqueadas) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        Icon(painterResource(R.drawable.ic_lock), "Bloqueada", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else Box(
+                        Modifier
+                            .size(48.dp)
+                            .pointerInput(i, cola.size) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        arrastrada = i
+                                        desplazamiento = 0f
+                                    },
+                                    onDrag = { cambio, d ->
+                                        cambio.consume()
+                                        desplazamiento += d.y
+                                    },
+                                    onDragEnd = {
+                                        val inicio = arrastrada
+                                        val fin = inicio?.let(::destinoDe)
+                                        if (inicio != null && fin != null && inicio != fin) acciones.moverEnCola(inicio, fin)
+                                        arrastrada = null
+                                        desplazamiento = 0f
+                                    },
+                                    onDragCancel = {
+                                        arrastrada = null
+                                        desplazamiento = 0f
+                                    }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Caratula(c?.titulo ?: "", tamano = 52.dp, esquinas = 12.dp, id = id, resolucionMax = 144)
-                            if (actual) {
-                                Box(Modifier.size(52.dp).background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(12.dp)))
-                                BarrasEcualizador(animando = estado.reproduciendo, color = Color.White, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                c?.titulo ?: "Pista desconocida",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = if (actual) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (actual) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                c?.artista ?: "",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            EtiquetaDeRed(listOf(id))
-                        }
-                        if (i in estado.indiceCola + 1..estado.indiceCola + estado.bloqueadas) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            Icon(painterResource(R.drawable.ic_lock), "Bloqueada", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else Box(
-                            Modifier
-                                .size(48.dp)
-                                .pointerInput(i, cola.size) {
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            arrastrada = i
-                                            desplazamiento = 0f
-                                        },
-                                        onDrag = { cambio, d ->
-                                            cambio.consume()
-                                            desplazamiento += d.y
-                                        },
-                                        onDragEnd = {
-                                            val inicio = arrastrada
-                                            val fin = inicio?.let(::destinoDe)
-                                            if (inicio != null && fin != null && inicio != fin) acciones.moverEnCola(inicio, fin)
-                                            arrastrada = null
-                                            desplazamiento = 0f
-                                        },
-                                        onDragCancel = {
-                                            arrastrada = null
-                                            desplazamiento = 0f
-                                        }
-                                    )
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(painterResource(R.drawable.ic_drag), "Arrastrar para reordenar", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        Icon(painterResource(R.drawable.ic_drag), "Arrastrar para reordenar", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

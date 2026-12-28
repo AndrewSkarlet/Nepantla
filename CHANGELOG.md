@@ -4,6 +4,12 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.27.0
+
+- Compartir la letra como imagen: hasta cinco líneas, con cuatro fondos y tres formas.
+- La fila sale deslizando el reproductor hacia arriba.
+- Detalles de la canción por grupos, con su ritmo y su tono.
+
 ## 0.26.0
 
 - Temporizador a tu gusto, de 5 minutos a 3 horas.

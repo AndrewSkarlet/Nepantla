@@ -95,6 +95,14 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.27.0 Beta" to listOf(
+        "Comparte la letra como imagen: escoges hasta cinco líneas, el fondo, la forma y el tamaño. También la puedes guardar, o mandar solo el texto.",
+        "Los detalles de la canción dicen también su ritmo y su tono."
+    ),
+    "Interfaz 0.32.0" to listOf(
+        "Desliza el reproductor hacia arriba y sale la fila. Bajando desde arriba, vuelve. El botón sigue en su lugar.",
+        "Detalles de la canción por grupos, con la portada en forma de galleta."
+    ),
     "Nepantla 0.26.0 Beta" to listOf(
         "Temporizador a tu gusto: de 5 minutos a 3 horas, y te dice a qué hora se pausa.",
         "Velocidad por ritmo: súbela o bájala de un pulso en un pulso, o toca con el dedo al ritmo que quieras.",

@@ -28,6 +28,17 @@ tocar "Me gusta o no" && captura "10c-puntuar-gusta"; tocar "Estrellas"
 tocar "Biblioteca" && tocar "Canciones" && tocar "Canción número 1" && adb shell input tap 400 1995 && sleep 4
 tocar "4 estrellas" && captura "10d-reproductor-estrellas"
 adb shell input keyevent KEYCODE_BACK; sleep 2; captura "10e-canciones-estrellas"
+# Parte 3: la fila al deslizar, los detalles y la letra
+adb shell input tap 400 1995; sleep 4
+adb shell input swipe 540 1450 540 500 500; sleep 2; captura "10n-fila-deslizando"
+adb shell input swipe 540 480 540 1500 500; sleep 2; captura "10o-fila-de-vuelta"
+tocar "Fila" && captura "10p-fila-boton"; adb shell input keyevent KEYCODE_BACK; sleep 2
+tocar "Más opciones" && { adb shell input swipe 540 2000 540 700 400; sleep 2; }
+tocar "Detalles" && { adb shell input swipe 540 2000 540 700 400; sleep 3; captura "10q-detalles"; }
+adb shell input keyevent KEYCODE_BACK; sleep 2
+tocar "Más opciones" && { adb shell input swipe 540 2000 540 700 400; sleep 2; }
+tocar "Compartir letra" && { sleep 3; captura "10r-letra"; tocar "Estilo" && captura "10s-letra-estilo"; tocar "Ancha" && tocar "Claro" && captura "10t-letra-ancha"; tocar "Cuadrada" && tocar "Al centro" && captura "10u-letra-cuadrada"; }
+for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
 # Parte 2: el reproductor abierto, y sus hojas
 adb shell input tap 400 1995; sleep 4
 tocar "Más opciones" && { adb shell input swipe 540 2000 540 700 400; sleep 2; captura "10f-menu-reproductor"; }
