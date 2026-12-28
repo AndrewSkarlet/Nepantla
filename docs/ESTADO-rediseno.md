@@ -19,7 +19,8 @@ Andrew aprobó empezarlo el 28 de diciembre de 2026, sobre unas maquetas. Va por
 - BitperfectXMixed va en RGB que se mueve, porque es lo personalizado; BitPerfect, en dorado.
 - El reproductor grande se queda como está, y el ecualizador conserva su diseño. La onda es la que la app ya genera del audio.
 - Los artistas van en forma de galleta, y las listas en cuadrado con cuatro portadas.
-- El ajolote, con las branquias más definidas.
+- El ajolote, con las branquias más definidas: aprobado ese día.
+- Puntuar se cambia entre «Me gusta» y estrellas, y en el reproductor van más pequeños que en la maqueta.
 
 ## Elecciones de Claude, por confirmar
 

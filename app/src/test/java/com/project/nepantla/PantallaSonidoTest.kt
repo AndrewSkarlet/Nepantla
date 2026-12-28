@@ -34,6 +34,7 @@ class PantallaSonidoTest {
         assertNull(textoCalidadCorto(null))
         assertEquals("Alta resolución", textoCalidadCorto(CategoriaCalidad.HR))
         assertEquals("Calidad CD", textoCalidadCorto(CategoriaCalidad.SQ))
+        assertEquals("Comprimida", textoCalidadCorto(CategoriaCalidad.LOSSY))
     }
 
     @Test

@@ -147,7 +147,7 @@ private fun InicioDeSonido(onAbrir: (PaginaSonido) -> Unit) {
     // Con BitPerfect descansan, pero se pueden dejar listos para después
     Column(Modifier.alpha(if (modo == ModoDeSalida.BITPERFECT) 0.5f else 1f)) {
         SeccionDeFilas("A tu gusto") {
-            fila("estilo") { FilaQueAbre("Estilo", EstiloSonido.de(AjustesAudio.remuestreo)?.titulo ?: "El que elegiste en Detalles técnicos", R.drawable.ic_waveform) { onAbrir(PaginaSonido.ESTILO) } }
+            fila("estilo") { FilaQueAbre("Estilo", EstiloSonido.de(AjustesAudio.remuestreo)?.titulo ?: "El que elegiste en Detalles técnicos", R.drawable.ic_nota) { onAbrir(PaginaSonido.ESTILO) } }
             fila("eq") { FilaQueAbre("Ecualizador y efectos", rememberResumenEq(), R.drawable.ic_equalizer) { onAbrir(PaginaSonido.ECUALIZADOR) } }
             fila("volumen") { FilaQueAbre("Volumen parejo", AjustesAudio.modoRg.nombre, R.drawable.ic_volume_up) { onAbrir(PaginaSonido.VOLUMEN) } }
         }
@@ -219,7 +219,8 @@ internal fun textoCalidadCorto(c: CategoriaCalidad?): String? = when (c) {
     CategoriaCalidad.HR -> "Alta resolución"
     CategoriaCalidad.SQ -> "Calidad CD"
     CategoriaCalidad.DSD -> "DSD"
-    CategoriaCalidad.LOSSY, CategoriaCalidad.WV -> c.insignia
+    CategoriaCalidad.LOSSY -> "Comprimida"
+    CategoriaCalidad.WV -> c.insignia
 }
 
 @Composable

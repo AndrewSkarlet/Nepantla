@@ -228,7 +228,7 @@ private fun InicioDeAjustes(onAbrir: (SeccionAjustes) -> Unit) {
         if (grupo == GRUPO_NEPANTLA) GrupoDeFilas {
             fila("avanzadas") {
                 // Avanzado es también el modo de salida Avanzado. Al apagarlo se conserva lo elegido
-                FilaInterruptor("Opciones avanzadas", "Una vez, para toda la app. Muestra los detalles técnicos y los temas", avanzado, icono = R.drawable.ic_tune) {
+                FilaInterruptor("Opciones avanzadas", "Para toda la app: muestra más detalles técnicos y los temas", avanzado, icono = R.drawable.ic_tune) {
                     if (!it) AjustesAudio.cambiarModoAudio(AjustesAudio.modoAlSalirDeAvanzado())
                     else if (PreferenciasVisuales.aceptoAvanzado) AjustesAudio.cambiarModoAudio(ModoAudio.AVANZADO)
                     else preguntando = true
