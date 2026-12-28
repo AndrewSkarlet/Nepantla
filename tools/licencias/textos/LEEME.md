@@ -10,5 +10,6 @@
 | `monkeys-audio.txt` | La BSD de 3 cláusulas con la línea de autor de https://www.monkeysaudio.com/license.html (25 dic 2026) |
 | `google-sans.txt` | `OFL.txt` de https://github.com/google/fonts/tree/main/ofl/googlesans (27 dic 2026) |
 | `shizuku.txt` | `LICENSE` de https://github.com/RikkaApps/Shizuku-API (26 dic 2026). Los paquetes de Maven no lo traen |
+| `autoeq.txt` | `LICENSE` de https://github.com/jaakkopasanen/AutoEq (28 dic 2026), y debajo, quiénes hicieron las mediciones |
 
 `generar.py` dice cuándo correrlo.

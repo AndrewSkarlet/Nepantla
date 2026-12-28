@@ -71,7 +71,8 @@ val CREDITOS_INTERFAZ = listOf(
     Credito("Haze, de Chris Banes", "1.7.2", "Apache 2.0", "Efecto de vidrio"),
     Credito("Bouncy Castle", "1.87", "MIT", "Emparejar teléfonos con un código"),
     Credito("ZXing", "3.6.0", "Apache 2.0", "Código QR para emparejar"),
-    Credito("Shizuku API", "13.1.5", "MIT", "De RikkaW. Devolverle el DAC a Android sin reconectarlo")
+    Credito("Shizuku API", "13.1.5", "MIT", "De RikkaW. Devolverle el DAC a Android sin reconectarlo"),
+    Credito("AutoEq", null, "MIT", "De Jaakko Pasanen. Los ajustes de «Mis audífonos», hechos con mediciones de otras personas: cada una dice de quién es")
 )
 
 val CREDITOS_MOTOR = listOf(
@@ -94,6 +95,13 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.23.0 Beta" to listOf(
+        "Al pausar, la música baja suave y al seguir vuelve igual. Se cambia o se apaga en Ajustes › Audio y salida. La radio todavía se corta de golpe.",
+        "Balance, para subir un lado más que el otro, y sonido mono. En Ajustes › Audio y salida.",
+        "Compresor, sonido más abierto y reverberación, debajo del ecualizador. Vienen apagados, y cada uno explica para qué sirve.",
+        "«Mis audífonos», en el ecualizador: busca tu modelo entre unos 6000 y se carga un ajuste hecho para él."
+    ),
+    "Interfaz 0.28.0" to listOf("Los ajustes nuevos de Audio y salida, los efectos debajo del ecualizador y la lista de audífonos con buscador."),
     "Motor 0.42.0" to listOf("Fundido al pausar y al seguir, balance, mono, compresor, sonido más abierto y reverberación. Con todo apagado, el sonido es el de siempre, idéntico."),
     "Interfaz 0.27.1" to listOf("El foquito de cada VU parpadea cuando la música pasa de 0, y brilla más cerca del final."),
     "Nepantla 0.22.0 Beta" to listOf("Conectar teléfonos: a los 5 minutos sin nadie queda en reposo. Ya no busca, pero si el otro teléfono abre Nepantla se conectan solos. Su notificación se queda, y desde ahí se apaga."),

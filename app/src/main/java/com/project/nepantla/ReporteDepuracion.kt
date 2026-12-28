@@ -92,6 +92,8 @@ object ReporteDepuracion {
             .put("replaygain", modoRg.clave).put("preamp_db", preampRg).put("referencia_lufs", referenciaRg)
             .put("margen_db", margenRemuestreo).put("limitador", limitadorSuave)
             .put("crossfade_ms", crossfadeMs).put("crossfade_respeta_albumes", crossfadeRespetaAlbumes).put("crossfeed", crossfeed.name)
+            .put("fundido_pausa_ms", efectos.fundidoPausa.ms).put("balance", efectos.balance).put("mono", efectos.mono).put("compresor", efectos.compresor.name)
+            .put("sonido_abierto", efectos.ancho).put("sala", efectos.sala.name).put("reverberacion", efectos.reverberacion)
             .put("velocidad", tempo.velocidad.toDouble()).put("semitonos", tempo.semitonos.toDouble())
             .put("ahorro", ahorro).put("bit_perfect", bitPerfect).put("vibrar", Vibracion.encendida)
             .put("vibrar_fuente", Vibracion.fuente.name).put("vibrar_intensidad", Vibracion.intensidad).put("vibrar_detalle", Vibracion.detalle)

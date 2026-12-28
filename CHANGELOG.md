@@ -4,6 +4,13 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.23.0
+
+- Fundido al pausar y al seguir: viene encendido, corto, y se puede alargar o apagar.
+- Balance y sonido mono.
+- Compresor, sonido más abierto y reverberación, debajo del ecualizador. Vienen apagados.
+- «Mis audífonos»: ajustes del ecualizador para unos 6000 modelos, con buscador.
+
 ## 0.22.0
 
 - Conectar teléfonos: a los 5 minutos sin nadie queda en reposo. Ya no busca, pero si el otro teléfono abre Nepantla se conectan solos. Su notificación se queda, y desde ahí se apaga.

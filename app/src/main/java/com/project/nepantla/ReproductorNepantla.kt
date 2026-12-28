@@ -1490,7 +1490,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (!playWhenReady) return false
         motivoPlayWhenReady = motivo
         playWhenReady = false
-        MotorNepantla.pausar(true)
+        // Sin audífonos ni DAC, lo que faltara del fundido saldría por la bocina
+        MotorNepantla.pausar(true, deGolpe = motivo == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
         // Pérdida transitoria: el foco se conserva para que llegue el GAIN. Cualquier otra pausa
         // del sistema (permanente, audífonos) lo abandona.
         if (pausaPorFoco.abandonaAlPausar()) abandonarFoco()

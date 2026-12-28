@@ -84,9 +84,28 @@ Propuestas, sin aplicar:
 
 ## Pendientes
 
-- [ ] **Estéreo más abierto para bocinas Bluetooth**: un efecto aparte, sin tocar los graves y apagado de fábrica. El crossfeed no les sirve: en
-      una bocina los dos canales ya se mezclan en el aire.
+- [x] **Estéreo más abierto**: hecho, falta oírlo (abajo, «Efectos»).
 - [ ] **Equipos de muchos canales**: el motor saca dos. Pide su propio plan.
+
+## Efectos (app 0.23.0, motor 0.42.0)
+
+Rama `adrcldev/project-thread-ocdro7`. Probado en la PC con sonidos generados. **Falta oírlo en un teléfono.**
+
+Decisiones de Andrew (27 dic 2026): fundido al pausar activado; balance y mono; un compresor, para conocerlo; reverberación y sonido más abierto, debajo del
+ecualizador; la lista de AutoEq dentro de la app, en el ecualizador. Lo demás de esta sección lo eligió Claude y se puede cambiar.
+
+- **Fundido al pausar**: corto (250 ms) de fábrica, largo (800) o apagado. Si se van los audífonos o el DAC se corta de golpe, para que el resto no salga
+  por la bocina. La radio no lo lleva: al pausarla se suelta la conexión.
+- **Orden**: ecualizador, crossfade, crossfeed, compresor, sonido más abierto, reverberación, mono y balance. Después, el limitador.
+- **Compresor**: mira los dos canales juntos y deja igual lo que ya suena a −14 dBFS (RMS), así que encenderlo no cambia mucho el volumen general.
+- **Sonido más abierto**: sube la diferencia entre los canales de 200 Hz para arriba. Lo que está al centro no cambia.
+- **Reverberación**: ocho retardos que se alimentan entre sí. Se apaga en 0.5, 1.4 o 3.2 s.
+- Con BitPerfect no rige ninguno, tampoco el fundido; con BitperfectXMixed, sí. Todo apagado no cambia ni un bit.
+- Costo en la PC, todos encendidos: 2.6 ms por segundo de música a 48 kHz, 10.6 a 192. En un teléfono no se ha medido.
+- **«Mis audífonos»**: 6033 modelos y 8850 mediciones de AutoEq (MIT, commit `7ae0f56`); 0.5 MB en la APK. La primera medición es la que recomienda AutoEq. 243
+  mediciones piden más de 15 dB en algún filtro: se recortan a 15 y se avisa. Se carga sin guardar: los perfiles guardados no cambian.
+- [ ] Las mediciones son de otras personas (crinacle, oratory1990, Rtings y más). El repositorio de AutoEq no pone condiciones aparte, pero no se comprobó
+      qué pide cada una: mirarlo antes de repartir la app. Mientras, la app dice de quién es cada medición.
 
 ## Qué se midió en el G8 (24 y 25 dic 2026)
 

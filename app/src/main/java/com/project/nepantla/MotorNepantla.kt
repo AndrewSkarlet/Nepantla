@@ -73,7 +73,7 @@ object MotorNepantla {
             false
         }
         // El perfil guardado del ecualizador (si Ajustes ya se cargó; si no, lo aplica Ajustes al cargarse)
-        if (disponible) { AjustesAudio.aplicarEcualizador(); AjustesAudio.aplicarCrossfade(); AjustesAudio.aplicarCrossfeed(); AjustesAudio.aplicarTempo(); Vibracion.aplicar() }
+        if (disponible) { AjustesAudio.aplicarEcualizador(); AjustesAudio.aplicarCrossfade(); AjustesAudio.aplicarCrossfeed(); AjustesAudio.aplicarEfectos(); AjustesAudio.aplicarTempo(); Vibracion.aplicar() }
     }
 
     // Empieza una sesión. Devuelve null si arrancó, o el error en texto.
@@ -163,6 +163,11 @@ object MotorNepantla {
 
     // Crossfeed para audífonos: 0 = apagado, 1 a 3. Lo que suena cambia cuando se acaba lo que ya estaba en el búfer (1 s o menos)
     fun crossfeed(nivel: Int) { if (disponible) runCatching { nativeCrossfeed(nivel) } }
+
+    // Lo que rige (EfectosSonido.kt). Como el crossfeed: se oye cuando se acaba lo que ya estaba en el búfer. El fundido, desde la siguiente pausa
+    fun efectos(e: EfectosSonido) {
+        if (disponible) runCatching { nativeEfectos(e.balance, e.mono, e.compresor.ordinal, e.ancho, e.sala.ordinal, e.reverberacion, e.fundidoPausa.ms) }
+    }
 
     // Vibrar con la música (Vibracion.kt). Encendido, Core busca los golpes; el sonido no cambia.
     // `fuente`: el orden de FuenteVibracion. `detalle`: de 0 a 100

@@ -62,6 +62,7 @@ private fun motivoDeCambio(clave: String, c: CadenaCore, dac: String): String = 
     "VOLUMEN_PAREJO" -> "Todavía lleva el volumen parejo."
     "ECUALIZADOR" -> "Todavía lleva el ecualizador."
     "CROSSFEED" -> "Todavía lleva el crossfeed."
+    "EFECTOS" -> "Todavía lleva algún efecto de sonido."
     "MEZCLA" -> "Entró mezclada con la anterior."
     "VELOCIDAD_Y_TONO" -> "Se le cambió la velocidad o el tono."
     "ANDROID" -> "Todavía pasa por Android."
@@ -69,7 +70,7 @@ private fun motivoDeCambio(clave: String, c: CadenaCore, dac: String): String = 
 }
 
 const val QUE_HACE_BIT_PERFECT = "Con un DAC USB, la música le llega directo y sin cambios. Mientras esté encendido no se usan el ecualizador, el volumen parejo, " +
-    "las mezclas, el crossfeed, la velocidad ni el tono. Al apagarlo vuelven como los tenías."
+    "las mezclas, el crossfeed, los efectos, el fundido al pausar, la velocidad ni el tono. Al apagarlo vuelven como los tenías."
 
 // ---------- BitperfectXMixed ----------
 //
@@ -95,6 +96,7 @@ private fun nombreDeCambio(clave: String): String = when (clave) {
     "VOLUMEN_PAREJO" -> "volumen parejo"
     "ECUALIZADOR" -> "ecualizador"
     "CROSSFEED" -> "crossfeed"
+    "EFECTOS" -> "efectos de sonido"
     "MEZCLA" -> "mezcla con la anterior"
     "VELOCIDAD_Y_TONO" -> "velocidad o tono"
     else -> clave

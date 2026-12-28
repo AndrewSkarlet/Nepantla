@@ -246,7 +246,7 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
         TarjetaCurva(
             perfil, nombreDelEq(borrador, d?.asignado, d?.heredado), sinGuardar = borrador != null,
             respuestaGlobal = respuestaGlobal.takeIf { objetivo.nivel == FuenteEq.GLOBAL },
-            onPerfiles = { hoja = HojaEq.PERFILES }, onImportar = { hoja = HojaEq.IMPORTAR }, onDescartar = ::descartar, onCambio = { mover(it) }
+            onPerfiles = { hoja = HojaEq.PERFILES }, onImportar = { hoja = HojaEq.IMPORTAR }, onAudifonos = { hoja = HojaEq.AUDIFONOS }, onDescartar = ::descartar, onCambio = { mover(it) }
         )
         if (perfil.modo == ModoEq.GRAFICO) SoloEncendido(perfil.activo, tenue = true) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -277,6 +277,13 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
                 }
             }
         }
+        if (destino == null) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+                Text("Efectos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Nota("Para toda tu música, aunque el ecualizador esté apagado.")
+            }
+            EfectosDelEcualizador()
+        }
         if (destino == null) d?.let { TusEcualizadores(it.resumen, onVer = { hoja = HojaEq.TODOS }, onRestablecer = { restableciendoTodo = true }) }
     }
 
@@ -287,6 +294,8 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
             onElegir = { p -> hoja = null; reemplazar { if (destino != null && p != null) mover(p.perfil, p.nombre, p.id) else asignar(p) } }
         ) { hoja = null }
         HojaEq.IMPORTAR -> HojaImportarEq({ i, nombre -> mover(conImportado(perfil, i.perfil), nombre, null); hoja = null }) { hoja = null }
+        // Se carga como un ajuste sin guardar: los perfiles guardados no cambian
+        HojaEq.AUDIFONOS -> HojaMisAudifonos({ p, nombre -> hoja = null; reemplazar { mover(conImportado(perfil, p), nombre, null) } }) { hoja = null }
         HojaEq.GUARDAR -> {
             // Otros que usan el mismo perfil cambian con él
             val actual = d?.resumen?.perfiles?.firstOrNull { it.id == (if (borrador != null) borrador.baseId else d.asignado?.id) }
@@ -344,7 +353,7 @@ internal suspend fun sincronizarGlobalEq(context: android.content.Context): JSON
     return AjustesAudio.fijarEcualizadorGlobal(texto)
 }
 
-private enum class HojaEq { PERFILES, IMPORTAR, GUARDAR, TODOS }
+private enum class HojaEq { PERFILES, IMPORTAR, AUDIFONOS, GUARDAR, TODOS }
 
 @Composable
 private fun rememberPistaEq(): PistaEq? {
@@ -443,7 +452,7 @@ fun textoEstadoEq(perfil: PerfilEq, curva: CurvaEq?, adaptativoDb: Double? = nul
 @Composable
 private fun TarjetaCurva(
     perfil: PerfilEq, nombre: String, sinGuardar: Boolean, respuestaGlobal: JSONObject?,
-    onPerfiles: () -> Unit, onImportar: () -> Unit, onDescartar: () -> Unit, onCambio: (PerfilEq) -> Unit
+    onPerfiles: () -> Unit, onImportar: () -> Unit, onAudifonos: () -> Unit, onDescartar: () -> Unit, onCambio: (PerfilEq) -> Unit
 ) {
     // Apagado también se dibuja: así se ve lo que hay
     val hz = RutaSalidaActual.cadena?.frecuenciaEntregada?.takeIf { it > 0 } ?: 48_000
@@ -462,7 +471,10 @@ private fun TarjetaCurva(
                 Text(nombre, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(painterResource(R.drawable.ic_expand_more), null, Modifier.size(20.dp))
             }
-            FilledTonalButton(onImportar, Modifier.height(44.dp), enabled = perfil.activo) { Text("Importar", fontWeight = FontWeight.Bold) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onAudifonos, Modifier.weight(1f).height(44.dp), enabled = perfil.activo) { Text("Mis audífonos", fontWeight = FontWeight.Bold, maxLines = 1) }
+            FilledTonalButton(onImportar, Modifier.weight(1f).height(44.dp), enabled = perfil.activo) { Text("Importar", fontWeight = FontWeight.Bold, maxLines = 1) }
         }
         if (sinGuardar) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Cambios sin guardar", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)

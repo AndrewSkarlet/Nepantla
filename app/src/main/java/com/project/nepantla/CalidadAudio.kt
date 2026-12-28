@@ -253,7 +253,7 @@ object AjustesAudio {
     var crossfadeRespetaAlbumes by mutableStateOf(true)
         private set
     // ----- Bit perfect (BitPerfect.kt) -----
-    // Encendido, nada cambia las muestras: ni ecualizador, ni volumen parejo, ni crossfade, crossfeed, velocidad o tono. Los ajustes
+    // Encendido, nada cambia las muestras: ni ecualizador, ni volumen parejo, ni crossfade, crossfeed, efectos, velocidad o tono. Los ajustes
     // no se tocan, solo no rigen: al apagarlo vuelven como estaban. Empieza apagado, salvo con `recordarDirecto`
     var bitPerfect by mutableStateOf(false)
         private set
@@ -304,6 +304,7 @@ object AjustesAudio {
         MotorNepantla.fijarEcualizador(ecualizadorVigente())
         aplicarCrossfade()
         aplicarCrossfeed()
+        aplicarEfectos()
         aplicarTempo()
     }
     private fun ecualizadorVigente() = if (bitPerfect) "" else perfilEcualizador
@@ -340,6 +341,20 @@ object AjustesAudio {
         val clave = Audifonos.salidaActual(deteccion)?.first
         MotorNepantla.crossfeed(crossfeedVigente(crossfeed, clave, Audifonos.marca(clave), bitPerfect).ordinal)
     }
+
+    // ----- Fundido al pausar, balance, mono, compresor, sonido más abierto y reverberación (EfectosSonido.kt) -----
+    var efectos by mutableStateOf(EfectosSonido())
+        private set
+
+    fun cambiarEfectos(e: EfectosSonido) {
+        efectos = e.acotado()
+        prefs?.edit()?.putString(CLAVE_FUNDIDO_PAUSA, efectos.fundidoPausa.name)?.putInt(CLAVE_BALANCE, efectos.balance)?.putBoolean(CLAVE_MONO, efectos.mono)
+            ?.putString(CLAVE_COMPRESOR, efectos.compresor.name)?.putInt(CLAVE_ANCHO, efectos.ancho)
+            ?.putString(CLAVE_SALA, efectos.sala.name)?.putInt(CLAVE_REVERBERACION, efectos.reverberacion)?.apply()
+        aplicarEfectos()
+    }
+
+    fun aplicarEfectos() = MotorNepantla.efectos(efectosVigentes(efectos, bitPerfect))
 
     // ----- Velocidad y tono (0.23.0): la hoja del reproductor (HojaVelocidadTono) -----
     var tempoPedido by mutableStateOf(AjusteTempo())
@@ -457,6 +472,8 @@ object AjustesAudio {
         reiniciarSalida()
         cambiarCrossfade(segundos = 0, lineal = false, respetaAlbumes = true)
         cambiarModoRg(ModoRg.AUTOMATICO)
+        // Los de debajo del ecualizador se quedan, como él
+        cambiarEfectos(efectos.copy(fundidoPausa = FundidoPausa.CORTO, balance = 0, mono = false))
         cambiarPildoraMuestraRuta(false)
         cambiarRecordarDirecto(false)
     }
@@ -591,6 +608,11 @@ object AjustesAudio {
         recordarDirecto = p.getBoolean(CLAVE_DIRECTO_RECORDAR, false)
         Audifonos.iniciar(context)
         crossfeed = NivelCrossfeed.desdeClave(p.getString(CLAVE_CROSSFEED, null))
+        efectos = EfectosSonido(
+            FundidoPausa.desdeClave(p.getString(CLAVE_FUNDIDO_PAUSA, null)), p.getInt(CLAVE_BALANCE, 0), p.getBoolean(CLAVE_MONO, false),
+            NivelCompresor.desdeClave(p.getString(CLAVE_COMPRESOR, null)), p.getInt(CLAVE_ANCHO, 0),
+            TipoSala.desdeClave(p.getString(CLAVE_SALA, null)), p.getInt(CLAVE_REVERBERACION, REVERBERACION_DE_FABRICA)
+        ).acotado()
         crossfadeS = p.getInt(CLAVE_CROSSFADE, 0).coerceIn(0, CROSSFADE_MAXIMO_S) // TEMPORAL (0.23.0)
         crossfadeLineal = p.getBoolean(CLAVE_CROSSFADE_LINEAL, false)
         crossfadeRespetaAlbumes = p.getBoolean(CLAVE_CROSSFADE_ALBUMES, true)
@@ -599,6 +621,7 @@ object AjustesAudio {
         aplicarEcualizador()
         aplicarCrossfade()
         aplicarCrossfeed()
+        aplicarEfectos()
         aplicarTempo()
         Vibracion.iniciar(context)
         Extensiones.iniciar(context)
@@ -611,6 +634,13 @@ object AjustesAudio {
     const val CLAVE_DIRECTO_MODO = "directo_modo"
     const val CLAVE_DIRECTO_SIN_TERMINAR = "directo_sin_terminar"
     const val CLAVE_CROSSFEED = "crossfeed"
+    const val CLAVE_FUNDIDO_PAUSA = "fundido_pausa"
+    const val CLAVE_BALANCE = "balance"
+    const val CLAVE_MONO = "mono"
+    const val CLAVE_COMPRESOR = "compresor"
+    const val CLAVE_ANCHO = "sonido_abierto"
+    const val CLAVE_SALA = "reverberacion_sala"
+    const val CLAVE_REVERBERACION = "reverberacion"
     // TEMPORAL (0.23.0): crossfade
     const val CLAVE_CROSSFADE = "crossfade_s"
     const val CLAVE_CROSSFADE_LINEAL = "crossfade_lineal"

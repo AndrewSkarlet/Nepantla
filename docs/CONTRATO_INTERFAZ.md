@@ -1655,6 +1655,14 @@ canción (`DestinoEq`), o el de un dispositivo. Solo arma el perfil v1 de `Perfi
 - `Audifonos.fijar(clave, si)` marca una salida; `esAudifonos(clave, marca)` dice qué cuenta. Las marcas no entran en la copia de seguridad.
 - Un cambio se oye cuando termina lo que ya estaba en el búfer: 1 s o menos.
 
+## Efectos de sonido y fundido al pausar (motor 0.42.0, app 0.23.0)
+
+- `AjustesAudio.efectos` (`EfectosSonido`: `fundidoPausa`, `balance` de −100 a 100, `mono`, `compresor`, `ancho` y `reverberacion` de 0 a 100, `sala`) y
+  `cambiarEfectos(e)`, que lo guarda y lo manda a Core. De fábrica solo está el fundido, corto (250 ms).
+- Con `AjustesAudio.bitPerfect` no rige ninguno (`efectosVigentes`). Los demás se oyen como el crossfeed: 1 s o menos.
+- `MotorNepantla.pausar(pausa, deGolpe)`: `deGolpe` se salta el fundido (se fueron los audífonos o el DAC).
+- `CatalogoAudifonos.leer(lineas)` lee `assets/audifonos.txt`; `buscar(texto)` da los modelos, y `MedicionAudifonos.ajuste()`, el perfil paramétrico.
+
 # Interfaz 1.3.0
 
 ## Nepantla Red en la interfaz
