@@ -25,6 +25,7 @@ data class Sincronizacion(val telefono: String, val paso: Paso, val avance: Floa
 
 // Lo que va a pasar al conectar, con un QR o con el código. Con la biblioteca, «Compartir mi música» se enciende (Nodo.guardarPar)
 fun textoAlConectar(p: Permiso, soloCompartir: Boolean): String = when {
+    p == Permiso.FIESTA -> "Entrarás a la fiesta: podrás poner canciones y ver la fila. Al terminar se borra lo que mandes y los teléfonos se olvidan."
     p == Permiso.CONTROL -> if (soloCompartir) "Podrás controlar lo que suena en ese teléfono." else "Podrás ver su música y controlar lo que suena en ese teléfono."
     soloCompartir -> "Ese teléfono verá y podrá bajar tu música. Tú no verás la suya, porque «Solo compartir» está encendido. Hazlo solo si lo conoces."
     else -> "Verás su música, y ese teléfono verá y podrá bajar la tuya. Hazlo solo si lo conoces."
@@ -100,6 +101,8 @@ fun textoDisponible(d: Disponible) = "Disponible en ${d.calidad}"
 
 interface ConexionTelefonos {
     val estado: StateFlow<EstadoTelefonos>
+    // Un teléfono toca y los invitados ponen canciones (ModoFiesta.kt)
+    val fiesta: ControlFiesta get() = SinFiesta
 
     fun compartir(si: Boolean)
     fun quitarInvitado(telefono: Telefono)

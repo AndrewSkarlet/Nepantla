@@ -219,6 +219,59 @@ fun HojaImportarEq(onImportado: (ImportacionEq, nombre: String?) -> Unit, onCerr
     }
 }
 
+private const val AUDIFONOS_A_LA_VISTA = 40
+
+// onElegido: el ajuste de esa medición y el nombre del modelo
+@Composable
+fun HojaMisAudifonos(onElegido: (PerfilEq, String) -> Unit, onCerrar: () -> Unit) {
+    val context = LocalContext.current
+    // null = leyendo
+    val catalogo by produceState<Result<CatalogoAudifonos>?>(null) {
+        value = withContext(Dispatchers.IO) { runCatching { context.assets.open(ARCHIVO_AUDIFONOS).bufferedReader().useLines(CatalogoAudifonos::leer) } }
+    }
+    var buscado by rememberSaveable { mutableStateOf("") }
+    var abierto by remember { mutableStateOf<String?>(null) }
+    val lista = catalogo?.getOrNull()
+    val hallados by produceState(emptyList<ModeloAudifonos>(), lista, buscado) { value = withContext(Dispatchers.Default) { lista?.buscar(buscado).orEmpty() } }
+    fun elegir(m: ModeloAudifonos, medicion: MedicionAudifonos) {
+        val a = medicion.ajuste()
+        if (a.recortado) android.widget.Toast.makeText(context, "Pedía más de 15 dB en algún filtro: se quedó en 15.", android.widget.Toast.LENGTH_LONG).show()
+        onElegido(a.perfil, limpiarNombreEq(m.nombre).take(NOMBRE_EQ_MAX))
+    }
+    Hoja("Mis audífonos", onCerrar = onCerrar) {
+        Ayuda("Busca tu modelo y tócalo: se carga un ajuste hecho para él. Lo oyes al momento y puedes moverlo; con «Guardar perfil» se queda.")
+        OutlinedTextField(
+            buscado, { buscado = it; abierto = null }, label = { Text("Marca o modelo") }, placeholder = { Text("Ej. Moondrop Starfield") }, singleLine = true, shape = CircleShape,
+            leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) }, modifier = Modifier.fillMaxWidth()
+        )
+        when {
+            catalogo?.isFailure == true -> Ayuda("No se pudo abrir la lista de audífonos.", error = true)
+            lista == null -> Ayuda("Abriendo la lista…")
+            buscado.isBlank() -> Ayuda("Hay ${lista.modelos.size} modelos.")
+            hallados.isEmpty() -> Ayuda("No está en la lista. Prueba solo con el modelo, sin la marca, o usa «Importar» si tienes su archivo.")
+        }
+        val visibles = hallados.take(AUDIFONOS_A_LA_VISTA)
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            visibles.forEachIndexed { i, m ->
+                Column(Modifier.fillMaxWidth().clip(formaEnGrupo(i, visibles.size)).background(colorTarjeta())) {
+                    val varias = m.mediciones.size > 1
+                    FilaAjuste(m.nombre, m.mediciones[0].fuente.texto, onClick = { elegir(m, m.mediciones[0]) }) {
+                        if (varias) IconButton({ abierto = if (abierto == m.nombre) null else m.nombre }) {
+                            Icon(painterResource(R.drawable.ic_expand_more), "Otras mediciones de ${m.nombre}")
+                        }
+                    }
+                    if (varias && abierto == m.nombre) {
+                        Ayuda("Otras personas también lo midieron. Arriba está la recomendada.")
+                        m.mediciones.drop(1).forEach { o -> FilaAjuste(o.fuente.quien, o.fuente.texto, onClick = { elegir(m, o) }) }
+                    }
+                }
+            }
+        }
+        if (hallados.size > visibles.size) Ayuda("Y ${hallados.size - visibles.size} más: escribe un poco más.")
+        Ayuda("Los ajustes son de AutoEq, de Jaakko Pasanen, con mediciones de otras personas. Buscan un sonido parejo; no es un ajuste de la marca.")
+    }
+}
+
 // Quién usa qué, para verlo y quitarlo
 @Composable
 fun HojaTodosLosEq(onQuitar: (ObjetivoEq) -> Unit, onCerrar: () -> Unit) {

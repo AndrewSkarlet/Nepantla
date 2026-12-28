@@ -17,6 +17,8 @@ import javax.net.ssl.SSLSocket
 // Escucha, llama, empareja y mantiene las conexiones. No sabe nada de canciones ni del reproductor.
 //
 // - Con todo apagado (DatosRed.activo) no hay puerto abierto, ni anuncio, ni búsqueda (salvo con la pantalla abierta).
+// - Tras un rato sin nadie conectado descansa: ni busca, ni se anuncia, ni pide que el teléfono siga despierto. Solo queda abierto el puerto, por
+//   si llama uno ya emparejado. Vuelve con esa llamada, al cambiar de red o al abrir la app (despertar).
 // - De un teléfono sin emparejar solo se atiende «emparejar», de uno en uno y con límite de tiempo.
 // - Por cada teléfono hay una conexión, la abra quien la abra: los dos lados piden por ella.
 
@@ -30,7 +32,9 @@ class FotoRed(
     val direcciones: List<Direccion> = emptyList(),
     val emparejando: Boolean = false,
     val esperaMs: Long = 0,        // tras muchos códigos malos
-    val escuchando: Boolean = false
+    val escuchando: Boolean = false,
+    // Escucha sin buscar ni anunciarse, y el teléfono puede dormirse
+    val enReposo: Boolean = false
 ) {
     // `quiere`: lo que usa de este; `deja`: lo que deja usar. `dicho` false = acaba de conectarse y aún no lo dice
     class Conectado(val nombre: String, val quiere: Set<Permiso>, val deja: Set<Permiso>, val dicho: Boolean = true)
@@ -89,6 +93,17 @@ class Nodo(
     private var anunciado: Anuncio? = null
     private var buscando = false
     private var mirando = false
+    // Sin nadie desde cuándo, y si ya se cansó de esperar. No se guarda: al abrir la app se empieza otra vez
+    private var sinNadieDesde = reloj()
+    private var descansa = false
+    private var paciencia = SIN_NADIE_MS
+    // Con qué direcciones se durmió: solo despierta una red distinta
+    private var alDescansar: Set<java.net.InetAddress> = emptySet()
+    // Los que usan algo de este, y a los que por eso no se llama: al abrir la app se les toca, por si descansan. Cuántas veces queda por probar
+    private val porTocar = HashMap<String, Int>()
+    // El último se fue a propósito, no por un corte
+    private var seDespidio = false
+    private val cortados = HashMap<String, Long>()
     private var emparejando = 0
     private var cerrado = false
 
@@ -122,17 +137,57 @@ class Nodo(
 
     fun empezar() = ajustar()
 
+    // La app está a la vista: se busca otra vez, y a los que se esperaba se les llama ya
+    fun despertar() = ajustar { despierta(); llamarYa() }
+
+    private fun despierta(cuanto: Long = SIN_NADIE_MS) { descansa = false; seDespidio = false; sinNadieDesde = reloj(); paciencia = cuanto }
+
+    private fun llamarYa() {
+        reintentos.values.forEach { it.espera = 0; it.cuando = 0 }
+        datos.emparejados.forEach { if (it.id !in conectados && datos.quieroDe(it).isEmpty() && datos.dejoA(it).isNotEmpty()) porTocar[it.id] = VECES_QUE_TOCA }
+    }
+
     // La pantalla de conectar se ve: se busca aunque todo esté apagado
     fun mirar(si: Boolean) {
-        ajustar { mirando = si }
+        ajustar { mirando = si; if (si) despierta() else sinNadieDesde = reloj() }
         if (si) descubridor.insistir()
     }
 
     // El interruptor de todo. Apagado no se olvida nada: al encenderlo, cada uno vuelve a su papel
-    fun encender(si: Boolean) = ajustar { datos = datos.copy(encendida = si) }
-    fun compartir(si: Boolean) = ajustar { datos = datos.copy(compartir = si, encendida = datos.encendida || si) }
-    fun dejarControlar(si: Boolean) = ajustar { datos = datos.copy(controlable = si, encendida = datos.encendida || si) }
+    fun encender(si: Boolean) {
+        if (!si) terminarFiesta()
+        ajustar { despierta(); datos = datos.copy(encendida = si) }
+    }
+    fun compartir(si: Boolean) = ajustar { despierta(); datos = datos.copy(compartir = si, encendida = datos.encendida || si) }
+    fun dejarControlar(si: Boolean) = ajustar { despierta(); datos = datos.copy(controlable = si, encendida = datos.encendida || si) }
     fun soloCompartir(si: Boolean) = ajustar { datos = datos.copy(soloCompartir = si) }
+
+    // ----- La fiesta (Fiesta.kt) -----
+
+    // A los que sacó el anfitrión: con el mismo código no vuelven a entrar a esta
+    private val sacados = HashSet<String>()
+
+    fun empezarFiesta() = ajustar { despierta(); sacados.clear(); datos = datos.copy(fiesta = true, encendida = true) }
+
+    fun terminarFiesta() {
+        if (synchronized(this) { !datos.fiesta }) return
+        decirATodos("fiesta_fin") { Permiso.FIESTA in it.leDejo }
+        ajustar { datos = datos.copy(fiesta = false).sinInvitados() }
+    }
+
+    fun sacarDeFiesta(id: String) {
+        decirATodos("fiesta_fin") { it.id == id }
+        ajustar { sacados += id; datos = datos.sinInvitados { it.id == id } }
+    }
+
+    // El invitado se va
+    fun salirDeFiesta() {
+        decirATodos("fiesta_salgo") { Permiso.FIESTA in it.quiero }
+        ajustar { datos = datos.sinAnfitriones() }
+    }
+
+    private fun decirATodos(que: String, cuales: (Emparejado) -> Boolean) =
+        synchronized(this) { conectados.filterKeys { id -> datos[id]?.let(cuales) == true }.values.map { it.conexion } }.forEach { it.avisar(que) }
 
     // Ya no le dejo
     fun quitar(id: String, p: Permiso) = ajustar { datos = datos.cambiar(id) { it.copy(leDejo = it.leDejo - p) } }
@@ -143,14 +198,14 @@ class Nodo(
     // Otra vez, sin código: ya está emparejado y me dejaba. false = hace falta el código
     fun retomar(id: String, p: Permiso): Boolean {
         synchronized(this) { if (datos[id]?.meDeja?.contains(p) != true) return false }
-        ajustar { querer(id, p); datos = datos.copy(encendida = true); reintentos.remove(id) }
+        ajustar { despierta(); querer(id, p); datos = datos.copy(encendida = true); reintentos.remove(id) }
         return true
     }
 
     fun olvidar(id: String) {
         val c = synchronized(this) { conectados[id]?.conexion }
         c?.avisar("olvidar")
-        ajustar { datos = datos.sin(id); reintentos.remove(id) }
+        ajustar { datos = datos.sin(id); reintentos.remove(id); if (c != null) seDespidio = true }
         c?.cerrarAlTerminar()
     }
 
@@ -163,7 +218,12 @@ class Nodo(
         }
         muertas.forEach { it.cerrar() }
         synchronized(this) { canales.map { it.first } }.forEach { runCatching { it.close() } }
-        ajustar { anunciado = null; if (buscando) { buscando = false; descubridor.dejarDeBuscar() } }
+        ajustar {
+            // En reposo se despierta un momento: llegó a casa, y con otra dirección nadie sabría dónde está. Sin red, o en la misma, sigue dormido
+            val mias = entorno.direcciones().toSet()
+            if (descansa && mias.isNotEmpty() && mias != alDescansar) { entorno.despiertoUnRato(TRAS_CAMBIAR_DE_RED_MS); despierta(TRAS_CAMBIAR_DE_RED_MS); llamarYa() }
+            anunciado = null; if (buscando) { buscando = false; descubridor.dejarDeBuscar() }
+        }
     }
 
     fun cerrar() {
@@ -190,11 +250,13 @@ class Nodo(
         synchronized(this) {
             cambio()
             almacen.guardar(datos)
-            val activo = datos.activo && !cerrado
-            if (activo && servidor == null) escuchar() else if (!activo) { servidor?.let { runCatching { it.close() } }; servidor = null }
-            for ((p, si) in listOf(Permiso.BIBLIOTECA to datos.compartir, Permiso.CONTROL to datos.controlable).map { it.first to (it.second && activo) })
+            val activo = datos.activo && !cerrado && !descansa
+            // En reposo, solo si hay alguien que pueda volver
+            val abierto = activo || descansa && datos.activo && !cerrado && datos.emparejados.isNotEmpty()
+            if (abierto && servidor == null) escuchar() else if (!abierto) { servidor?.let { runCatching { it.close() } }; servidor = null }
+            for ((p, si) in listOf(Permiso.BIBLIOTECA to datos.compartir, Permiso.CONTROL to datos.controlable, Permiso.FIESTA to datos.fiesta).map { it.first to (it.second && activo) })
                 if (!si) codigos.remove(p) else if (p !in codigos) codigos[p] = CodigoEmparejar()
-            val anuncio = servidor?.let { Anuncio(identidad.id, limpiarNombre(entorno.nombre()), it.localPort, codigos.isNotEmpty()) }
+            val anuncio = servidor?.takeIf { activo }?.let { Anuncio(identidad.id, limpiarNombre(entorno.nombre()), it.localPort, codigos.isNotEmpty()) }
             if (anuncio != anunciado) {
                 anunciado = anuncio
                 if (anuncio == null) descubridor.dejarDeAnunciar() else descubridor.anunciar(anuncio)
@@ -210,6 +272,9 @@ class Nodo(
                 // Nada que hacer juntos, o ya no está emparejado
                 if (!activo || e == null || quiere != null && (datos.quieroDe(e) intersect r.deja).isEmpty() && (datos.dejoA(e) intersect quiere).isEmpty()) {
                     sobran += r.conexion
+                    seDespidio = true
+                    // Que sepa que fue a propósito, y no un corte: así tampoco se queda esperando
+                    if (e != null && datos.encendida) decirEstado(r.conexion, e)
                     // Que no la vuelva a abrir enseguida
                     if (e != null) reintentos[id] = Reintento(ESPERA_MAXIMA_MS / 5, reloj() + ESPERA_MAXIMA_MS / 5)
                 } else decirEstado(r.conexion, e)
@@ -238,7 +303,7 @@ class Nodo(
                 cercanos = vistos.values.filter { it.abierto && it.id != identidad.id && it.id !in conectados }.distinctBy { it.id ?: it.clave },
                 codigos = codigos.mapValues { it.value.digitos },
                 enlaces = if (mias.isEmpty()) emptyMap() else codigos.mapValues { (p, c) -> EnlaceQr(identidad.id, limpiarNombre(entorno.nombre()), mias, p, c.secretoQr) },
-                direcciones = mias, emparejando = emparejando > 0, esperaMs = limite.esperaMs(), escuchando = servidor != null
+                direcciones = mias, emparejando = emparejando > 0, esperaMs = limite.esperaMs(), escuchando = servidor != null, enReposo = descansa && servidor != null
             )
         }
         // Dos hilos pueden llegar aquí en desorden: una foto vieja nunca tapa a otra más nueva
@@ -248,6 +313,8 @@ class Nodo(
     private fun querer(id: String, p: Permiso) {
         // Se controla un solo teléfono a la vez
         if (p == Permiso.CONTROL) datos = datos.copy(emparejados = datos.emparejados.map { it.copy(quiero = it.quiero - p) })
+        // Y se está en una sola fiesta
+        if (p == Permiso.FIESTA) datos = datos.sinAnfitriones { it.id != id }
         datos = datos.cambiar(id) { it.copy(quiero = it.quiero + p) }
     }
 
@@ -279,9 +346,20 @@ class Nodo(
 
     // ---------- Cada par de segundos ----------
 
+    // Buscar sin fin a quien ya se fue gasta batería en los dos. Si se despidió y no se espera a ningún otro, se deja casi enseguida
+    private fun yaEsperoBastante(): Boolean {
+        // Una fiesta espera invitados hasta que la terminan (ControlFiesta la termina si no viene nadie en horas)
+        if (descansa || cerrado || !datos.activo || datos.fiesta || mirando || emparejando > 0 || conectados.isNotEmpty()) return false
+        val limite = if (seDespidio && datos.emparejados.none { datos.quieroDe(it).isNotEmpty() }) minOf(TRAS_DESPEDIRSE_MS, paciencia) else paciencia
+        return reloj() - sinNadieDesde > limite
+    }
+
     private var misDirecciones: Set<java.net.InetAddress>? = null
 
     private fun revisar() {
+        // Descansando no se mira ni la red: de un cambio avisa Android (cambioLaRed)
+        if (synchronized(this) { descansa && !mirando }) return
+        if (synchronized(this) { yaEsperoBastante().also { if (it) { descansa = true; alDescansar = entorno.direcciones().toSet(); porTocar.clear() } } }) return ajustar()
         // Android no avisa al encender el AP de este teléfono: se nota porque hay una dirección nueva
         val ahora = entorno.direcciones().toSet()
         val cambio = synchronized(this) {
@@ -295,7 +373,7 @@ class Nodo(
             val ahora = reloj()
             val hayRed = entorno.direcciones().isNotEmpty()
             conectados.values.map { it.conexion } to if (!hayRed) emptyList() else datos.emparejados.filter { e ->
-                if (datos.quieroDe(e).isEmpty() || e.id in conectados || e.id in porRegistrar) return@filter false
+                if (datos.quieroDe(e).isEmpty() && e.id !in porTocar || e.id in conectados || e.id in porRegistrar) return@filter false
                 val r = reintentos.getOrPut(e.id) { Reintento() }
                 (!r.llamando && ahora >= r.cuando).also { if (it) r.llamando = true }
             }
@@ -304,10 +382,12 @@ class Nodo(
         for (e in llamar) correr {
             val lista = runCatching { llamar(e) }.getOrDefault(false)
             synchronized(this) {
+                porTocar.computeIfPresent(e.id) { _, n -> (n - 1).takeIf { it > 0 && !lista } }
                 reintentos[e.id]?.let { r ->
                     r.llamando = false
                     // Cada vez se espera el doble: fuera de casa no debe gastar batería. Al aparecer en la búsqueda, o al cambiar de red, empieza de nuevo
-                    r.espera = if (lista) 0 else (r.espera * 2).coerceIn(PASO_MS, ESPERA_MAXIMA_MS)
+                    // Sin nadie conectado la espera ya tiene fin (SIN_NADIE_MS): mientras dura, seguido, o el que acaba de cortarse tardaría minutos
+                    r.espera = if (lista) 0 else (r.espera * 2).coerceIn(PASO_MS, if (conectados.isEmpty()) ESPERA_CORTA_MS else ESPERA_MAXIMA_MS)
                     if (!lista) r.cuando = reloj() + r.espera
                 }
             }
@@ -379,8 +459,7 @@ class Nodo(
 
     // Bloqueante (varios segundos). Empareja con lo escrito, o con lo que dice el QR
     fun emparejar(destino: Destino, permiso: Permiso, codigo: String): Resultado {
-        synchronized(this) { emparejando++ }
-        publicar()
+        ajustar { emparejando++; despierta() }
         try {
             val (metodo, sitios) = synchronized(this) {
                 when (destino) {
@@ -405,7 +484,7 @@ class Nodo(
             }
             return peor
         } finally {
-            synchronized(this) { emparejando-- }
+            synchronized(this) { emparejando--; sinNadieDesde = reloj() }
             publicar()
         }
     }
@@ -488,6 +567,8 @@ class Nodo(
                 val crudo = try { s.accept() } catch (e: Exception) { if (s.isClosed) break else { Thread.sleep(200); continue } }
                 val bien = entorno.permitida(crudo.inetAddress) && crudo.localAddress in entorno.direcciones() && entrar(crudo.inetAddress)
                 if (!bien) { runCatching { crudo.close() }; continue }
+                // Con el teléfono dormido, la llamada lo despierta apenas un instante: que alcance a contestar
+                if (synchronized(this) { descansa }) entorno.despiertoUnRato(ESPERA_SALUDO_MS)
                 correr {
                     try { conLimite(crudo, ESPERA_SALUDO_MS) { atender(crudo) } }
                     catch (e: Throwable) { runCatching { crudo.close() } }
@@ -568,11 +649,26 @@ class Nodo(
     // Bloqueante. Una conexión de datos a un emparejado. Hay teléfonos que reciben llamadas pero no pueden hacerlas (una VPN
     // que lo tapa todo, un AP): entonces se le pide al otro que llame él
     fun abrirCanal(id: String): CanalDatos {
+        esperarSiVuelve(id)
         if (synchronized(this) { (sinSalida[id] ?: 0) } > reloj()) return abrirAlReves(id)
         return try { abrirDirecto(id) } catch (e: ErrorRemoto) { throw e } catch (e: Exception) {
             if (!conectadoA(id)) throw e
             abrirAlReves(id).also { synchronized(this) { sinSalida[id] = reloj() + ESPERA_MAXIMA_MS } }
         }
+    }
+
+    // Se cortó hace un momento y se le pide una canción: se le llama ya, en lugar de fallar y saltarla
+    private fun esperarSiVuelve(id: String) {
+        val fin = synchronized(this) {
+            if (id in conectados || descansa) return
+            ((cortados[id] ?: return) + RECIEN_CORTADO_MS).also {
+                if (reloj() > it) return
+                reintentos[id]?.let { r -> r.espera = 0; r.cuando = 0 }
+            }
+        }
+        agenda.runCatching { execute { runCatching(::revisar) } }
+        val tope = minOf(fin, reloj() + ESPERA_VOLVER_MS)
+        while (reloj() < tope && !conectadoA(id)) Thread.sleep(50)
     }
 
     private fun abrirAlReves(id: String): CanalDatos {
@@ -653,7 +749,7 @@ class Nodo(
 
     private fun emparejarComoServidor(a: Abierta, m: JSONObject, permiso: Permiso, metodo: Metodo, no: (String, Int?) -> Unit) {
         val codigo = synchronized(this) {
-            if (datos[a.id] == null && datos.emparejados.size >= DatosRed.MAXIMO_EMPAREJADOS) null else codigos[permiso]
+            if (datos[a.id] == null && datos.emparejados.size >= DatosRed.MAXIMO_EMPAREJADOS || permiso == Permiso.FIESTA && a.id in sacados) null else codigos[permiso]
         } ?: return no("CERRADO", null)
         val x = IntercambioJpake(identidad.id, a.id, codigo.secreto(metodo))
         a.mandar(JSONObject().put("ok", true).put("nombre", limpiarNombre(entorno.nombre())).put("r1", x.ronda1()))
@@ -679,8 +775,10 @@ class Nodo(
         registrar(a, saliente = false, null)
     }
 
-    // Un código sirve para un intento, salga bien o mal. Un QR, hasta que alguien se conecta
-    private fun gastar(p: Permiso, usado: CodigoEmparejar) = ajustar { if (codigos[p] === usado) codigos[p] = CodigoEmparejar() }
+    // Un código sirve para un intento, salga bien o mal. Un QR, hasta que alguien se conecta.
+    // El de una fiesta es para todos los invitados y dura lo que ella: si cambiara, la invitación que ya se mandó no serviría. Adivinarlo sigue
+    // costando lo mismo, porque los intentos están contados (LimiteDeIntentos)
+    private fun gastar(p: Permiso, usado: CodigoEmparejar) = ajustar { if (p != Permiso.FIESTA && codigos[p] === usado) codigos[p] = CodigoEmparejar() }
 
     // ---------- Conectados ----------
 
@@ -699,13 +797,21 @@ class Nodo(
             when (que) {
                 "estado" -> recibirEstado(c, datos)
                 "olvidar" -> { ajustar { this@Nodo.datos = this@Nodo.datos.sin(c.idRemoto) }; c.cerrar() }
+                // La fiesta de ese teléfono terminó (o me sacó), o se va un invitado de la de aquí
+                "fiesta_fin" -> ajustar { this@Nodo.datos = this@Nodo.datos.sinAnfitriones { it.id == c.idRemoto } }
+                "fiesta_salgo" -> ajustar { this@Nodo.datos = this@Nodo.datos.sinInvitados { it.id == c.idRemoto } }
                 // Los de las funciones llevan un punto: «control.estado»
                 else -> if ('.' in que) this@Nodo.alAvisar(c.idRemoto, que, datos)
             }
         }
 
         override fun alCerrar(c: Conexion) {
-            synchronized(this@Nodo) { if (conectados[c.idRemoto]?.conexion === c) conectados.remove(c.idRemoto) else return }
+            synchronized(this@Nodo) {
+                if (conectados[c.idRemoto]?.conexion !== c) return
+                conectados.remove(c.idRemoto)
+                sinNadieDesde = reloj()
+                cortados[c.idRemoto] = sinNadieDesde
+            }
             publicar()
         }
     }
@@ -720,6 +826,8 @@ class Nodo(
             datos = datos.cambiar(c.idRemoto) { e ->
                 e.copy(nombre = limpiarNombre(j.opt("nombre") as? String, e.nombre), meDeja = r.deja, direcciones = (listOfNotNull(sitio) + e.direcciones).distinct().take(4))
             }
+            // Su fiesta terminó mientras este no estaba
+            if (Permiso.FIESTA !in r.deja) datos = datos.sinAnfitriones { it.id == c.idRemoto }
         }
     }
 
@@ -733,7 +841,7 @@ class Nodo(
             val menor = if (identidad.id < a.id) identidad.id else a.id
             fun laAbrio(x: Conexion) = if (x.saliente) identidad.id else a.id
             val gana = antes == null || antes.saliente == saliente || reloj() - antes.desdeMs > A_LA_VEZ_MS || laAbrio(c) == menor
-            if (cerrado || datos[a.id] == null || !gana) c else { conectados[a.id] = Remoto(c); antes }
+            if (cerrado || datos[a.id] == null || !gana) c else { conectados[a.id] = Remoto(c); despierta(); porTocar -= a.id; antes }
         }
         if (sobra !== c) {
             d?.let { s -> synchronized(this) { datos = datos.cambiar(a.id) { e -> e.copy(direcciones = (listOf(s.texto()) + e.direcciones).distinct().take(4)) } } }
@@ -746,6 +854,15 @@ class Nodo(
     companion object {
         private const val PASO_MS = 2_000L
         private const val ESPERA_MAXIMA_MS = 300_000L
+        private const val ESPERA_CORTA_MS = 15_000L
+        // Cuánto se espera sin nadie conectado antes de descansar
+        const val SIN_NADIE_MS = 300_000L
+        const val TRAS_DESPEDIRSE_MS = 30_000L
+        // Despierto por otra red: lo que tardan mDNS y unas llamadas
+        const val TRAS_CAMBIAR_DE_RED_MS = 30_000L
+        private const val VECES_QUE_TOCA = 3
+        private const val RECIEN_CORTADO_MS = 15_000L
+        private const val ESPERA_VOLVER_MS = 3_000L // el motor espera 6 s por los datos
         private const val ESPERA_CONECTAR_MS = 3_000
         private const val ESPERA_SALUDO_MS = 20_000L
         private const val ESPERA_CANAL_MS = 120_000 // sin pedidos: se cierra

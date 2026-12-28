@@ -73,7 +73,7 @@ object MotorNepantla {
             false
         }
         // El perfil guardado del ecualizador (si Ajustes ya se cargó; si no, lo aplica Ajustes al cargarse)
-        if (disponible) { AjustesAudio.aplicarEcualizador(); AjustesAudio.aplicarCrossfade(); AjustesAudio.aplicarCrossfeed(); AjustesAudio.aplicarTempo(); Vibracion.aplicar() }
+        if (disponible) { AjustesAudio.aplicarEcualizador(); AjustesAudio.aplicarCrossfade(); AjustesAudio.aplicarCrossfeed(); AjustesAudio.aplicarEfectos(); AjustesAudio.aplicarTempo(); Vibracion.aplicar() }
     }
 
     // Empieza una sesión. Devuelve null si arrancó, o el error en texto.
@@ -164,12 +164,29 @@ object MotorNepantla {
     // Crossfeed para audífonos: 0 = apagado, 1 a 3. Lo que suena cambia cuando se acaba lo que ya estaba en el búfer (1 s o menos)
     fun crossfeed(nivel: Int) { if (disponible) runCatching { nativeCrossfeed(nivel) } }
 
+    // Lo que rige (EfectosSonido.kt). Como el crossfeed: se oye cuando se acaba lo que ya estaba en el búfer. El fundido, desde la siguiente pausa
+    fun efectos(e: EfectosSonido) {
+        if (disponible) runCatching { nativeEfectos(e.balance, e.mono, e.compresor.ordinal, e.ancho, e.sala.ordinal, e.reverberacion, e.fundidoPausa.ms) }
+    }
+
     // Vibrar con la música (Vibracion.kt). Encendido, Core busca los golpes; el sonido no cambia.
     // `fuente`: el orden de FuenteVibracion. `detalle`: de 0 a 100
     fun vibracion(si: Boolean, fuente: Int, detalle: Int) { if (disponible) runCatching { nativeVibracion(si, fuente, detalle) } }
 
     // Más de 0 = vibra ya, con esa fuerza (1 a 100). Si no, en cuántos ms volver a preguntar, en negativo
     fun siguienteGolpe(adelantoMs: Int): Int = if (!disponible) -100 else runCatching { nativeSiguienteGolpe(adelantoMs) }.getOrDefault(-100)
+
+    // Los visualizadores (MusicaVisible.kt). Encendido, Core mide lo que suena; el sonido no cambia
+    // Se cuentan: al pasar del reproductor a la pantalla completa, el que se va no debe apagar al que llega
+    fun visual(si: Boolean) {
+        val antes = mirando
+        mirando = (mirando + if (si) 1 else -1).coerceAtLeast(0)
+        if (disponible && (antes > 0) != (mirando > 0)) runCatching { nativeVisual(mirando > 0) }
+    }
+    private var mirando = 0
+
+    // Llena `destino` (NUMEROS_VISUALES) con lo que se oye ahora. false = no suena nada
+    fun cuadroVisual(destino: FloatArray): Boolean = disponible && runCatching { nativeCuadroVisual(destino) }.getOrDefault(false)
 
     // Velocidad (0.5 a 2) y tono (−12 a 12 semitonos). Lo que suena cambia ya, con rampa; a 1 y 0 vuelve
     // a salir tal cual (0.23.0)
@@ -274,7 +291,8 @@ object MotorNepantla {
     // 30 s: renovarlo mientras siga abierta (cada 10 s) y llamar con false al cerrar.
     fun pantallaEcualizador(abierta: Boolean) { if (disponible) runCatching { nativePantallaEcualizador(abierta) } }
 
-    fun pausar(pausa: Boolean) { if (disponible) runCatching { nativePausar(pausa) } }
+    // Con el fundido que se haya elegido. `deGolpe`: se fueron los audífonos, y lo que falte de fundido saldría por la bocina
+    fun pausar(pausa: Boolean, deGolpe: Boolean = false) { if (disponible) runCatching { nativePausar(pausa, deGolpe) } }
     fun detener() { if (disponible) runCatching { nativeDetener() } }
     // false = no se pudo (el decodificador ya va en la pista siguiente)
     fun buscar(ms: Long): Boolean = disponible && runCatching { nativeBuscar(ms) }.getOrDefault(false)
@@ -394,8 +412,11 @@ object MotorNepantla {
     @Keep private external fun nativeCancelarSiguiente(): Boolean
     @Keep private external fun nativeCrossfade(ms: Int, lineal: Boolean)
     @Keep private external fun nativeCrossfeed(nivel: Int)
+    @Keep private external fun nativeEfectos(balance: Int, mono: Boolean, compresor: Int, ancho: Int, sala: Int, reverberacion: Int, fundidoPausaMs: Int)
     @Keep private external fun nativeVibracion(si: Boolean, fuente: Int, detalle: Int)
     @Keep private external fun nativeSiguienteGolpe(adelantoMs: Int): Int
+    @Keep private external fun nativeVisual(si: Boolean)
+    @Keep private external fun nativeCuadroVisual(destino: FloatArray): Boolean
     @Keep private external fun nativeSaltar(token: Long, ms: Int): Boolean
     @Keep private external fun nativeVelocidadTono(velocidad: Float, semitonos: Float, mantenerTono: Boolean)
     @Keep private external fun nativeOpcionesDsd(ligero: Boolean, f32: Boolean)
@@ -404,7 +425,7 @@ object MotorNepantla {
     @Keep private external fun nativePantallaEcualizador(abierta: Boolean)
     @Keep private external fun nativeRespuestaEcualizador(perfil: String, frecuencia: Int, puntos: Int): String
     @Keep private external fun nativeFijarEcualizadorPista(token: Long, perfil: String, hash: String): String
-    @Keep private external fun nativePausar(pausa: Boolean)
+    @Keep private external fun nativePausar(pausa: Boolean, deGolpe: Boolean)
     @Keep private external fun nativeDetener()
     @Keep private external fun nativeBuscar(ms: Long): Boolean
     @Keep private external fun nativeBuscarEn(token: Long, ms: Long): Boolean

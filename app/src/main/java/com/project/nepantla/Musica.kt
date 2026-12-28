@@ -70,7 +70,8 @@ class EstadoReproductor {
     var indiceCola by mutableStateOf(0)                 // Posición de la canción actual en la fila
     var bloqueadas by mutableStateOf(0)                 // Cuántas de las siguientes tienen candado (0 = abierto)
     var infinita by mutableStateOf(false)               // ∞: al acabarse la fila, sigue con canciones parecidas
-    var volumenRemoto by mutableStateOf<VolumenRemoto?>(null) // El del teléfono que se controla; null = suena este
+    var enOtroTelefono by mutableStateOf(false) // Se controla otro teléfono: la música no suena en este
+    var volumenRemoto by mutableStateOf<VolumenRemoto?>(null) // El del teléfono que se controla, o el del DAC en USB exclusivo; null = el de Android
 }
 
 // Reducción en potencias de 2 que usa decodificarIncrustada(): la mayor que deja ambos

@@ -77,7 +77,9 @@ class IntercambioJpake(private val yo: String, private val otro: String, secreto
 // ---------- El código que se muestra ----------
 
 enum class Permiso(val clave: String) {
-    BIBLIOTECA("biblioteca"), CONTROL("control");
+    BIBLIOTECA("biblioteca"), CONTROL("control"),
+    // Invitado a una fiesta: pide canciones y ve la fila, y nada más (Fiesta.kt). Se acaba con ella
+    FIESTA("fiesta");
 
     companion object { fun de(clave: String?): Permiso? = entries.firstOrNull { it.clave == clave } }
 }

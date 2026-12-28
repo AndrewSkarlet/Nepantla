@@ -40,6 +40,7 @@ object ReporteDepuracion {
         put("cierres_anteriores", runCatching { cierres(context) }.getOrNull() ?: JSONObject.NULL)
         put("ultimo_error", RegistroErrores.leer(context) ?: JSONObject.NULL)
         put("ultimo_cierre", RegistroErrores.leerCierre(context) ?: JSONObject.NULL)
+        put("paradas", JSONArray(RegistroParadas.leer(context)))
         put("ajustes_audio", ajustes())
         put("biblioteca", biblioteca(context) ?: JSONObject.NULL)
         put("consumo", JSONArray(Consumo.mediciones.map { it.aJson() }))
@@ -91,9 +92,12 @@ object ReporteDepuracion {
             .put("replaygain", modoRg.clave).put("preamp_db", preampRg).put("referencia_lufs", referenciaRg)
             .put("margen_db", margenRemuestreo).put("limitador", limitadorSuave)
             .put("crossfade_ms", crossfadeMs).put("crossfade_respeta_albumes", crossfadeRespetaAlbumes).put("crossfeed", crossfeed.name)
+            .put("fundido_pausa_ms", efectos.fundidoPausa.ms).put("balance", efectos.balance).put("mono", efectos.mono).put("compresor", efectos.compresor.name)
+            .put("sonido_abierto", efectos.ancho).put("sala", efectos.sala.name).put("reverberacion", efectos.reverberacion)
             .put("velocidad", tempo.velocidad.toDouble()).put("semitonos", tempo.semitonos.toDouble())
             .put("ahorro", ahorro).put("bit_perfect", bitPerfect).put("vibrar", Vibracion.encendida)
             .put("vibrar_fuente", Vibracion.fuente.name).put("vibrar_intensidad", Vibracion.intensidad).put("vibrar_detalle", Vibracion.detalle)
+            .put("visualizadores", Extensiones.visualizadores.joinToString(",") { it.clave })
     }
 
     // Cuántos archivos de cada formato y si Core los lee: ni nombres ni carpetas
@@ -172,6 +176,11 @@ fun textoReporteDepuracion(j: JSONObject): String = buildString {
             appendLine("${dato(c, "fecha")} · ${dato(c, "motivo")} · ${if (c.optBoolean("segundo_plano")) "en segundo plano" else "a la vista"} · estado ${dato(c, "estado")} · ${dato(c, "memoria_mb", " MB")}" +
                 (c.textoONulo("descripcion")?.let { " · $it" } ?: ""))
         }
+    }
+    j.optJSONArray("paradas")?.let { p ->
+        seccion("Por qué se detuvo la música")
+        if (p.length() == 0) appendLine("Sin paradas registradas")
+        for (i in 0 until p.length()) appendLine(p.optString(i))
     }
     j.textoONulo("ultimo_cierre")?.let { seccion("Último cierre por un error"); appendLine(it.trimEnd()) }
     j.textoONulo("ultimo_error")?.takeIf { it != j.textoONulo("ultimo_cierre") }?.let { seccion("Último error"); appendLine(it.trimEnd()) }

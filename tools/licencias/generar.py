@@ -56,6 +56,7 @@ INTERFAZ = [
     ("JSpecify", "Apache-2.0", "https://github.com/jspecify/jspecify", "Apache-2.0.txt", "Copyright The JSpecify Authors.", ["org.jspecify"]),
     ("ZXing", "Apache-2.0", "https://github.com/zxing/zxing", "Apache-2.0.txt", "Copyright ZXing authors.", ["com.google.zxing"]),
     ("Shizuku API", "MIT", "https://github.com/RikkaApps/Shizuku-API", "shizuku.txt", None, ["dev.rikka.shizuku"]),
+    ("AutoEq", "MIT", "https://github.com/jaakkopasanen/AutoEq", "autoeq.txt", "Los ajustes de «Mis audífonos», pasados a una sola lista (tools/audifonos/generar.py).", []),
 ]
 
 

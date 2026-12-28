@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Instant;
 
 const HZ: u32 = 48_000;
 
@@ -135,7 +136,7 @@ fn vibra_cuando_se_oye_y_no_cuando_se_entrega() {
         let (mut ms, mut otra) = (0u64, 0u64);
         let cuando = loop {
             assert!(ms < 2_000, "no vibró");
-            if ms % 5 == 0 { v.entregado_en(muestras(ms), false, ms * 1_000); }
+            if ms % 5 == 0 { v.reloj.entregado(muestras(ms), false, ms * 1_000); }
             if ms >= otra {
                 let r = v.siguiente_en(adelanto, ms * 1_000);
                 if r > 0 { assert_eq!(r, 80); break ms as f64; }
@@ -152,9 +153,9 @@ fn vibra_cuando_se_oye_y_no_cuando_se_entrega() {
 #[test]
 fn un_salto_olvida_lo_que_iba_en_camino() {
     let v = lista(HZ, Some(200.0), &[(300.0, 80), (900.0, 60)]);
-    v.entregado_en(muestras(400), false, 400_000);
+    v.reloj.entregado(muestras(400), false, 400_000);
     assert!(v.siguiente_en(0.0, 400_000) < 0);
-    v.entregado_en(muestras(400), true, 405_000);
+    v.reloj.entregado(muestras(400), true, 405_000);
     assert_eq!(v.siguiente_en(0.0, 500_000), -100);
     assert_eq!(v.interior().golpes.len(), 1, "el de más adelante sigue");
 }
@@ -163,27 +164,27 @@ fn un_salto_olvida_lo_que_iba_en_camino() {
 #[test]
 fn sin_entregas_no_vibra() {
     let v = lista(HZ, Some(20.0), &[(500.0, 80)]);
-    v.entregado_en(muestras(300), false, 300_000);
+    v.reloj.entregado(muestras(300), false, 300_000);
     for ms in (300..5_000).step_by(50) { assert!(v.siguiente_en(0.0, ms * 1_000) <= 0, "vibró a los {ms}"); }
 }
 
 #[test]
 fn lo_muy_atrasado_se_tira() {
     let v = lista(HZ, Some(0.0), &[(100.0, 80), (980.0, 70)]);
-    v.entregado_en(muestras(1_000), false, 1_000_000);
+    v.reloj.entregado(muestras(1_000), false, 1_000_000);
     assert_eq!(v.siguiente_en(0.0, 1_000_000), 70);
 }
 
 #[test]
 fn el_retraso_se_cuenta_desde_la_entrega_y_no_baila() {
     let v = lista(HZ, Some(20.0), &[]);
-    v.entregado_en(0, false, 1_000_000);
-    v.medir_en(200.0, 1_010_000);
-    assert_eq!(v.retraso_us.load(Relaxed), 210_000, "otro dispositivo entra de una vez");
-    v.medir_en(194.0, 1_010_000);
-    assert_eq!(v.retraso_us.load(Relaxed), 208_500);
-    for malo in [f64::NAN, -5.0, 90_000.0] { v.medir_en(malo, 1_010_000); }
-    assert_eq!(v.retraso_us.load(Relaxed), 208_500);
+    v.reloj.entregado(0, false, 1_000_000);
+    v.reloj.medir(200.0, 1_010_000);
+    assert_eq!(v.reloj.retraso_us(), 210_000, "otro dispositivo entra de una vez");
+    v.reloj.medir(194.0, 1_010_000);
+    assert_eq!(v.reloj.retraso_us(), 208_500);
+    for malo in [f64::NAN, -5.0, 90_000.0] { v.reloj.medir(malo, 1_010_000); }
+    assert_eq!(v.reloj.retraso_us(), 208_500);
 }
 
 /// Apagada no guarda nada, y al encenderla a media canción lo que ya sonaba no cuenta como golpe
@@ -195,7 +196,7 @@ fn apagada_no_trabaja_y_se_enciende_a_media_cancion() {
     v.escrito(&a, 0);
     v.entregado(5_000, false);
     assert!(v.interior().detector.is_none() && v.interior().golpes.is_empty());
-    assert_eq!((v.entregadas.load(Relaxed), v.siguiente(0.0)), (0, -100));
+    assert_eq!((v.reloj.entregadas(), v.siguiente(0.0)), (0, -100));
 
     v.activar(true, Ajuste::default());
     v.escrito(&tono(HZ, 0.5, 50.0, 0.7), a.len() as u64);

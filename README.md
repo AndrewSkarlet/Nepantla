@@ -8,7 +8,7 @@
 
 Reproductor de música para Android con motor de audio propio. Hecho en México para el mundo 🇲🇽
 
-![Estado](https://img.shields.io/badge/estado-alpha-orange)
+![Estado](https://img.shields.io/badge/estado-beta-orange)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
 ![Rust](https://img.shields.io/badge/Motor-Rust-000000?logo=rust)
@@ -17,13 +17,14 @@ Reproductor de música para Android con motor de audio propio. Hecho en México 
 </div>
 
 > [!NOTE]
-> Nepantla está en **alpha**: hay funciones a medias y algunas solo se han probado en pocos teléfonos.
+> Nepantla está en **beta**: hay funciones a medias y algunas solo se han probado en pocos teléfonos.
 
 ## ✨ Qué hace
 
 **🎧 Sonido**
 - Motor propio, **Nepantla Core**, escrito en Rust, con salida AAudio (o AudioTrack, si la eliges).
 - Ecualizador gráfico y paramétrico: global, por canción, álbum o lista. Importa perfiles de Equalizer APO y AutoEq.
+- Directo a tu DAC USB: «Bit perfect», sin cambios, o «BitperfectXMixed», con tus ajustes.
 - Remuestreo con SoXR o Rubato.
 - Gapless, crossfade de hasta 12 s, ReplayGain, y control de velocidad y tono.
 - Ajustes en nivel Simple, para no pensar, o Avanzado, para controlar todo.
@@ -33,15 +34,19 @@ Reproductor de música para Android con motor de audio propio. Hecho en México 
 - Análisis de BPM, tonalidad e integridad de archivos.
 - ∞ para seguir con canciones parecidas y candado para fijar las que siguen.
 - Audiolibros y listas `.m3u8`.
+- Playlists automáticas, y discos con hoja `.cue` o en ISO de SACD separados en sus canciones.
 - Radio por internet: agrega tus estaciones con su enlace (no las que usan HLS).
 
 **📱 Entre teléfonos (misma red Wi-Fi)**
 - Comparte tu biblioteca entre dos teléfonos.
 - Usa uno como control remoto del otro.
+- Modo fiesta: tus invitados entran con un QR y ponen canciones.
 
 **🎨 Apariencia**
 - Colores tomados de la portada, temas de día, noche y AMOLED.
-- Portada animada con `cover.mp4`.
+- Portada animada con `cover.mp4`, y el video de una canción mientras suena.
+- Temas que cambian toda la app, y los puedes hacer tú (`.neptema`).
+- [Extensiones](docs/EXTENSIONES.md): visualizadores, y apps aparte.
 - Un ajolote pixel art que te acompaña.
 
 ## 🎼 Formatos
@@ -55,10 +60,10 @@ Reproductor de música para Android con motor de audio propio. Hecho en México 
 
 ## 🚧 En camino
 
-- Playlists automáticas y hojas `.cue` (la lógica ya está, falta la pantalla)
 - DLNA y FCast
-- USB exclusivo
-- Extensiones
+- «Preguntar antes de recibir», entre teléfonos
+
+Qué trae cada versión: [CHANGELOG.md](CHANGELOG.md).
 
 ## 🖼️ Diseño
 

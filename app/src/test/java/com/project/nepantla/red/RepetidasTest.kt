@@ -10,8 +10,8 @@ import kotlin.random.Random
 
 // Nepantla Red #6: la misma canción en varios teléfonos
 class RepetidasTest {
-    private fun f(id: String, titulo: String = "Uno", artista: String = "Ana", album: String = "Luz", ms: Long = 200_000, formato: String = "FLAC", hz: Int = 44_100, bits: Int = 16, tamano: Long = 30_000_000L + id.hashCode(), ab: String? = "a-$album") =
-        FichaBiblioteca(Ficha(id, titulo, artista, album, null, ms), album = ab, formato = formato, frecuencia = hz, bits = bits, tamano = tamano, extension = formato.lowercase())
+    private fun f(id: String, titulo: String = "Uno", artista: String = "Ana", album: String = "Luz", ms: Long = 200_000, formato: String = "FLAC", hz: Int = 44_100, bits: Int = 16, tamano: Long = 30_000_000L + id.hashCode(), ab: String? = "a-$album", pista: Int = 0, aa: String? = null) =
+        FichaBiblioteca(Ficha(id, titulo, artista, album, aa, ms, pista), album = ab, formato = formato, frecuencia = hz, bits = bits, tamano = tamano, extension = formato.lowercase())
     private fun r(t: String, f: FichaBiblioteca) = CopiaRemota(t, f)
     private val huellas = HashMap<Pair<String?, String>, IntArray>()
     private fun juntar(propias: List<FichaBiblioteca>, vararg remotas: CopiaRemota) = juntarRepetidas(propias, remotas.toList()) { t, x -> huellas[t to x.id] }
@@ -68,7 +68,7 @@ class RepetidasTest {
     fun lo_que_solo_se_parece_no_se_junta() {
         val mia = f("1")
         assertEquals("otra duración", 2, juntar(listOf(mia), r("t", f("9", ms = 230_000))).juntas.size)
-        assertEquals("sin duración no se sabe", 2, juntar(listOf(mia), r("t", f("9", ms = 0))).juntas.size)
+        assertEquals("sin duración y en otro álbum no se sabe", 0, juntar(listOf(mia), r("t", f("9", album = "Sol", ms = 0))).juntas[0].copias.size)
         assertEquals("otro título", 2, juntar(listOf(mia), r("t", f("9", titulo = "Uno (En vivo)"))).juntas.size)
         assertEquals("el invitado puede ir en cualquier lado", 1, juntar(listOf(f("1", titulo = "Uno (feat. Sol)")), r("t", f("9", artista = "Ana, Sol"))).juntas.size)
         assertEquals("el mismo archivo, sin huella: seguro", true, juntar(listOf(mia), r("t", mia.copy(ficha = mia.ficha.copy(id = "9")))).juntas[0].copias[0].segura)
@@ -79,6 +79,49 @@ class RepetidasTest {
         assertNull("sin confirmar y en otro álbum, no se ofrece", mejorDisponible(otro.juntas[0], setOf("t")))
         // Dos del mismo teléfono no se tocan
         assertEquals(2, juntar(emptyList(), r("t", f("8")), r("t", f("9"))).juntas.size)
+    }
+
+    // Andrew, 27 dic 2026: tenía el álbum y le salían las del otro teléfono
+    @Test
+    fun el_mismo_album_con_otras_etiquetas_sale_una_vez() {
+        fun una(que: String, a: FichaBiblioteca, b: FichaBiblioteca) = juntar(listOf(a), r("t", b)).let { p -> assertEquals(que, 1 to setOf("t" to "9"), p.juntas.size to p.ocultas.keys) }
+        fun dos(que: String, a: FichaBiblioteca, b: FichaBiblioteca) = assertEquals(que, 2, juntar(listOf(a), r("t", b)).juntas.size)
+        una("acentos", f("1", "Canción", "Ánima", "Corazón"), f("9", "Cancion", "Anima", "Corazon"))
+        una("signos", f("1", "Don’t Stop…"), f("9", "Don't stop"))
+        una("otra edición", f("1", "Uno (2011 Remaster)", album = "Luz (Deluxe Edition)"), f("9", "Uno - Remastered 2011"))
+        una("el número en el título", f("1", pista = 3), f("9", "03 - Uno", pista = 3))
+        una("un artista por canción y el otro por álbum", f("1", artista = "Ana y Sol", aa = "Varios"), f("9", artista = "Varios"))
+        una("sin artista", f("1"), f("9", artista = "<unknown>"))
+        una("sin duración", f("1"), f("9", ms = 0))
+        una("la misma pista, con otro silencio al final", f("1", pista = 3), f("9", ms = 207_000, pista = 3))
+        huellas[null to "1"] = huella(1); huellas["t" to "9"] = huella(2)
+        una("la misma pista con otra masterización", f("1", pista = 3), f("9", pista = 3))
+        huellas.clear()
+        dos("en vivo es otra", f("1"), f("9", "Uno (Live, 2011 Remaster)"))
+        dos("otra pista con el mismo título", f("1", pista = 1), f("9", ms = 207_000, pista = 9))
+        dos("otro artista con el mismo álbum y título", f("1"), f("9", artista = "Luis"))
+        dos("un título que empieza con número", f("1", "99 Globos"), f("9", "Globos"))
+        dos("en otros idiomas, las marcas cuentan", f("1", "か"), f("9", "が"))
+        assertEquals("un título de solo signos", 2, juntar(listOf(f("1", "÷")), r("t", f("9", "×"))).juntas.size)
+    }
+
+    @Test
+    fun un_disco_en_un_solo_archivo_no_sale_si_aqui_esta_en_canciones() {
+        val aqui = (1..10).map { f("$it", "Canción $it", ms = 240_000, pista = it) }
+        val disco = f("9", "Luz", ms = 2_403_000)
+        val p = juntar(aqui, r("t", disco))
+        assertEquals(setOf("t" to "9") to 10, p.discos to p.juntas.size)
+        assertEquals("si aquí falta una, sí sale", 10, juntar(aqui.drop(1), r("t", disco)).juntas.size)
+        assertEquals("aunque aquí esté también el archivo entero", 11, juntar(aqui + f("20", "Luz", ms = 2_403_000), r("t", disco)).juntas.size)
+        assertTrue("una canción larga cualquiera", juntar(aqui, r("t", f("9", "Larga", album = "Sol", ms = 2_403_000))).discos.isEmpty())
+    }
+
+    @Test
+    fun de_un_album_incompleto_solo_sale_lo_que_falta() {
+        val alla = (1..5).map { r("t", f("x$it", "Canción $it", album = "Luz [Deluxe]", ab = "5", pista = it)) }.toTypedArray()
+        val p = juntar(listOf(f("1", "Cancion 1", ab = "77", pista = 1), f("2", "Cancion 2", ab = "77", pista = 2)), *alla)
+        assertEquals(listOf("x3", "x4", "x5"), p.juntas.mapNotNull { it.principal?.ficha?.id })
+        assertEquals("y van en el álbum de aquí", mapOf(("t" to "5") to "77"), albumesDeAqui(p))
     }
 
     @Test

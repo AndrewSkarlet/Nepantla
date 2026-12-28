@@ -8,9 +8,9 @@
 //! dice cada salida (`FlujoActivo::retraso_ms`), y se descuenta.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use crate::reloj::Reloj;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
-use std::time::Instant;
 
 /// Hasta aquí es «grave»: el bombo y el bajo
 const CORTE_HZ: f64 = 100.0;
@@ -35,12 +35,9 @@ const PARTE_MINIMA: f64 = 0.15;
 
 /// Un golpe más atrasado que esto se tira: vibrar a destiempo es peor que no vibrar
 const TARDE_MS: f64 = 50.0;
-/// Entre una entrega y otra se supone que la música avanza; pasado esto, que se detuvo
-const SIN_ENTREGAS_US: u64 = 100_000;
 /// Lo más que se espera sin preguntar otra vez
 const ESPERA_MS: f64 = 100.0;
 const GOLPES_MAX: usize = 64;
-const NO_SE_SABE: u64 = u64::MAX;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Fuente { #[default] Graves, Voz, General }
@@ -202,22 +199,13 @@ struct Interior { hz: u32, ajuste: Ajuste, detector: Option<Detector>, golpes: V
 /// Lo que comparten la sesión (escribe), el callback (dice por dónde va) y la app (pregunta cuándo vibrar)
 pub struct Vibracion {
     activa: AtomicBool,
-    inicio: Instant,
-    /// Muestras entregadas a la salida, y cuándo
-    entregadas: AtomicU64,
-    cuando_us: AtomicU64,
-    /// Lo de antes ya no se va a oír: hubo una pausa, una búsqueda o un corte
-    vale_desde: AtomicU64,
-    retraso_us: AtomicU64,
+    reloj: Reloj,
     interior: Mutex<Interior>,
 }
 
 impl Vibracion {
     pub fn nueva() -> Self {
-        Self {
-            activa: AtomicBool::new(false), inicio: Instant::now(), entregadas: AtomicU64::new(0), cuando_us: AtomicU64::new(0),
-            vale_desde: AtomicU64::new(0), retraso_us: AtomicU64::new(NO_SE_SABE), interior: Mutex::new(Interior::default()),
-        }
+        Self { activa: AtomicBool::new(false), reloj: Reloj::nuevo(), interior: Mutex::new(Interior::default()) }
     }
 
     pub fn activa(&self) -> bool { self.activa.load(Relaxed) }
@@ -234,16 +222,13 @@ impl Vibracion {
     }
 
     fn interior(&self) -> std::sync::MutexGuard<'_, Interior> { self.interior.lock().unwrap_or_else(|p| p.into_inner()) }
-    fn ahora_us(&self) -> u64 { self.inicio.elapsed().as_micros() as u64 }
 
     /// La sesión abrió una salida: el búfer es nuevo y cuenta desde cero. `retraso_ms`: el que se estima, hasta medirlo
     pub fn abrir(&self, hz: u32, retraso_ms: Option<f64>) {
         let mut i = self.interior();
         *i = Interior { hz, ajuste: i.ajuste, ..Interior::default() };
         drop(i);
-        self.entregadas.store(0, Relaxed);
-        self.vale_desde.store(0, Relaxed);
-        self.retraso_us.store(retraso_ms.map_or(NO_SE_SABE, a_us), Relaxed);
+        self.reloj.abrir(retraso_ms);
     }
 
     /// Lo que la sesión acaba de escribir en el búfer; empieza en la muestra `en`
@@ -265,46 +250,24 @@ impl Vibracion {
     /// Seguro para tiempo real: solo atómicos
     #[inline]
     pub fn entregado(&self, hasta: u64, salto: bool) {
-        if !self.activa() { return; }
-        self.entregado_en(hasta, salto, self.ahora_us());
-    }
-
-    fn entregado_en(&self, hasta: u64, salto: bool, ahora: u64) {
-        if salto { self.vale_desde.store(hasta, Relaxed); }
-        self.entregadas.store(hasta, Relaxed);
-        self.cuando_us.store(ahora, Relaxed);
+        if self.activa() { self.reloj.entregado(hasta, salto, self.reloj.ahora_us()); }
     }
 
     /// Cuánto falta para oír lo último que se le dio a Android, medido ahora
-    pub fn medir_retraso(&self, ms: f64) { self.medir_en(ms, self.ahora_us()); }
-
-    fn medir_en(&self, ms: f64, ahora: u64) {
-        if !ms.is_finite() || !(0.0..=3_000.0).contains(&ms) { return; }
-        // Desde la entrega ya se oyó un poco: el retraso se cuenta desde ella
-        let desde_la_entrega = ahora.saturating_sub(self.cuando_us.load(Relaxed)).min(SIN_ENTREGAS_US);
-        let nuevo = a_us(ms) + desde_la_entrega;
-        let viejo = self.retraso_us.load(Relaxed);
-        // Cada medida baila unos milisegundos; un cambio grande (otro dispositivo) entra de una vez
-        let queda = if viejo == NO_SE_SABE || viejo.abs_diff(nuevo) > 40_000 { nuevo } else { (viejo * 3 + nuevo) / 4 };
-        self.retraso_us.store(queda, Relaxed);
-    }
+    pub fn medir_retraso(&self, ms: f64) { self.reloj.medir(ms, self.reloj.ahora_us()); }
 
     /// Para la app. Más de 0 = vibra ya, con esa fuerza (1 a 100). 0 o menos = vuelve a preguntar en tantos ms, en negativo.
     /// `adelanto_ms`: lo que tarda en sentirse el motor del teléfono
-    pub fn siguiente(&self, adelanto_ms: f64) -> i32 { self.siguiente_en(adelanto_ms, self.ahora_us()) }
+    pub fn siguiente(&self, adelanto_ms: f64) -> i32 { self.siguiente_en(adelanto_ms, self.reloj.ahora_us()) }
 
     fn siguiente_en(&self, adelanto_ms: f64, ahora: u64) -> i32 {
         let nada = -(ESPERA_MS as i32);
         if !self.activa() { return nada; }
         let mut i = self.interior();
         if i.hz == 0 { return nada; }
-        let por_ms = i.hz as f64 * 2.0 / 1_000.0;
-        let retraso = match self.retraso_us.load(Relaxed) { NO_SE_SABE => 0, r => r } as f64 / 1_000.0;
-        let desde_la_entrega = ahora.saturating_sub(self.cuando_us.load(Relaxed)).min(SIN_ENTREGAS_US) as f64 / 1_000.0;
-        let entregadas = self.entregadas.load(Relaxed);
-        let vale_desde = self.vale_desde.load(Relaxed);
+        let vale_desde = self.reloj.vale_desde();
         while let Some(g) = i.golpes.front().copied() {
-            let falta = (g.en as f64 - entregadas as f64) / por_ms + retraso - desde_la_entrega - adelanto_ms;
+            let falta = self.reloj.falta_ms(g.en, i.hz, ahora) - adelanto_ms;
             if g.en < vale_desde || falta < -TARDE_MS { i.golpes.pop_front(); continue; }
             if falta < 1.0 { i.golpes.pop_front(); return g.fuerza.max(1) as i32; }
             return -(falta.min(ESPERA_MS) as i32).max(1);
@@ -312,8 +275,6 @@ impl Vibracion {
         nada
     }
 }
-
-fn a_us(ms: f64) -> u64 { if ms.is_finite() { (ms.max(0.0) * 1_000.0) as u64 } else { 0 } }
 
 #[cfg(test)]
 #[path = "vibracion_pruebas.rs"]

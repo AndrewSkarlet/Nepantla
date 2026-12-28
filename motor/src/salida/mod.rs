@@ -77,6 +77,14 @@ pub struct Compartido {
     pub fundido_frames: AtomicU32,
     /// Frames que faltan del fundido de entrada tras una búsqueda (solo lo baja el callback)
     pub rampa_entrada: AtomicU32,
+    /// 0.42.0: fundido al pausar y al reanudar, en frames de salida (0 = de golpe). Lo fija la sesión
+    pub fundido_pausa_frames: AtomicU32,
+    /// Pausar sin fundido: se desconectaron los audífonos, y lo que siga saldría por la bocina
+    pub pausa_de_golpe: AtomicBool,
+    /// Cuánto del fundido va apagado: 0 = a su volumen, todo = callado. Solo lo toca el callback
+    pausa_apagado: AtomicU32,
+    /// Lo último que entregó el callback fue música (y no silencio): solo entonces hay algo que apagar poco a poco
+    sonaba: AtomicBool,
     /// 0.23.0: la sesión rehízo lo que faltaba por sonar desde la posición `corte_en` (un crossfade
     /// que empieza ya): al llegar ahí el callback se salta los `corte_frames` de la versión vieja y
     /// sigue con la nueva, que va detrás en el mismo búfer. 0 = nada pendiente. Lo pone la sesión
@@ -85,6 +93,8 @@ pub struct Compartido {
     pub corte_frames: AtomicU64,
     /// 0.39.0: los golpes graves, para vibrar con ellos
     pub vibracion: crate::vibracion::Vibracion,
+    /// 0.41.0: lo que dibujan los visualizadores
+    pub visual: crate::visual::Visual,
 }
 
 impl Compartido {
@@ -92,6 +102,13 @@ impl Compartido {
     /// Android 11 dice «tiempo agotado» al conectar audífonos) o el callback falló (3). Tras cualquiera
     /// de los tres AAudio ya no pide audio, o solo recibe silencio
     pub fn salida_perdida(&self) -> bool { self.error_backend.load(Relaxed) != 0 }
+
+    /// Por dónde va lo entregado, para lo que acompaña a la música. Apagado, solo mira dos banderas
+    #[inline]
+    fn entregado(&self, hasta: u64, salto: bool) {
+        self.vibracion.entregado(hasta, salto);
+        self.visual.entregado(hasta, salto);
+    }
 
     pub fn nuevo(metricas: Arc<Metricas>) -> Self {
         Self {
@@ -105,9 +122,14 @@ impl Compartido {
             posicion_frames: AtomicU64::new(0),
             fundido_frames: AtomicU32::new(0),
             rampa_entrada: AtomicU32::new(0),
+            fundido_pausa_frames: AtomicU32::new(0),
+            pausa_de_golpe: AtomicBool::new(false),
+            pausa_apagado: AtomicU32::new(0),
+            sonaba: AtomicBool::new(false),
             corte_en: AtomicU64::new(0),
             corte_frames: AtomicU64::new(0),
             vibracion: crate::vibracion::Vibracion::nueva(),
+            visual: crate::visual::Visual::nuevo(),
         }
     }
 }
@@ -210,16 +232,27 @@ pub(crate) unsafe fn llenar_crudo(audio: *mut u8, n: usize, formato: i32, fuente
 pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &Compartido) {
     let m = &c.metricas;
     let solicitados = (destino.len() / 2) as u64;
+    let pausa = c.pausa.load(Relaxed);
+    // El fundido de la pausa: `apagado` va de 0 a `largo` al pausar, y de vuelta al reanudar. Mientras baja se sigue sonando
+    let largo = c.fundido_pausa_frames.load(Relaxed);
+    let apagado = if pausa && (!c.sonaba.load(Relaxed) || c.pausa_de_golpe.load(Relaxed)) { largo } else { c.pausa_apagado.load(Relaxed).min(largo) };
+    c.pausa_apagado.store(apagado, Relaxed);
+    let callado = pausa && apagado == largo;
+    let de_pausa = |i: usize| {
+        let i = i as u32 + 1;
+        let a = if pausa { apagado.saturating_add(i).min(largo) } else { apagado.saturating_sub(i) };
+        if a == 0 { 1.0 } else { let x = (largo - a) as f64 / largo as f64; x * x * (3.0 - 2.0 * x) }
+    };
     if c.descartar.load(Relaxed) {
         // Búsqueda (bloque 7, punto 1): si estaba sonando, lo que quedaba se apaga con un
         // fundido corto (sin chasquido); el resto del búfer ya no corresponde a la nueva
         // posición y se tira. Después, silencio hasta que la sesión vuelva a llenarlo.
         let mut fundidos = 0;
-        if !c.pausa.load(Relaxed) && c.listo.load(Relaxed) {
+        if !callado && c.listo.load(Relaxed) {
             let n = (c.fundido_frames.load(Relaxed) as usize)
                 .min(consumidor.occupied_len() / 2)
                 .min(destino.len() / 2);
-            fundidos = consumidor.entregar(&mut destino[..n * 2], |i| 1.0 - (i + 1) as f64 / n as f64) / 2;
+            fundidos = consumidor.entregar(&mut destino[..n * 2], |i| (1.0 - (i + 1) as f64 / n as f64) * de_pausa(i)) / 2;
         }
         destino[fundidos * 2..].fill(T::SILENCIO);
         let tirados = consumidor.saltar(consumidor.occupied_len() & !1);
@@ -227,26 +260,33 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
         let corte = c.corte_frames.swap(0, Relaxed);
         m.frames_descartados_busqueda.fetch_add(((tirados / 2) as u64).saturating_sub(corte), Relaxed);
         c.rampa_entrada.store(0, Relaxed);
+        c.sonaba.store(false, Relaxed);
         // Hasta que la sesión vuelva a llenar el búfer: silencio que no cuenta como corte
         c.listo.store(false, Relaxed);
         m.registrar_callback(solicitados, fundidos as u64);
         c.posicion_frames.fetch_add(fundidos as u64, Relaxed);
-        c.vibracion.entregado(consumidor.leidas(), true);
+        c.entregado(consumidor.leidas(), true);
         // Lo último: quien espera a que se tire el búfer ya ve la posición con el fundido contado
         c.descartar.store(false, Release);
         return;
     }
-    if c.pausa.load(Relaxed) || !c.listo.load(Relaxed) {
+    if callado || !c.listo.load(Relaxed) {
         // En pausa o llenando: silencio, sin consumir y sin avanzar la posición
         destino.fill(T::SILENCIO);
+        c.sonaba.store(false, Relaxed);
         m.registrar_callback(solicitados, 0);
-        c.vibracion.entregado(consumidor.leidas(), true);
+        c.entregado(consumidor.leidas(), true);
         return;
     }
+    // El fundido de la pausa se acaba a la mitad de este callback: de ahí en adelante, silencio sin gastar música
+    let (destino, callar) = destino.split_at_mut(if pausa { destino.len().min((largo - apagado) as usize * 2) } else { destino.len() });
+    callar.fill(T::SILENCIO);
+    let oidos = (destino.len() / 2) as u32;
+    c.pausa_apagado.store(if pausa { apagado + oidos } else { apagado.saturating_sub(oidos) }, Relaxed);
     // Fundido de entrada tras una búsqueda: los primeros frames de este callback
     let rampa = c.rampa_entrada.load(Relaxed) as usize;
     let total = (c.fundido_frames.load(Relaxed) as usize).max(rampa);
-    let entrada = |i: usize| if i < rampa { (total - rampa + i + 1) as f64 / total as f64 } else { 1.0 };
+    let entrada = |i: usize| de_pausa(i) * if i < rampa { (total - rampa + i + 1) as f64 / total as f64 } else { 1.0 };
     // 0.23.0: hasta el corte suena lo que había; ahí se salta lo que se rehízo, si la versión nueva ya
     // llegó. Si no, sigue la vieja: más tarde se salta lo mismo (lo viejo que quede más lo nuevo que
     // ya sonó en su versión vieja), así que la posición siempre cuadra
@@ -269,7 +309,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
             consumidor.cruzar(&mut destino[antes..antes + cruzar * 2], corte * 2, |i| entrada(faltan + i));
             antes += cruzar * 2;
             c.corte_frames.store(0, Release);
-            c.vibracion.entregado(consumidor.leidas(), true);
+            c.entregado(consumidor.leidas(), true);
         }
     }
     // Solo frames completos (nunca dejar un canal a medias)
@@ -285,9 +325,10 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
             m.subdesbordamientos_motor.fetch_add(1, Relaxed);
         }
     }
+    c.sonaba.store(leidos > 0, Relaxed);
     m.registrar_callback(solicitados, (leidos / 2) as u64);
     c.posicion_frames.fetch_add((leidos / 2) as u64, Relaxed);
-    c.vibracion.entregado(consumidor.leidas(), false);
+    c.entregado(consumidor.leidas(), false);
 }
 
 /// Petición de salida
@@ -410,6 +451,8 @@ impl<T> Retirados<T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Corte {
     pub espera_ms: u32,
+    /// Para cuánto había audio en camino
+    pub tenia_ms: u32,
     /// Lo que esperó un procesador libre
     pub sin_turno_ms: Option<u32>,
     /// Veces que hubo que traer su memoria del almacenamiento

@@ -1,0 +1,95 @@
+# La extensión de ejemplo (extensiones/descargador): sus pruebas, su APK, y abrirla en un emulador contra un servidor de prueba.
+name: Descargador
+
+on:
+  # En cualquier rama, pero solo si cambia algo suyo
+  push:
+    paths: [ 'extensiones/descargador/**', '.github/workflows/descargador.yml', '.github/scripts/recorrer-descargador.sh' ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Pruebas y APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      # Chaquopy pide la misma versión de Python que lleva la app
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Pruebas del núcleo
+        run: |
+          command -v ffmpeg > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg > /dev/null; }
+          pip install -q -r extensiones/descargador/app/requirements.txt
+          python -W ignore -m unittest discover extensiones/descargador/pruebas
+
+      - name: Compilar QuickJS
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          bash extensiones/descargador/quickjs.sh arm64-v8a
+          bash extensiones/descargador/quickjs.sh x86_64
+
+      - name: Preparar firma AndrewDev
+        env:
+          FIRMA_KEYSTORE: ${{ secrets.FIRMA_KEYSTORE }}
+        run: |
+          if [ -n "$FIRMA_KEYSTORE" ]; then
+            echo "$FIRMA_KEYSTORE" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/firma.jks"
+            echo "FIRMA_ARCHIVO=$RUNNER_TEMP/firma.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Compilar la APK del teléfono, y la del emulador
+        env:
+          FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
+          FIRMA_ALIAS: ${{ secrets.FIRMA_ALIAS }}
+          FIRMA_CLAVE_ALIAS: ${{ secrets.FIRMA_CLAVE_ALIAS }}
+        run: |
+          chmod +x gradlew
+          mkdir salida
+          for p in x86_64 arm64-v8a; do
+            ./gradlew -p extensiones/descargador assembleRelease -Pprocesador=$p --stacktrace
+            cp extensiones/descargador/app/build/outputs/apk/release/app-release.apk "salida/descargador-$p.apk"
+          done
+          ls -l salida
+          unzip -l salida/descargador-arm64-v8a.apk | grep -E "\.so$|\.imy$"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Descargador 0.1.1 Beta
+          path: salida/descargador-arm64-v8a.apk
+          retention-days: 30
+      - uses: actions/upload-artifact@v5
+        with:
+          name: solo-emulador
+          path: salida/descargador-x86_64.apk
+          retention-days: 3
+
+  emulador:
+    name: Bajar una canción de prueba en un emulador
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: solo-emulador
+          path: ${{ runner.temp }}/apk
+      - name: Recorrerla
+        env:
+          PAQUETE: com.project.nepantla.descargador
+          PANTALLA: .PantallaDescargador
+        run: bash .github/scripts/abrir-en-emulador.sh "$RUNNER_TEMP/apk/descargador-x86_64.apk" .github/scripts/recorrer-descargador.sh

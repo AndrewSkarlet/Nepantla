@@ -442,12 +442,14 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             }
             }
 
+            CapaFiesta()
+
             // Se leyó o se abrió un QR: nunca se conecta solo, porque cualquier página puede traer un enlace así
             telefonos.enlacePendiente?.let { e ->
                 DialogoPregunta(
-                    "¿Conectar con ${e.nombre}?",
+                    if (e.permiso == com.project.nepantla.red.Permiso.FIESTA) "¿Entrar a la fiesta de ${e.nombre}?" else "¿Conectar con ${e.nombre}?",
                     textoAlConectar(e.permiso, telefonos.soloCompartir),
-                    "Conectar", "Cancelar", onRechazar = { Telefonos.conexion.responderEnlace(false) }
+                    if (e.permiso == com.project.nepantla.red.Permiso.FIESTA) "Entrar" else "Conectar", "Cancelar", onRechazar = { Telefonos.conexion.responderEnlace(false) }
                 ) { Telefonos.conexion.responderEnlace(true) }
             }
 

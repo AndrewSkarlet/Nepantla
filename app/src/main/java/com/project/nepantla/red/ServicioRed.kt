@@ -47,18 +47,23 @@ class ServicioRed : Service() {
         return START_NOT_STICKY
     }
 
-    // Con alguien conectado, ni la CPU ni el Wi-Fi se duermen: si no, el otro lo vería irse y volver
+    // Mientras esto vive, ni la CPU ni el Wi-Fi se duermen. También sin nadie conectado: dormido no alcanza a contestar al que vuelve, y la
+    // canción no sale. No es para siempre: tras unos minutos sin nadie, Nodo descansa y se sueltan. El servicio
+    // sigue, porque sin él Android le quita la red a la app con la pantalla apagada, y una llamada no llegaría.
+    // Desde Android 14 el del Wi-Fi solo vale con la pantalla encendida, y no hay otro: ahí queda el de la CPU
     private fun refrescar() {
-        if (Telefonos.red?.hayConectados == true) {
-            if (cpu == null) cpu = getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nepantla:red")?.apply { setReferenceCounted(false); acquire() }
-            @Suppress("DEPRECATION")
-            if (wifi == null) wifi = applicationContext.getSystemService(WifiManager::class.java)
-                ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Nepantla:red")?.apply { setReferenceCounted(false); acquire() }
-        } else soltar()
+        if (Telefonos.red?.enReposo == true) soltar() else sostener()
         val texto = Telefonos.red?.textoNotificacion
         if (texto == dicho) return
         dicho = texto
         runCatching { getSystemService(NotificationManager::class.java)?.notify(ID, notificacion()) }
+    }
+
+    private fun sostener() {
+        if (cpu == null) cpu = getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nepantla:red")?.apply { setReferenceCounted(false); acquire() }
+        @Suppress("DEPRECATION")
+        if (wifi == null) wifi = applicationContext.getSystemService(WifiManager::class.java)
+            ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Nepantla:red")?.apply { setReferenceCounted(false); acquire() }
     }
 
     private fun soltar() {

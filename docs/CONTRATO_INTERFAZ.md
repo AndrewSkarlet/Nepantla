@@ -37,6 +37,9 @@ se reabre como antes) y el vaciado final del búfer (`VACIANDO`), que sigue sien
 - Con `BUFFERING`, `isPlaying` es `false` aunque `playWhenReady` sea `true`. Para el icono y el
   alternar play/pausa se usa `sonandoOCargando(isPlaying, playWhenReady, playbackState)`
   (`ReproductorNepantla.kt`): muestra «pausa» mientras carga si el usuario ya pidió reproducir.
+- Mientras otra app tiene el audio un momento (una llamada), `playWhenReady` sigue en `true`, `isPlaying` es `false` y
+  `playbackSuppressionReason` es `TRANSIENT_AUDIO_FOCUS_LOSS` (0.14.3). El botón muestra «reproducir», y la música vuelve sola. Antes se veía como una
+  pausa, y Media3 quitaba el servicio de primer plano a los 10 minutos.
 - La posición no avanza durante `BUFFERING` (no se extrapola); durante un seek se muestra la
   posición pedida.
 - La carga es breve (decenas o pocos cientos de ms): conviene no mostrar un indicador de
@@ -401,7 +404,7 @@ de salida en el reproductor».
 - La burbuja del reproductor (0.17.1): `textoPildora(info)`. «EarPods · 24-bit · 48 kHz», sin el formato del archivo. Directo al DAC, `modoDirecto` y la calidad del archivo: «BitPerfect · 24-bit · 48 kHz» solo si
   `cadena.cambios` está vacía, o «BitperfectXMixed · …». Si la canción no llega intacta, el nombre del DAC.
 - `cadena.cambios` (`CadenaCore.cambios`): todo lo que cambia la canción que suena antes de llegar al DAC. `[]` = llega intacta; null = no se sabe. Claves: `REMUESTREO`, `FORMATO` (no cabe exacta
-  en los bits de la salida), `VOLUMEN_PAREJO`, `CANALES`, `ECUALIZADOR`, `CROSSFEED`, `MEZCLA`, `VELOCIDAD_Y_TONO`, `ANDROID` (no va directo por USB) y `VOLUMEN` (lo baja Nepantla y no el DAC).
+  en los bits de la salida), `VOLUMEN_PAREJO`, `CANALES`, `ECUALIZADOR`, `CROSSFEED`, `EFECTOS`, `MEZCLA`, `VELOCIDAD_Y_TONO`, `ANDROID` (no va directo por USB) y `VOLUMEN` (lo baja Nepantla y no el DAC).
 - `estadoBitPerfect(cadena, dac)` lo pone en palabras. Es lo que Core entrega: que el DAC no le haga nada después no se puede saber.
 
 ### La cadena real: `RutaSalidaActual.cadena`
@@ -1494,6 +1497,10 @@ pausa el búfer se queda como está y la velocidad de decodificación es «—»
 La interfaz solo habla con `ConexionTelefonos` (`ConectarTelefonos.kt`). `Telefonos.conexion` es `ConexionRed` (Nepantla Red): solo por la red local, con
 seis dígitos o un QR. Lo que ya existe y falta conectar, y qué hace hoy cada bloque, está en `ESTADO-red.md`.
 
+**Modo fiesta** (0.15.0): `Telefonos.conexion.fiesta` es un `ControlFiesta` (`ModoFiesta.kt`). `estado.propia` es la de este teléfono (código, QR, invitados, lo que suena, la fila, lo
+que falta aprobar y los ajustes) y `estado.ajena`, la de otro en la que se está; `null` = no hay. La pantalla es `CapaFiesta`, sobre toda la app, y se abre con
+`FiestaUI.abierta`.
+
 - **Interruptores**: están encendidos mientras hay código (`codigoParaCompartir`, `codigoParaControlar`). El código cambia tras cada intento.
 - **`cercanos`**: su `id` vale solo para `escucharDe` y `controlar`. El de `emparejados`, `invitados`, `biblioteca` y `controlando` es el del teléfono.
 - **`mirar(si)`**: la pantalla lo llama al verse y al dejar de verse; mientras, se buscan teléfonos.
@@ -1648,6 +1655,14 @@ canción (`DestinoEq`), o el de un dispositivo. Solo arma el perfil v1 de `Perfi
 - `Audifonos.fijar(clave, si)` marca una salida; `esAudifonos(clave, marca)` dice qué cuenta. Las marcas no entran en la copia de seguridad.
 - Un cambio se oye cuando termina lo que ya estaba en el búfer: 1 s o menos.
 
+## Efectos de sonido y fundido al pausar (motor 0.42.0, app 0.23.0)
+
+- `AjustesAudio.efectos` (`EfectosSonido`: `fundidoPausa`, `balance` de −100 a 100, `mono`, `compresor`, `ancho` y `reverberacion` de 0 a 100, `sala`) y
+  `cambiarEfectos(e)`, que lo guarda y lo manda a Core. De fábrica solo está el fundido, corto (250 ms).
+- Con `AjustesAudio.bitPerfect` no rige ninguno (`efectosVigentes`). Los demás se oyen como el crossfeed: 1 s o menos.
+- `MotorNepantla.pausar(pausa, deGolpe)`: `deGolpe` se salta el fundido (se fueron los audífonos o el DAC).
+- `CatalogoAudifonos.leer(lineas)` lee `assets/audifonos.txt`; `buscar(texto)` da los modelos, y `MedicionAudifonos.ajuste()`, el perfil paramétrico.
+
 # Interfaz 1.3.0
 
 ## Nepantla Red en la interfaz
@@ -1664,3 +1679,21 @@ canción (`DestinoEq`), o el de un dispositivo. Solo arma el perfil v1 de `Perfi
 
 La consola no es el reproductor y no pasa por Media3: `ConsolaDj` habla con `MotorConsola`, y se abre en `ActividadConsola`. Qué hace y qué falta, en
 [ESTADO-dj.md](ESTADO-dj.md).
+
+---
+
+## Visualizadores (motor 0.41.0)
+
+- `MotorNepantla.visual(si)`: encendido, Core mide lo que suena. Se apaga al cerrar el visualizador y con la app detrás. No cambia el sonido.
+- `MotorNepantla.cuadroVisual(destino)`: llena un `FloatArray(NUMEROS_VISUALES)` con lo que se oye **ahora**, ya descontado el retraso de la salida. Se puede llamar en cada cuadro
+  de la pantalla. `false` = no suena nada (pausa, sin sesión, o recién encendido: tarda hasta 1 s), y no toca el arreglo.
+- El orden: volumen medio izquierdo y derecho (RMS, 1.0 = 0 dBFS), máximo izquierdo y derecho, graves (0 a 1, contra lo más fuerte de los últimos segundos), BPM estimado (`NaN` = no se
+  sabe) y 24 bandas de 45 Hz a 16 kHz (0 a 1).
+- `MusicaVisible` le da movimiento a eso: es lo que leen los dibujos. `empuje` sigue lo elegido en `AjustesVisual.fuente` (graves, voz o general).
+- `EstadoReproductor.enOtroTelefono`: se controla otro teléfono y aquí no suena nada. `volumenRemoto` no lo dice: también existe con el USB exclusivo.
+
+## El video de la canción (interfaz 0.22.0)
+
+- `rememberVideoDeCancion(estado)`: el video que va junto a la canción que suena, o `null`. `VideoDeCancion(video, estado)` lo dibuja y sigue a la música.
+- No pasa por Core ni abre una salida de audio: solo lee `progreso`, `duracionMs`, `reproduciendo` y `velocidad` de `EstadoReproductor`. Hay un único decodificador de video para toda
+  la app, el de `cover.mp4`.

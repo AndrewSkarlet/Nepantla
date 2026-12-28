@@ -158,6 +158,15 @@ fun lineasGuardadas(lineas: String): List<Pair<Long, String>> = lineas.split('\n
 // Línea que suena en `posicionMs` (-1 antes de la primera)
 fun lineaActual(lineas: List<LineaLetra>, posicionMs: Long): Int = lineas.indexOfLast { it.tiempoMs <= posicionMs }
 
+// Para enseñar una sola línea: la que va, o −1 si aún no empieza o si ya pasó hace mucho (un solo, o el final)
+fun lineaALaVista(lineas: List<LineaLetra>, posicionMs: Long): Int {
+    val i = lineaActual(lineas, posicionMs)
+    val linea = lineas.getOrNull(i) ?: return -1
+    val acaba = maxOf(linea.tiempoMs + LINEA_A_LA_VISTA_MS, linea.palabras.lastOrNull()?.finMs ?: 0L)
+    return if (posicionMs > acaba) -1 else i
+}
+private const val LINEA_A_LA_VISTA_MS = 12_000L
+
 fun textoDeBytes(bytes: ByteArray): String {
     fun b(i: Int) = bytes.getOrNull(i)?.toInt()?.and(0xFF)
     if (b(0) == 0xFF && b(1) == 0xFE) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)

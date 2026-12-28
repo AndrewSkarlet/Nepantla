@@ -141,7 +141,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         Consumo.suena(playWhenReady && !terminado && !liberado)
         val wl = wakeLock ?: return
         runCatching {
-            if (debeRetenerWakeLock(playWhenReady, sesionPropia, arrancando, liberado)) {
+            if (debeRetenerWakeLock(playWhenReady, sesionPropia, arrancando, liberado) || (!liberado && reconexion.esperaMicrocorte(ahora()))) {
                 val t = ahora()
                 if (!wl.isHeld || t - wakeLockDesde >= WAKE_LOCK_RENOVAR_MS) {
                     wl.acquire(WAKE_LOCK_LIMITE_MS)
@@ -163,8 +163,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // ----- Configuración del motor (Ajustes) -----
     private fun configRemuestreo() = AjustesAudio.remuestreoDelMotor
 
-    // Recuperaciones por salida perdida en los últimos segundos (para no entrar en bucle)
-    private val recuperaciones = ArrayDeque<Long>()
+    // Salida perdida varias veces seguidas (para no entrar en bucle)
+    private val recuperacion = RecuperacionSalida()
 
     // ----- Plan de salida (0.12.0, bloque 3) -----
     // Con qué plan arrancó la sesión propia y con qué versión de los dispositivos se calculó
@@ -413,22 +413,41 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // Pausa causada SOLO por una pérdida transitoria de foco (llamada, aviso de otra app): al volver
     // el foco se reanuda. Cualquier otra causa de pausa (usuario, audífonos, detener…) la cancela.
     private val pausaPorFoco = PausaPorFoco()
+    // Android nos dio el foco y no lo ha quitado
+    private var tieneFoco = false
+
+    // Se acabó la espera del foco sin que vuelva a sonar: ahora sí es una pausa. (Si estaba sonando, la pausa de siempre)
+    private fun pausarSinVolver(motivo: Int): Boolean {
+        val esperaba = pausaPorFoco.activa
+        pausaPorFoco.cancelar()
+        if (pausarInterno(motivo)) return true
+        if (esperaba) {
+            motivoPlayWhenReady = motivo
+            abandonarFoco()
+            invalidateState()
+        }
+        return esperaba
+    }
+
+    // Por qué se detuvo, para el reporte
+    private fun anotarParada(motivo: String) = RegistroParadas.anotar(context, motivo, pantallaApagada)
 
     private val alCambiarFoco = AudioManager.OnAudioFocusChangeListener { cambio ->
         when (cambio) {
             AudioManager.AUDIOFOCUS_LOSS -> principal.post {
                 if (liberado) return@post
                 // Otra app de música tomó el foco: se pausa y no se reanuda sola
-                pausaPorFoco.perdidaPermanente()
-                pausarInterno(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+                tieneFoco = false
+                if (pausarSinVolver(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)) anotarParada("Otra app tomó el audio y no lo devuelve")
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> principal.post {
                 if (liberado) return@post
                 // Solo cuenta si de verdad sonaba (si estaba en pausa a mano, no se reanuda después)
+                tieneFoco = false
                 pausaPorFoco.perdidaTransitoria(sonaba = playWhenReady)
-                pausarInterno(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+                if (pausarInterno(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)) anotarParada("Otra app pidió el audio un momento (una llamada, un audio): sigue sola cuando lo devuelva")
             }
-            AudioManager.AUDIOFOCUS_GAIN -> principal.post { if (!liberado) reanudarPorFoco() }
+            AudioManager.AUDIOFOCUS_GAIN -> principal.post { if (!liberado) { tieneFoco = true; reanudarPorFoco() } }
             // AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK: no se toca (opción A, decidida en el bloque 1
             // de 0.13.0). Core no aplica volumen digital; con la solicitud de foco actual (sin
             // setWillPauseWhenDucked) Android baja el volumen por su cuenta.
@@ -444,7 +463,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         .setOnAudioFocusChangeListener(alCambiarFoco)
         .build()
     // Pantalla apagada (sondeo más lento si no se graba una sesión)
-    @Volatile private var pantallaApagada = false
+    @Volatile internal var pantallaApagada = false
+        private set
     private val receptorPantalla = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: Intent?) {
             pantallaApagada = intent?.action == Intent.ACTION_SCREEN_OFF
@@ -464,9 +484,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 val (nombre, tipo) = dispositivoEnCache()
                 val sonaba = playWhenReady
                 // Los audífonos se fueron: ni una pérdida de foco anterior ni el regreso del foco lo reanudan
-                pausaPorFoco.cancelar()
-                pausarInterno(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
-                if (sonaba) reconexion.desconectado(nombre, tipo, ahora())
+                if (pausarSinVolver(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)) anotarParada("Se desconectaron los audífonos o la bocina")
+                if (sonaba) {
+                    reconexion.desconectado(nombre, tipo, ahora())
+                    actualizarWakeLock() // despierto lo que dura un microcorte
+                }
             }
         }
     }
@@ -584,7 +606,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             sesionPropia = -1
             siguientePedido = null
             pausaPorFoco.cancelar()
-            if (playWhenReady) { playWhenReady = false; invalidateState() }
+            if (playWhenReady) { playWhenReady = false; anotarParada("Otra parte de la app usó el motor") }
+            invalidateState()
             abandonarFoco()
             actualizarWakeLock()
             return
@@ -618,7 +641,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                         // ¿Volvió el mismo dispositivo que se acababa de ir? Se reabre en él y, si
                         // la pausa fue por la desconexión, sigue sonando
                         val (nombre, tipo) = dispositivoEnCache()
-                        val r = reconexion.reconectado(nombre, tipo, ahora())
+                        val r = reconexion.reconectado(nombre, tipo, cuandoVolvio(PropiedadesAudio.ultimoCambioMs, reconexion.ido?.cuandoMs, ahora()))
                         if (r != ReconexionSalida.Reconexion.NO) {
                             avisar("Reconectado: $nombre")
                             DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "RECONEXION_SALIDA",
@@ -822,6 +845,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // «Una y parar», y el temporizador: la que sigue queda lista en pausa, sin abrir el motor (lo abre el siguiente play)
     private fun pararEnLaSiguiente() {
         val n = siguienteSinFallar() ?: return detenerCola(indice)
+        anotarParada(if (modo == ModoRepeticion.UNA_Y_PARAR) "«Una y parar»" else "El temporizador")
         DiagnosticoReproduccion.marcarTransicionInterna("UNA_Y_PARAR", "CAMBIO_PISTA_AUTOMATICO")
         indice = n
         aplicarSonidoDeLista()
@@ -1114,6 +1138,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // La cola termina de forma controlada: o se llegó al final, o todas las que quedan fallaron
     private fun detenerCola(desde: Int) {
         val porErrores = todasFallaron(desde) || fallidas.isNotEmpty()
+        anotarParada(if (porErrores) "No quedó ninguna canción que se pudiera reproducir (${fallidas.size} fallaron)" else "Se acabó la fila")
         terminado = true
         pausaPorFoco.cancelar()
         motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
@@ -1247,14 +1272,14 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     }
 
     // El dispositivo de salida se fue (o cambió): sesión nueva en la misma posición,
-    // respetando si estaba en pausa. Máximo 3 intentos en 10 s; después se pausa.
+    // respetando si estaba en pausa. Cuánto se insiste: RecuperacionSalida.
     private fun recuperarSalida(e: org.json.JSONObject?) {
         // USB exclusivo: se fue el DAC. Pausa, y no se abre otra salida
         if (UsbDac.siSePerdio()) return
-        val ahora = android.os.SystemClock.elapsedRealtime()
-        while (recuperaciones.isNotEmpty() && ahora - recuperaciones.first() > 10_000) recuperaciones.removeFirst()
+        val espera = recuperacion.perdida(ahora())
         e?.let { DiagnosticoReproduccion.resumenSesionNepantla(it, "SALIDA_DESCONECTADA") }
-        if (recuperaciones.size >= 3) {
+        if (espera == null) {
+            if (playWhenReady) anotarParada("La salida de audio se perdió varias veces seguidas")
             DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.ERROR, "RECUPERACION_FALLIDA",
                 "La salida se perdió varias veces seguidas; se pausa la reproducción", OrigenDiag.AUTOMATICO)
             RegistroErrores.anotar(context, "Motor Nepantla: la salida de audio se perdió varias veces seguidas")
@@ -1266,15 +1291,20 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             actualizarWakeLock()
             return
         }
-        recuperaciones.addLast(ahora)
         // El dispositivo cambió: lo detectado antes ya no vale (el plan se vuelve a calcular)
         PropiedadesAudio.refrescar()
         // La desconexión la produce el sistema; la reapertura la hace el reproductor solo
         DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.ADVERTENCIA, "RECUPERACION_SALIDA",
             "La salida de audio se perdió; se reabre en ${posicionMs} ms", OrigenDiag.AUTOMATICO,
-            org.json.JSONObject().put("posicion_ms", posicionMs).put("sesion_anterior", sesionPropia))
+            org.json.JSONObject().put("posicion_ms", posicionMs).put("sesion_anterior", sesionPropia).put("espera_ms", espera))
         detenerEnFondo()
-        arrancar(posicionMs)
+        if (espera == 0L) arrancar(posicionMs) else {
+            // Cuenta como arrancando: el teléfono no se duerme, y un play no abre otra encima. Lo que se pida entretanto manda
+            val orden = ordenMotor.incrementAndGet()
+            arrancando = true
+            actualizarWakeLock()
+            principal.postDelayed({ if (!liberado && ordenMotor.get() == orden) arrancar(posicionMs) }, espera)
+        }
     }
 
     // Cierra la sesión propia (con su resumen si se está grabando un diagnóstico)
@@ -1359,7 +1389,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         tokenActual = token
         posicionMs = desdeMs
         sincronizador.buscar(desdeMs, ahora())
-        if (playWhenReady && UsbDac.faltaReconectar(context)) negarReproduccion(RECONECTAR) else if (playWhenReady && !pedirFoco()) negarPorFoco()
+        if (playWhenReady && UsbDac.faltaReconectar(context)) negarReproduccion(RECONECTAR) else if (playWhenReady && !pedirFoco(siFalta = true)) negarPorFoco()
         actualizarWakeLock()
         val remuestreo = configRemuestreo()
         val gan = ganancia(el, yaSonaba)
@@ -1460,7 +1490,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (!playWhenReady) return false
         motivoPlayWhenReady = motivo
         playWhenReady = false
-        MotorNepantla.pausar(true)
+        // Sin audífonos ni DAC, lo que faltara del fundido saldría por la bocina
+        MotorNepantla.pausar(true, deGolpe = motivo == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
         // Pérdida transitoria: el foco se conserva para que llegue el GAIN. Cualquier otra pausa
         // del sistema (permanente, audífonos) lo abandona.
         if (pausaPorFoco.abandonaAlPausar()) abandonarFoco()
@@ -1473,8 +1504,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // Como al quitar los audífonos: el foco no la reanuda
     internal fun pausarPorUsb() {
-        pausaPorFoco.cancelar()
-        pausarInterno(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+        if (pausarSinVolver(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)) anotarParada("El DAC USB se fue o cambió de modo")
     }
 
     // Entró o salió: la salida es otra, y el volumen es de otro
@@ -1505,9 +1535,12 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     }
 
     // true = el foco se concedió (o no hay AudioManager). Negado (p. ej. llamada en curso): no se reproduce.
-    private fun pedirFoco(): Boolean {
+    // `siFalta`: la siguiente canción, o la misma reabierta. Con el foco puesto no se vuelve a pedir: Android podía negarlo en
+    // segundo plano, y la música quedaba en pausa entre una canción y otra
+    private fun pedirFoco(siFalta: Boolean = false): Boolean {
         RadioNucleo.cederAMusica()
-        return focoConcedido(audioManager?.requestAudioFocus(solicitudFoco))
+        if (siFalta && tieneFoco) return true
+        return focoConcedido(audioManager?.requestAudioFocus(solicitudFoco)).also { tieneFoco = it }
     }
 
     // La radio va a usar el motor: la música se pausa y suelta su sesión. Play la vuelve a abrir donde iba. Lo que devuelve
@@ -1521,7 +1554,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         return runCatching { hiloMotor.submit { } }.getOrNull()
     }
 
-    private fun abandonarFoco() { audioManager?.abandonAudioFocusRequest(solicitudFoco) }
+    private fun abandonarFoco() { tieneFoco = false; audioManager?.abandonAudioFocusRequest(solicitudFoco) }
 
     // Android negó el foco: se queda en pausa (sin mandar nada al motor) y se avisa. No queda
     // nada pendiente de reanudar: el GAIN de una petición negada no llega.
@@ -1533,6 +1566,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         playWhenReady = false
         MotorNepantla.pausar(true)
         actualizarWakeLock()
+        anotarParada(motivo)
         avisar(motivo)
         invalidateState()
     }
@@ -1548,7 +1582,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // Todo lo que va en getState, menos la fila y la posición
     private fun restoDeAhora(estado: Int): List<Any?> =
-        listOf(AjustesAudio.bitPerfect, indice, playWhenReady, motivoPlayWhenReady, estado, modo, aleatorio, AjustesAudio.tempo, UsbDac.exclusivo, UsbDac.volumen)
+        listOf(AjustesAudio.bitPerfect, indice, playWhenReady, pausaPorFoco.activa, motivoPlayWhenReady, estado, modo, aleatorio, AjustesAudio.tempo, UsbDac.exclusivo, UsbDac.volumen)
 
     // 0 = no avanza. Recién saltada con crossfade, tampoco hasta que se oye
     private fun avanceDeAhora(estado: Int) =
@@ -1576,7 +1610,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             .setAvailableCommands(comandos)
             .setPlaylist(playlist)
             .setCurrentMediaItemIndex(if (lista.isEmpty()) C.INDEX_UNSET else indice.coerceIn(0, lista.size - 1))
-            .setPlayWhenReady(playWhenReady, motivoPlayWhenReady)
+            // Esperando el foco, sigue «reproduciendo» pero callada: así conserva el primer plano (PausaPorFoco)
+            .setPlayWhenReady(playWhenReady || pausaPorFoco.activa, if (pausaPorFoco.activa) Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST else motivoPlayWhenReady)
+            .setPlaybackSuppressionReason(if (pausaPorFoco.activa) Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS else Player.PLAYBACK_SUPPRESSION_REASON_NONE)
             // En USB exclusivo Android ya no pone el volumen: así sus teclas y la barra mueven el del DAC
             .setDeviceInfo(if (usb) DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(PASOS_VOLUMEN).build() else DeviceInfo.UNKNOWN)
             .setDeviceVolume(if (usb) UsbDac.volumen else 0)
@@ -1735,6 +1771,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         return MedidorHiloPrincipal.medir("reproducir_pausar") {
+            if (!playWhenReady && (this.playWhenReady || pausaPorFoco.activa)) anotarParada("Pausa pedida desde ${PlaybackService.quienPide() ?: "la app"}")
             this.playWhenReady = playWhenReady
             motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
             reconexion.ordenDelUsuario()
@@ -1810,6 +1847,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     }
 
     override fun handleStop(): ListenableFuture<*> {
+        if (playWhenReady) anotarParada("Detenida desde ${PlaybackService.quienPide() ?: "la app"}")
         pausaPorFoco.cancelar()
         abandonarFoco()
         cerrarSesion("DETENIDO")
@@ -1821,6 +1859,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     }
 
     override fun handleRelease(): ListenableFuture<*> {
+        if (playWhenReady) anotarParada("Android cerró el servicio de música mientras sonaba")
         UsbDac.salir()
         principal.removeCallbacks(sondeo)
         DiagnosticoReproduccion.resolverToken = null

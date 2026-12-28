@@ -14,6 +14,7 @@ mod dff_dst;
 pub mod dsd;
 pub mod en_vivo;
 pub mod crossfeed;
+pub mod efectos;
 pub mod ecualizador;
 pub mod propios;
 pub mod sacd;
@@ -38,7 +39,9 @@ pub mod sesion;
 pub mod tempo;
 pub mod usb;
 pub mod virtuales;
+pub mod reloj;
 pub mod vibracion;
+pub mod visual;
 #[cfg(test)]
 mod pruebas_cadena;
 #[cfg(test)]
@@ -49,11 +52,11 @@ mod pruebas_codecs;
 pub mod memoria_pruebas;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use jni::objects::{JByteArray, JObject, JString};
+use jni::objects::{JByteArray, JFloatArray, JObject, JString};
 use jni::sys::{jboolean, jbyteArray, jfloat, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::{Env, EnvUnowned, Outcome};
 use serde_json::json;
@@ -335,7 +338,9 @@ fn reproducir(
     sesion.fijar_plan(plan);
     aplicar_crossfade(&sesion);
     aplicar_crossfeed(&sesion);
+    aplicar_efectos(&sesion);
     aplicar_vibracion(&sesion);
+    aplicar_visual(&sesion);
     aplicar_tempo(&sesion);
     // 0.15.0 #3: reabre la canción que sonaba (otra configuración): entra con fundido
     if fundido_entrada {
@@ -384,7 +389,9 @@ fn publicar(sesion: Arc<Sesion>, hilo: JoinHandle<()>) {
     }
     aplicar_crossfade(&sesion);
     aplicar_crossfeed(&sesion);
+    aplicar_efectos(&sesion);
     aplicar_vibracion(&sesion);
+    aplicar_visual(&sesion);
     aplicar_tempo(&sesion);
 }
 
@@ -423,11 +430,13 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFijarPlan(m
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePausar(mut env: EnvUnowned, _yo: JObject, pausa: jboolean) {
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePausar(mut env: EnvUnowned, _yo: JObject, pausa: jboolean, de_golpe: jboolean) {
     nativa(&mut env, "nativePausar", || (), |_| protegido("nativePausar", (), || {
         if let Some(s) = sesion_actual() {
             let pausar = pausa == JNI_TRUE;
-            if s.estado().es_final() || s.compartido.pausa.swap(pausar, Relaxed) == pausar {
+            // Antes que la pausa: el callback ya la ve al verla. También si ya se estaba apagando poco a poco
+            s.compartido.pausa_de_golpe.store(pausar && de_golpe == JNI_TRUE, Relaxed);
+            if s.estado().es_final() || s.compartido.pausa.swap(pausar, std::sync::atomic::Ordering::AcqRel) == pausar {
                 return;
             }
             // Al reanudar tras una pausa larga, el hilo vuelve a arrancar la salida ya
@@ -532,6 +541,35 @@ fn cambiar_crossfade(ms: u32, lineal: bool) {
     if let Some(s) = sesion_actual() { aplicar_crossfade(&s); }
 }
 
+/// Los efectos (efectos::Ajuste empacado) y el fundido de la pausa en ms, para las sesiones que vengan
+static EFECTOS: Mutex<(u64, u32)> = Mutex::new((0, 0));
+
+fn aplicar_efectos(s: &Sesion) {
+    if let Ok(g) = EFECTOS.lock() {
+        s.efectos.store(g.0, Relaxed);
+        s.fijar_fundido_pausa(g.1);
+    }
+}
+
+fn cambiar_efectos(efectos: u64, fundido_pausa_ms: u32) {
+    if let Ok(mut g) = EFECTOS.lock() { *g = (efectos, fundido_pausa_ms); }
+    if let Some(s) = sesion_actual() { aplicar_efectos(&s); }
+}
+
+/// Lo que se pase de su límite se recorta
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeEfectos(mut env: EnvUnowned, _yo: JObject, balance: jint, mono: jboolean, compresor: jint, ancho: jint, sala: jint, reverberacion: jint, fundido_pausa_ms: jint) {
+    let a = efectos::Ajuste {
+        balance: balance.clamp(-100, 100) as i8,
+        mono: mono == JNI_TRUE,
+        compresor: efectos::Compresor::desde(compresor.max(0) as u64),
+        ancho: ancho.clamp(0, 100) as u8,
+        sala: efectos::Sala::desde(sala.max(0) as u64),
+        reverberacion: reverberacion.clamp(0, 100) as u8,
+    };
+    nativa(&mut env, "nativeEfectos", || (), |_| cambiar_efectos(a.empacar(), fundido_pausa_ms.max(0) as u32))
+}
+
 /// Crossfeed para audífonos: 0 = apagado, 1 suave, 2 medio, 3 fuerte. Si la salida son audífonos lo decide la app, que manda 0
 /// en las demás. Igual que el crossfade: lo toman la sesión que suena y las que vengan
 static CROSSFEED: Mutex<u32> = Mutex::new(0);
@@ -572,6 +610,28 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVibracion(m
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeSiguienteGolpe(mut env: EnvUnowned, _yo: JObject, adelanto_ms: jint) -> jint {
     nativa(&mut env, "nativeSiguienteGolpe", || -100, |_| sesion_actual().map_or(-100, |s| s.compartido.vibracion.siguiente(adelanto_ms as f64)))
+}
+
+/// 0.41.0: lo que dibujan los visualizadores. Solo se mide con uno abierto; no cambia nada de lo que suena
+static VISUAL: AtomicBool = AtomicBool::new(false);
+
+fn aplicar_visual(s: &Sesion) { s.compartido.visual.activar(VISUAL.load(Relaxed)); }
+
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVisual(mut env: EnvUnowned, _yo: JObject, si: jboolean) {
+    nativa(&mut env, "nativeVisual", || (), |_| {
+        VISUAL.store(si == JNI_TRUE, Relaxed);
+        if let Some(s) = sesion_actual() { aplicar_visual(&s); }
+    })
+}
+
+/// Llena `destino` con lo que se oye ahora, en el orden de `Cuadro::numeros`. false = no suena nada, y no lo toca
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCuadroVisual(mut env: EnvUnowned, _yo: JObject, destino: JFloatArray) -> jboolean {
+    nativa(&mut env, "nativeCuadroVisual", || JNI_FALSE, |env| {
+        let Some(c) = sesion_actual().and_then(|s| s.compartido.visual.ahora()) else { return JNI_FALSE };
+        if destino.set_region(env, 0, &c.numeros()).is_ok() { JNI_TRUE } else { JNI_FALSE }
+    })
 }
 
 /// Los segundos de crossfade de Ajustes en ms (0 = apagado; más de 12 000 se queda en 12 000) y si la
@@ -1106,7 +1166,9 @@ mod pruebas {
         publicar(vieja.clone(), hilo());
         aplicar_crossfade(&nueva);
         aplicar_crossfeed(&nueva);
+        aplicar_efectos(&nueva);
         aplicar_tempo(&nueva);
+        cambiar_efectos(1 << 8, 250);
         cambiar_crossfade(5_000, true);
         cambiar_crossfeed(2);
         cambiar_tempo(tempo::Ajuste::valido(1.25, 2.0, false));
@@ -1114,11 +1176,13 @@ mod pruebas {
         for s in [&vieja, &nueva] {
             assert_eq!((s.crossfade_ms.load(Relaxed), s.crossfade_lineal.load(Relaxed)), (5_000, true));
             assert_eq!(s.crossfeed.load(Relaxed), 2);
+            assert_eq!(s.efectos.load(Relaxed), 1 << 8);
             let t = &s.foto()["tempo"];
             assert_eq!((t["velocidad"].as_f64(), t["tono"].as_f64(), t["mantener_tono"].as_bool()), (Some(1.25), Some(2.0), Some(false)));
         }
         cambiar_crossfade(0, false);
         cambiar_crossfeed(0);
+        cambiar_efectos(0, 0);
         *TEMPO.lock().unwrap() = None;
         *ACTUAL.lock().unwrap() = None;
     }

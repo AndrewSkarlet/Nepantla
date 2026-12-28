@@ -98,6 +98,8 @@ fun AjustesAudioPestana() {
         SalidaDelMotor()
     }
     if (!avanzado) { CambioDeCancion(conDetalles = !simple); VolumenParejo(simple) }
+    FundidoAlPausar()
+    BalanceYMono()
     Crossfeed(salida.nombre)
     if (!simple) CadenaReal(salida)
     AjustesSalidas()
@@ -105,7 +107,7 @@ fun AjustesAudioPestana() {
     if (!avanzado) BotonReiniciar("Reiniciar valores a predeterminados") { reiniciando = true }
     if (reiniciando) DialogoPregunta(
         "¿Reiniciar los valores de audio?",
-        "Vuelven a los de fábrica el estilo, la salida, el cambio de canción, el volumen parejo y lo que muestra el reproductor. El ecualizador no cambia.",
+        "Vuelven a los de fábrica el estilo, la salida, el cambio de canción, el volumen parejo, el fundido al pausar, el balance, el mono y lo que muestra el reproductor. El ecualizador y sus efectos no cambian.",
         "Reiniciar", "Cancelar", peligro = true, onRechazar = { reiniciando = false }
     ) { reiniciando = false; AjustesAudio.reiniciarAudio(); aTuGusto = false }
 }

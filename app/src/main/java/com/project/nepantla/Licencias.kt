@@ -153,7 +153,7 @@ internal fun AjustesCodigoFuente() {
 //
 // El texto lo escribió Andrew (25 dic 2026): no se cambia lo que dice sin preguntarle. Si algo nuevo sale del teléfono, se guarda o
 // pide un permiso, se cambia aquí en el mismo commit. Lo que empieza con «- » se dibuja como viñeta
-const val FECHA_PRIVACIDAD = "26 de diciembre de 2026"
+const val FECHA_PRIVACIDAD = "27 de diciembre de 2026"
 const val LEMA_PRIVACIDAD = "Tu música, tu dispositivo, tu privacidad."
 
 // El público de Nepantla: lo dio Andrew para esto
@@ -182,6 +182,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Información técnica necesaria para el funcionamiento de la aplicación.",
         "Los informes de diagnóstico y reproducción se generan únicamente cuando habilitas las funciones correspondientes.",
         "Nepantla guarda el último error y el último cierre inesperado en tu teléfono, con su modelo, su versión de Android y, si corresponde, la canción que falló. No se envía a nadie.",
+        "También guarda la hora y el motivo de las últimas 40 veces que la música se detuvo, si la pantalla estaba apagada y, si lo pidió una app o un control, cuál. No guarda qué canción era. Solo sale de tu teléfono si exportas un reporte y lo compartes.",
         "Tu biblioteca musical y tus archivos de audio no se cargan automáticamente a servidores de Nepantla."
     ),
     "MusicBrainz" to listOf(
@@ -233,7 +234,18 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "La conexión entre dispositivos no implica que tu biblioteca musical completa se copie automáticamente a internet ni que Nepantla cree una cuenta centralizada con tu información.",
         "Para establecer y mantener la comunicación pueden utilizarse datos técnicos como direcciones IP, identificadores de dispositivo y datos temporales de conexión.",
         "Los dispositivos vinculados pueden conservar información de identificación y autorización para facilitar futuras conexiones.",
+        "Modo fiesta: mientras tu fiesta está abierta, los invitados pueden buscar en los títulos, artistas y álbumes de tu música, y ver sus portadas, tu nombre de perfil, lo que suena y la fila. No pueden descargar tus canciones ni controlar tu teléfono.",
+        "Modo fiesta: si eres invitado, el teléfono de la fiesta y los demás invitados ven tu nombre de perfil y las canciones que pides. Las que mandas desde tu teléfono se copian al de la fiesta y se borran al terminar o cuando te vas. La invitación que compartes lleva tu nombre, el código y la dirección de tu teléfono en la red local.",
+        "Al terminar la fiesta, los teléfonos que solo se conectaron para ella se olvidan.",
         "Puedes desconectar un dispositivo, revocar su autorización u olvidarlo desde los ajustes correspondientes."
+    ),
+    "Extensiones" to listOf(
+        "Los visualizadores vienen con Nepantla y apagados de fábrica. Miden la música mientras suena, para dibujarla: no usan el micrófono, no guardan esas medidas y no envían nada.",
+        "Las demás extensiones son aplicaciones aparte, aunque Nepantla las muestre y las abra. Cada una tiene su autor, sus permisos y su propia política de privacidad.",
+        "Instalar y usar una extensión es responsabilidad de quien la instala. Nepantla no las revisa ni responde por lo que hagan, por lo que descarguen ni por los datos que recojan.",
+        "Nepantla no les presta sus permisos ni les entrega tu biblioteca, tu historial o tus listas. Una extensión puede hacer lo que tú le permitas en Android, igual que cualquier otra aplicación.",
+        "Están apagadas hasta que las activas. Antes, Nepantla te enseña quién firmó la extensión y qué permisos pide, y vuelve a preguntarte si cambia la firma. Solo las que llevan la misma firma que Nepantla dicen «De Nepantla»; las demás, «De terceros». Eso te ayuda a decidir, pero no detecta programas maliciosos. En tu teléfono se guarda cuáles activaste y la huella de su firma.",
+        "Antes de instalar una, comprueba quién la hizo y qué permisos pide. Puedes quitarle permisos o desinstalarla desde los ajustes de Android."
     ),
     "Lo que compartes" to listOf(
         "Cuando compartes una canción, una lista o un informe, la información se entrega mediante la aplicación o el servicio que hayas elegido.",
@@ -263,7 +275,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
     "Permisos" to listOf(
         "Nepantla solicita permisos únicamente cuando una función los necesita.",
         "- Música y audio: para encontrar y reproducir tu biblioteca musical.",
-        "- Vídeos: para utilizar portadas o elementos visuales animados, cuando corresponda.",
+        "- Vídeos: para las portadas animadas y para mostrar el video de una canción mientras suena. Nepantla no graba ni envía tus videos.",
         "- Cámara: para escanear códigos QR al conectar dispositivos.",
         "- Dispositivos cercanos o red local: para detectar y conectar dispositivos compatibles.",
         "- Notificaciones: para informar sobre el estado de reproducción, conexión y análisis.",

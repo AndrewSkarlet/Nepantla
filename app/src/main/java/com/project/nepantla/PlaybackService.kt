@@ -68,6 +68,11 @@ class PlaybackService : MediaSessionService() {
             .setCallback(LlamadasSesion())
             .build()
         vivo = this
+        // Sin primer plano, Android detiene la música en un rato: que quede dicho
+        setListener(object : MediaSessionService.Listener {
+            override fun onForegroundServiceStartNotAllowedException() =
+                RegistroParadas.anotar(this@PlaybackService, "Android no dejó poner la música en primer plano: puede detenerla en cualquier momento", player.pantallaApagada)
+        })
         // Cada sesión, su notificación: con el mismo número la de la radio reemplazaba a la de la música
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this)
             .setNotificationIdProvider { if (it.id == ID_RADIO) NOTIFICACION_RADIO else DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID }.build())
@@ -183,6 +188,9 @@ class PlaybackService : MediaSessionService() {
         private const val NOTIFICACION_RADIO = 1002
         private var vivo: PlaybackService? = null
         private var remoto: Player? = null
+
+        // Quién dio la orden que se está atendiendo: la app, el sistema, los audífonos Bluetooth… null = no se sabe
+        internal fun quienPide(): String? = vivo?.mediaSession?.controllerForCurrentRequest?.packageName
 
         // null = volver al de este teléfono. En el hilo principal
         internal fun usarRemoto(p: Player?) {

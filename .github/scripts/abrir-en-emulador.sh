@@ -5,7 +5,7 @@
 #   guion.sh: opcional; se corre con la app abierta (capturas, por ejemplo).
 set -euo pipefail
 APK="$1"; GUION="${2:-}"
-PAQUETE=com.project.nepantla
+PAQUETE="${PAQUETE:-com.project.nepantla}"; PANTALLA="${PANTALLA:-.MainActivity}"
 # La imagen con Google APIs traduce arm64: la app solo trae el motor de arm64
 IMAGEN="${IMAGEN:-system-images;android-34;google_apis;x86_64}"
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
@@ -30,7 +30,7 @@ echo "Emulador listo: Android $(adb shell getprop ro.build.version.release), $(a
 # Con --abi: hay librerías ajenas con versión de PC, Android la instalaba con esas y el motor no aparecía
 adb install -r -g --abi arm64-v8a "$APK" || adb install -r -g "$APK"
 adb logcat -c
-adb shell am start -W -n "$PAQUETE/.MainActivity"
+adb shell am start -W -n "$PAQUETE/$PANTALLA"
 sleep 20
 # Solo lo de Nepantla: en el emulador también se caen otras apps (la de Google, al arrancar)
 CAIDA=$(adb logcat -d -b crash | grep -E "Process: $PAQUETE|>>> $PAQUETE" || true)

@@ -131,6 +131,36 @@ fn a_la_misma_frecuencia_no_se_toca_nada() {
     assert_eq!(visto.lock().unwrap().hechos.len(), hechos);
 }
 
+/// Otra apertura cambió la frecuencia antes de que el hilo empezara: la vuelve a poner y suena a la suya. Antes se quedaba quieta, sin error
+#[test]
+fn si_le_cambian_la_frecuencia_la_vuelve_a_poner() {
+    let correr = |hz: u32| {
+        let (p, visto) = falso(true, usize::MAX);
+        let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+        e.poner_frecuencia(96_000).unwrap();
+        let (mut escritor, mut l) = bufer::crear(48_000, FRECUENCIA);
+        escritor.escribir(&vec![0.5; 20_000], false);
+        let c = Compartido::nuevo(Default::default());
+        c.listo.store(true, Relaxed);
+        let (parar, quieto) = (AtomicBool::new(false), AtomicBool::new(false));
+        std::thread::scope(|h| {
+            let hilo = h.spawn(|| sonar_en(&e, e.salida_de(FRECUENCIA).unwrap(), hz, &mut l, &c, &parar, &quieto));
+            let ini = std::time::Instant::now();
+            while c.posicion_frames.load(Relaxed) < 10_000 && !hilo.is_finished() && ini.elapsed().as_secs() < 5 { std::thread::sleep(Duration::from_millis(1)); }
+            parar.store(true, Relaxed);
+        });
+        let paquetes = visto.lock().unwrap().paquetes.clone();
+        (c.posicion_frames.load(Relaxed), e.hz.load(Relaxed), c.error_backend.load(Relaxed), paquetes)
+    };
+    let (frames, hz, error, paquetes) = correr(48_000);
+    assert!(frames >= 10_000, "no sonó: {frames}");
+    assert_eq!((hz, error), (48_000, 0));
+    assert!(paquetes.iter().all(|p| *p == 48 * 6), "todo a 48 kHz");
+    // Una que el DAC no tiene: se dice, para que la app vuelva a abrir la salida
+    let (frames, _, error, paquetes) = correr(44_100);
+    assert_eq!((frames, error, paquetes.len()), (0, 2, 0));
+}
+
 /// UAC2 a 32 bits y alta velocidad: el reloj se pone en 44.1 kHz, y los paquetes no son todos iguales
 #[test]
 fn con_reloj_propio_y_32_bits() {
@@ -218,6 +248,46 @@ fn solo_es_un_corte_si_se_acaba_lo_que_iba_en_camino() {
     }
 }
 
+/// Al empezar la música solo van los 50 ms del silencio: una traba de 120 ms ahí sí deja al DAC sin nada, y ya con los 200 ms no
+#[test]
+fn un_corte_al_empezar_la_musica_tambien_se_cuenta() {
+    /// Gasta un envío cada 5 ms, como un DAC. La música empieza en el envío 31, y el `traba` tarda `tarda` ms
+    struct Ritmico<'a> { c: &'a Compartido, parar: &'a AtomicBool, traba: usize, tarda: u64, enviados: usize, terminan: VecDeque<Instant>, ultimo: Instant }
+    impl Isocrono for Ritmico<'_> {
+        fn enviar(&mut self, _: &[u32], _: &[u8]) -> Result<(), Perdido> {
+            self.enviados += 1;
+            if self.enviados == self.traba { std::thread::sleep(Duration::from_millis(self.tarda)); }
+            self.ultimo = self.ultimo.max(Instant::now()) + Duration::from_millis(ENVIO_MS as u64);
+            self.terminan.push_back(self.ultimo);
+            if self.enviados == 30 { self.c.listo.store(true, Relaxed); }
+            if self.enviados == 100 { self.parar.store(true, Relaxed); }
+            Ok(())
+        }
+        fn esperar(&mut self, _: u32) -> Result<Option<u32>, Perdido> {
+            let Some(t) = self.terminan.pop_front() else { return Ok(None) };
+            std::thread::sleep(t.saturating_duration_since(Instant::now()));
+            Ok(Some(0))
+        }
+    }
+    let casos = [(31, 120, 1), (32, 120, 1), (35, 120, 1), (90, 120, 0), (90, 260, 1), (20, 120, 0)];
+    std::thread::scope(|h| for (traba, tarda, cortes) in casos {
+        h.spawn(move || {
+            let (p, _) = falso(true, usize::MAX);
+            let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+            let (mut escritor, mut l) = bufer::crear(96_000, FRECUENCIA);
+            escritor.escribir(&vec![0.5; 96_000], false);
+            let c = Compartido::nuevo(Default::default());
+            let (parar, quieto) = (AtomicBool::new(false), AtomicBool::new(false));
+            let mut dac = Ritmico { c: &c, parar: &parar, traba, tarda, enviados: 0, terminan: VecDeque::new(), ultimo: Instant::now() };
+            bombear(&e, e.salida_de(FRECUENCIA).unwrap(), FRECUENCIA, &mut dac, &mut l, &c, &parar, &quieto).unwrap();
+            assert_eq!(e.vaciados.load(Relaxed), cortes, "{tarda} ms en el envío {traba}");
+            let corte = *e.corte.lock().unwrap();
+            assert_eq!(corte.is_some(), cortes > 0);
+            if let Some(c) = corte { assert!(c.espera_ms > c.tenia_ms && c.espera_ms as u64 >= tarda && (c.tenia_ms < 100) == (traba < 40), "{c:?}"); }
+        });
+    });
+}
+
 #[test]
 fn los_24_bits_van_arriba_en_4_bytes() {
     let mut a = [9u8; 8];
@@ -242,6 +312,37 @@ fn en_pausa_larga_descansa() {
     assert_eq!(cuantos(), n);
     flujo.reanudar_salida().unwrap();
     esperar_a(&|| cuantos() > n);
+}
+
+/// En pausa, corta o larga, se puede elegir otra canción de otra frecuencia: al soltar la anterior, el DAC queda libre enseguida
+#[test]
+fn en_pausa_se_puede_elegir_otra() {
+    for larga in [false, true] {
+        let (p, visto) = falso(true, usize::MAX);
+        let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+        let (mut escritor, l) = bufer::crear(96_000, FRECUENCIA);
+        escritor.escribir(&vec![0.5; 96_000], false);
+        let c = Arc::new(Compartido::nuevo(Default::default()));
+        c.listo.store(true, Relaxed);
+        let (flujo, _) = abrir(e.clone(), PETICION, l, c.clone()).unwrap();
+        let ini = Instant::now();
+        while c.posicion_frames.load(Relaxed) < 5_000 { assert!(ini.elapsed().as_secs() < 5); std::thread::sleep(Duration::from_millis(1)); }
+        c.pausa.store(true, Relaxed);
+        if larga { flujo.pausar_salida().unwrap(); }
+        std::thread::sleep(Duration::from_millis(100));
+
+        let peticion = Peticion { frecuencia: 96_000, ..PETICION };
+        let (mut escritor, l) = bufer::crear(96_000, 96_000);
+        escritor.escribir(&vec![0.5; 40_000], false);
+        let c = Arc::new(Compartido::nuevo(Default::default()));
+        c.listo.store(true, Relaxed);
+        let ini = Instant::now();
+        drop(flujo);
+        let (_flujo, _) = abrir(e, peticion, l, c.clone()).unwrap();
+        assert!(ini.elapsed().as_millis() < 500, "larga: {larga}, tardó {:?}", ini.elapsed());
+        while c.posicion_frames.load(Relaxed) < 10_000 { assert!(ini.elapsed().as_secs() < 5, "no sonó, larga: {larga}"); std::thread::sleep(Duration::from_millis(1)); }
+        assert_eq!((c.error_backend.load(Relaxed), visto.lock().unwrap().paquetes.last().copied()), (0, Some(96 * 6)));
+    }
 }
 
 #[test]
@@ -397,8 +498,8 @@ fn se_lee_por_que_hubo_un_corte() {
     assert_eq!((lecturas("77 (a) S 1"), lecturas("")), (None, None));
     let mut t = Testigo::nuevo();
     t.antes = (Some(0), None);
-    let c = t.corte(263);
-    assert_eq!((c.espera_ms, c.lecturas_de_memoria), (263, None));
+    let c = t.corte(263, 200);
+    assert_eq!((c.espera_ms, c.tenia_ms, c.lecturas_de_memoria), (263, 200, None));
     #[cfg(target_os = "linux")]
     assert!(t.antes.1.is_some(), "de este hilo sí se puede leer");
 }

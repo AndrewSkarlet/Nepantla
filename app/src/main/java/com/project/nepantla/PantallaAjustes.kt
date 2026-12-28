@@ -105,7 +105,7 @@ import kotlin.math.sin
 // ---------- Ajustes ----------
 //
 // Inicio con las secciones del diseño y una página por función; «atrás» regresa a la de la que salió. Simple esconde lo
-// que casi nadie necesita (Motor y mezcla, Extensiones); Avanzado lo muestra todo.
+// que casi nadie necesita (Motor y mezcla, Temas); Avanzado lo muestra todo.
 
 internal enum class SeccionAjustes(
     val titulo: String, val subtitulo: String, @param:DrawableRes val icono: Int, val grupo: String?,
@@ -120,7 +120,8 @@ internal enum class SeccionAjustes(
     APARIENCIA("Apariencia", "Color, tema y portada", R.drawable.ic_grid, "Tu app"),
     COMPORTAMIENTO("Comportamiento", "Vibrar con la música", R.drawable.ic_vibration, "Tu app"),
     RESPALDO("Respaldo", "Guarda y restaura lo tuyo", R.drawable.ic_file_download, "Tu app"),
-    EXTENSIONES("Extensiones y temas", "Temas hechos por ti o por otros", R.drawable.ic_palette, "Tu app", soloAvanzado = true),
+    TEMAS("Temas", "Hechos por ti o por otros", R.drawable.ic_palette, "Tu app", soloAvanzado = true),
+    EXTENSIONES("Extensiones", "Visualizadores y otras apps", R.drawable.ic_sparkle, "Tu app"),
     ACERCA("Acerca de", "Versiones, ayuda y créditos", R.drawable.ic_info, "Información"),
     // Solo se ve si se activó (Depuracion.kt)
     DEPURACION("Nepantla Depuración", "El motor en vivo, consola y grabación", R.drawable.ic_stats, "Información"),
@@ -199,7 +200,7 @@ fun PantallaAjustes(
                     SeccionAjustes.AUDIO -> AjustesAudioPestana()
                     SeccionAjustes.MOTOR -> AjustesMotor()
                     SeccionAjustes.CONECTAR -> AjustesConectar()
-                    SeccionAjustes.APARIENCIA -> AjustesApariencia { abierta = SeccionAjustes.EXTENSIONES }
+                    SeccionAjustes.APARIENCIA -> AjustesApariencia { abierta = SeccionAjustes.TEMAS }
                     SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones) { abierta = SeccionAjustes.ANALIZADOR }
                     SeccionAjustes.COMPORTAMIENTO -> AjustesComportamiento()
                     SeccionAjustes.RESPALDO -> AjustesRespaldo()
@@ -211,7 +212,8 @@ fun PantallaAjustes(
                     SeccionAjustes.PRIVACIDAD -> AjustesPrivacidad()
                     SeccionAjustes.CODIGO -> AjustesCodigoFuente()
                     SeccionAjustes.LICENCIAS -> AjustesLicencias()
-                    SeccionAjustes.EXTENSIONES -> AjustesTemas()
+                    SeccionAjustes.TEMAS -> AjustesTemas()
+                    SeccionAjustes.EXTENSIONES -> AjustesExtensiones()
                     SeccionAjustes.DEPURACION -> AjustesDepuracion { abierta = null }
                     SeccionAjustes.PERFIL, SeccionAjustes.ECUALIZADOR -> {}
                 }

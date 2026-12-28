@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
 private const val DURACION_CASCADA = 900f
 
 // Lo ya cantado se ve pleno y lo que falta, tenue; la palabra en curso se va encendiendo
-private fun cantado(palabras: List<Palabra>, posicionMs: Long, color: Color): AnnotatedString = buildAnnotatedString {
+internal fun cantado(palabras: List<Palabra>, posicionMs: Long, color: Color): AnnotatedString = buildAnnotatedString {
     palabras.forEach { p ->
         withStyle(SpanStyle(color = color.copy(alpha = 0.35f + 0.65f * avancePalabra(p, posicionMs)))) { append(p.texto) }
     }

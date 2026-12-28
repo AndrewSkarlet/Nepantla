@@ -78,7 +78,7 @@ class TemporalesRed(private val app: Context, private val alCambiar: (Set<Long>)
         }
         // Lo prestado se puede seguir pidiendo un poco después: que acabe la que suena
         for (id in prestadas.telefonos()) {
-            val controlo = f.datos.activo && f.datos[id]?.let { Permiso.CONTROL in f.datos.quieroDe(it) } == true
+            val controlo = f.datos.activo && f.datos[id]?.let { e -> f.datos.quieroDe(e).let { Permiso.CONTROL in it || Permiso.FIESTA in it } } == true
             if (controlo) soltadas -= id
             else if (f.datos[id] == null || !f.datos.activo) { prestadas.quitar(id); soltadas -= id }
             else if (id !in soltadas) { soltadas[id] = ahora(); hilo.schedule({ runCatching { soltadas[id]?.let { if (ahora() - it >= PRESTADO_MS) { prestadas.quitar(id); soltadas -= id } } } }, PRESTADO_MS + 100, TimeUnit.MILLISECONDS) }

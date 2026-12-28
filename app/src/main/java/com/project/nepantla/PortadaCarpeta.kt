@@ -81,30 +81,46 @@ object PortadaCarpeta {
     }.getOrNull()
 
     // El cover.mp4 de la carpeta de la canción (VideoPortada.kt), con el mismo alcance
-    fun video(context: Context, id: Long, uri: Uri): Uri? = runCatching {
-        fun deCarpeta(arbol: Uri, carpeta: String): Uri? = hijos(context, arbol, carpeta).entries.firstOrNull { esVideoDePortada(it.key) }
+    fun video(context: Context, id: Long, uri: Uri): Uri? = buscarVideo(context, id, uri, listOf(NOMBRE_VIDEO_PORTADA), ::esVideoDePortada)
+
+    // El que se llama como la canción (VideoCancion.kt)
+    fun videoDeCancion(context: Context, id: Long, uri: Uri): Uri? = runCatching {
+        val nombre = when {
+            uri.scheme == "file" -> uri.lastPathSegment
+            DocumentsContract.isDocumentUri(context, uri) -> DocumentsContract.getDocumentId(uri).substringAfter(':').substringAfterLast('/')
+            else -> nombreDeMediaStore(context, uri)
+        } ?: return@runCatching null
+        // Una canción que es un .mp4 no se busca a sí misma
+        val posibles = EXTENSIONES_VIDEO.map { "${nombre.substringBeforeLast('.')}.$it" }.filter { esVideoDeCancion(it, nombre) }
+        buscarVideo(context, id, uri, posibles) { esVideoDeCancion(it, nombre) }
+    }.getOrNull()
+
+    // `nombres` y `es` dicen lo mismo: uno para preguntarle a Android, y el otro para lo que se lista
+    private fun buscarVideo(context: Context, id: Long, uri: Uri, nombres: List<String>, es: (String) -> Boolean): Uri? = runCatching {
+        fun deCarpeta(arbol: Uri, carpeta: String): Uri? = hijos(context, arbol, carpeta).entries.firstOrNull { es(it.key) }
             ?.let { DocumentsContract.buildDocumentUriUsingTree(arbol, it.value) }
         when {
-            uri.scheme == "file" -> uri.path?.let { File(it).parentFile }?.listFiles()?.firstOrNull { esVideoDePortada(it.name) }?.let(Uri::fromFile)
+            uri.scheme == "file" -> uri.path?.let { File(it).parentFile }?.listFiles()?.firstOrNull { es(it.name) }?.let(Uri::fromFile)
             DocumentsContract.isDocumentUri(context, uri) && esDeArbol(uri) -> deCarpeta(uri, carpetaPadre(DocumentsContract.getDocumentId(uri)))
-            !UrisCanciones.esPropia(id) -> carpetaDeMediaStore(context, uri)?.let { (arbol, carpeta) -> deCarpeta(arbol, carpeta) } ?: videoDeMediaStore(context, uri)
+            !UrisCanciones.esPropia(id) -> carpetaDeMediaStore(context, uri)?.let { (arbol, carpeta) -> deCarpeta(arbol, carpeta) } ?: videoDeMediaStore(context, uri, nombres, es)
             else -> null
         }
     }.getOrNull()
 
     // Fuera de las carpetas elegidas: lo que Android indexó junto a la canción (desde Android 13, con su permiso)
-    private fun videoDeMediaStore(context: Context, uri: Uri): Uri? {
+    private fun videoDeMediaStore(context: Context, uri: Uri, nombres: List<String>, es: (String) -> Boolean): Uri? {
         if (android.os.Build.VERSION.SDK_INT < 29) {
             @Suppress("DEPRECATION")
             val ruta = context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: return null
-            return File(ruta).parentFile?.listFiles()?.firstOrNull { esVideoDePortada(it.name) }?.let(Uri::fromFile)
+            return File(ruta).parentFile?.listFiles()?.firstOrNull { es(it.name) }?.let(Uri::fromFile)
         }
         val (volumen, ruta) = lugarDe(context, uri) ?: return null
         val videos = MediaStore.Video.Media.getContentUri(volumen ?: MediaStore.VOLUME_EXTERNAL)
         return context.contentResolver.query(
             videos, arrayOf(MediaStore.MediaColumns._ID),
-            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ? COLLATE NOCASE", arrayOf(ruta ?: "", NOMBRE_VIDEO_PORTADA), null
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} COLLATE NOCASE IN (${nombres.joinToString { "?" }})",
+            arrayOf(ruta ?: "", *nombres.toTypedArray()), null
         )?.use { if (it.moveToFirst()) android.content.ContentUris.withAppendedId(videos, it.getLong(0)) else null }
     }
 

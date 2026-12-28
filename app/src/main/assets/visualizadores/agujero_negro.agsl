@@ -1,0 +1,115 @@
+// El agujero negro de los visualizadores (Visualizadores.kt). AGSL: Android 13 en adelante.
+// Escrito para Nepantla. No es física exacta: el disco, la luz doblada y los chorros son formas que se le parecen, porque seguir cada
+// rayo de luz costaría demasiada batería.
+//
+// tam: tamaño en pixeles. avance: lo recorrido. giro: las vueltas del disco. chorro: qué tan alto llegan los chorros. graves, volumen y
+// chorro: de 0 a 1.
+uniform float2 tam;
+uniform float avance;
+uniform float giro;
+uniform float graves;
+uniform float volumen;
+uniform float chorro;
+uniform float3 calido;
+uniform float3 frio;
+
+float azar(float2 p) {
+    float3 q = fract(float3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+// La primera coordenada da la vuelta cada `vuelta`: así el disco no tiene costura
+float ruido(float2 p, float vuelta) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float x0 = mod(i.x, vuelta);
+    float x1 = mod(i.x + 1.0, vuelta);
+    return mix(mix(azar(float2(x0, i.y)), azar(float2(x1, i.y)), f.x), mix(azar(float2(x0, i.y + 1.0)), azar(float2(x1, i.y + 1.0)), f.x), f.y);
+}
+// Gas del disco: `r` en radios del agujero, `a` en vueltas (0 a 1). Hilos finos y largos, que giran
+float gas(float r, float a) {
+    float g = a + 0.5 * giro;
+    float n = 0.6 * ruido(float2(g * 9.0, r * 6.0 - giro * 0.5), 9.0) + 0.4 * ruido(float2(g * 26.0 + 7.0, r * 17.0 - giro), 26.0);
+    float hilos = 0.72 + 0.28 * sin(r * 34.0 + n * 6.0);
+    float borde = smoothstep(1.32, 1.55, r) * (1.0 - smoothstep(2.4, 4.7, r));
+    return borde * (0.45 + 1.0 * n) * hilos;
+}
+float3 color(float r) {
+    float3 blanco = float3(1.0, 0.94, 0.84);
+    return mix(blanco, calido, smoothstep(1.5, 4.2, r)) * mix(1.7, 0.5, smoothstep(1.4, 4.4, r));
+}
+// Puntos que vienen hacia quien mira: miden casi lo mismo de cerca que de lejos
+float3 estrellas(float2 p) {
+    float3 suma = float3(0.0);
+    for (int c = 0; c < 6; c++) {
+        float z = fract(float(c) / 6.0 + avance * 0.16);
+        float lado = mix(34.0, 5.0, z);
+        float2 q = p * lado + float(c) * 17.3;
+        float2 celda = floor(q);
+        float h = azar(celda);
+        if (h > 0.66) {
+            float2 centro = float2(azar(celda + 3.1), azar(celda + 8.7)) * 0.8 + 0.1;
+            // En pixeles, para que ninguna sea una mancha
+            float d = length(fract(q) - centro) / lado * min(tam.x, tam.y);
+            float brillo = smoothstep(mix(1.0, 2.1, z * fract(h * 91.0)), 0.3, d) * sin(z * 3.1416);
+            float late = 0.55 + 0.45 * sin(h * 400.0 + giro * 9.0);
+            suma += mix(float3(1.0), frio, 0.7 * fract(h * 37.0)) * brillo * (0.8 + 1.1 * graves * late + 0.4 * volumen);
+        }
+    }
+    return suma;
+}
+// Los dos chorros, como los de un cuásar: salen de los polos y se abren como una trompeta. `q`: ya inclinado
+float3 chorros(float2 q) {
+    float y = abs(q.y);
+    float largo = 1.2 + 7.6 * chorro;
+    float ancho = 0.10 + 0.045 * y + 0.012 * y * y;
+    float corre = y * 1.1 - avance * 3.0;
+    // Se tuerce un poco, más cuanto más lejos
+    float x = (q.x + 0.03 * y * sin(y * 0.9 - avance * 1.6 + sign(q.y))) / ancho;
+    float humo = 0.45 + 0.9 * ruido(float2(x * 1.6 + 60.0 + 20.0 * sign(q.y), corre), 4096.0) * (0.5 + ruido(float2(x * 3.7 + 90.0, corre * 2.3), 4096.0));
+    float punta = 1.0 - smoothstep(0.45, 1.0, y / largo);
+    float nace = smoothstep(0.75, 1.25, y);
+    float3 c = float3(0.85, 0.93, 1.0) * exp(-x * x * 5.0) * 1.1 + frio * exp(-abs(x) * 1.5) * 0.75;
+    return c * humo * punta * nace * smoothstep(0.02, 0.25, chorro) * (0.55 + 0.75 * graves);
+}
+half4 main(float2 punto) {
+    float2 p = (punto - 0.5 * tam) / min(tam.x, tam.y);
+    float radio = 0.135 * (1.0 + 0.06 * graves);
+    p /= radio;
+    // Apenas de lado
+    float2 q = float2(0.990 * p.x + 0.139 * p.y, -0.139 * p.x + 0.990 * p.y);
+    float r = length(q);
+    float3 c = float3(0.0);
+    // La luz se dobla cerca del agujero: lo de atrás se ve corrido hacia afuera
+    float2 atras = p * (1.0 - 1.9 / max(r * r, 1.0));
+    c += estrellas(atras * radio);
+    // Una nube muy tenue, para que el espacio no sea negro liso
+    float2 n1 = float2(0.8 * atras.x + 0.6 * atras.y, -0.6 * atras.x + 0.8 * atras.y);
+    float nube = ruido(n1 * 0.45 + float2(300.0, avance * 0.25), 4096.0) * ruido(n1.yx * 0.9 + float2(300.0, avance * 0.3), 4096.0);
+    c += frio * nube * 0.12 * smoothstep(1.0, 5.0, r) * (0.7 + 0.6 * volumen);
+    c += chorros(q);
+
+    float fuerza = 0.80 + 0.75 * graves + 0.35 * volumen;
+    // El lado que se acerca brilla más
+    float lado = 1.0 - 0.38 * clamp(q.x / 3.0, -1.0, 1.0);
+    // La parte de atrás del disco, doblada: un halo ancho por encima, y uno delgado por debajo
+    float arriba = smoothstep(-0.25, 0.35, -q.y / max(r, 0.001));
+    float ar = 1.42 + (r - 1.10) * mix(7.5, 3.3, arriba);
+    float arco = gas(ar, atan(q.y, q.x) / 6.28318) * step(1.0, r) * mix(0.75, 1.0, arriba);
+    c = c * (1.0 - 0.8 * clamp(arco, 0.0, 1.0)) + color(ar) * arco * fuerza * lado;
+    // El anillo de luz, pegado a la sombra
+    c += float3(1.0, 0.93, 0.82) * exp(-abs(r - 1.04) * 42.0) * (0.7 + 0.8 * graves) * lado;
+    c *= smoothstep(0.98, 1.03, r);
+    // El disco, casi de canto: la mitad de atrás queda tapada, y la de enfrente pasa por delante
+    float2 d = float2(q.x, q.y / 0.085);
+    float dr = length(d);
+    float delante = max(step(0.0, q.y), smoothstep(1.0, 1.2, r));
+    float g = gas(dr, atan(d.y, d.x) / 6.28318) * delante;
+    c = c * (1.0 - 0.85 * clamp(g * 1.4, 0.0, 1.0)) + color(dr) * g * fuerza * lado * 1.5;
+    // Resplandor
+    float fuera = smoothstep(0.98, 1.3, r);
+    c += calido * fuerza * fuera * (0.26 * exp(-abs(q.y) * 1.7) * exp(-abs(q.x) * 0.45) + 0.16 * exp(-(r - 1.0) * 1.3));
+    c = 1.0 - exp(-c * 1.35);
+    return half4(half3(c), 1.0);
+}

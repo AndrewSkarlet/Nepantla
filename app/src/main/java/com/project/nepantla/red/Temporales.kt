@@ -29,6 +29,8 @@ class Prestadas(private val maximo: Int = 2 * MAXIMO_FILA) {
 // ¿Sigue controlando ese teléfono a este? null = no se sabe: se cortó, o acaba de volver y aún no lo dice
 fun sigueControlando(f: FotoRed, id: String): Boolean? {
     val e = f.datos[id] ?: return false
+    // Un invitado de la fiesta sigue en ella aunque se le apague la pantalla: lo que mandó se queda hasta que termine o se vaya
+    if (f.datos.activo && Permiso.FIESTA in f.datos.dejoA(e)) return true
     if (!f.datos.activo || Permiso.CONTROL !in f.datos.dejoA(e)) return false
     val c = f.conectados[id]?.takeIf { it.dicho } ?: return null
     return Permiso.CONTROL in c.quiere
