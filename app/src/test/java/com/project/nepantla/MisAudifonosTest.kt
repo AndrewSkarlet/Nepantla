@@ -8,7 +8,7 @@ import java.io.File
 
 // «Mis audífonos»: la lista que lleva la app, entera
 class MisAudifonosTest {
-    private val catalogo by lazy { File("src/main/assets/$ARCHIVO_AUDIFONOS").useLines(CatalogoAudifonos::leer) }
+    private val catalogo by lazy { File("src/main/assets/$ARCHIVO_AUDIFONOS").useLines { CatalogoAudifonos.leer(it) } }
     private fun nombres(texto: String) = catalogo.buscar(texto).map { it.nombre }
 
     @Test fun `todas las mediciones caben en el ecualizador`() {
