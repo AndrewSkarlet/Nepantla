@@ -11,12 +11,10 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 
 // Cómo llevar a un álbum desde el menú de una canción (lo provee la app; Biblioteca lo
 // sustituye para que «Atrás» regrese a donde estabas)
@@ -133,8 +131,8 @@ fun MenuCancion(
     val context = LocalContext.current
     val irAlAlbum = LocalIrAlAlbum.current
     val ecualizar = LocalEcualizar.current
+    val abrirLetra = LocalCompartirLetra.current
     var paso by remember(cancion.id) { mutableStateOf(PasoMenu.OPCIONES) }
-    val alcance = rememberCoroutineScope()
 
     fun aviso(texto: String) = Toast.makeText(context, texto, Toast.LENGTH_SHORT).show()
 
@@ -182,7 +180,7 @@ fun MenuCancion(
                         compartirArchivo(context, cancion)
                         onCerrar()
                     }
-                    OpcionPista.COMPARTIR_LETRA -> alcance.launch { compartirLetra(context, cancion); onCerrar() }
+                    OpcionPista.COMPARTIR_LETRA -> { onCerrar(); abrirLetra(cancion) }
                     // Solo están en el reproductor
                     OpcionPista.TEMPORIZADOR, OpcionPista.ECUALIZADOR,
                     OpcionPista.VELOCIDAD, OpcionPista.VISUALIZADOR, OpcionPista.VOLUMEN -> Unit

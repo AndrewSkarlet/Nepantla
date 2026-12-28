@@ -136,6 +136,7 @@ fun PantallaReproductor(
     var diagnosticoAbierto by remember { mutableStateOf(false) }
     var ecualizadorAbierto by remember { mutableStateOf(false) }
     var asignandoEq by remember { mutableStateOf<Cancion?>(null) }
+    var compartiendoLetra by remember { mutableStateOf<Cancion?>(null) }
     var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
     var verLetras by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -209,7 +210,7 @@ fun PantallaReproductor(
     }
     // Con «Siempre activado», 5 segundos sin tocar nada y se queda solo el visualizador. En pausa, con la letra o con algo abierto, no
     val toques = remember { mutableIntStateOf(0) }
-    val ocupado = verLetras || menuAbierto || salidaAbierta || diagnosticoAbierto || ecualizadorAbierto || asignandoEq != null || eligiendoRepeticion || dialogo != null || anadiendoALista != null || arrastreProgreso != null
+    val ocupado = verLetras || menuAbierto || salidaAbierta || diagnosticoAbierto || ecualizadorAbierto || asignandoEq != null || compartiendoLetra != null || eligiendoRepeticion || dialogo != null || anadiendoALista != null || arrastreProgreso != null
     LaunchedEffect(visual != null, soloVideo, ocupado, estado.reproduciendo) {
         // Con TalkBack los controles se buscan sin tocarlos
         val conTalkBack = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
@@ -679,6 +680,7 @@ fun PantallaReproductor(
     }
     if (ecualizadorAbierto) PantallaEqCompleta(null) { ecualizadorAbierto = false }
     asignandoEq?.let { c -> PantallaEqCompleta(DestinoEq.cancion(c)) { asignandoEq = null } }
+    compartiendoLetra?.let { c -> PantallaCompartirLetra(c) { compartiendoLetra = null } }
     if (menuAbierto) {
         HojaOpcionesPista(
             titulo = estado.titulo ?: "",
@@ -695,7 +697,7 @@ fun PantallaReproductor(
                     OpcionPista.IR_AL_ALBUM -> cancionActual?.let { onIrAlAlbum(it.identidadAlbum) }
                     OpcionPista.DETALLES -> dialogo = DialogoReproductor.DETALLES
                     OpcionPista.COMPARTIR -> cancionActual?.let { compartirArchivo(context, it) }
-                    OpcionPista.COMPARTIR_LETRA -> cancionActual?.let { scope.launch { compartirLetra(context, it) } }
+                    OpcionPista.COMPARTIR_LETRA -> compartiendoLetra = cancionActual
                     OpcionPista.TEMPORIZADOR -> dialogo = DialogoReproductor.TEMPORIZADOR
                     OpcionPista.ECUALIZADOR -> ecualizadorAbierto = true
                     OpcionPista.EQ_DE_CANCION -> asignandoEq = cancionActual

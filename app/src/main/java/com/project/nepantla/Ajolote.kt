@@ -6,6 +6,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.Offset
@@ -130,10 +132,14 @@ val AJOLOTE_CON_CORAZON = DibujoPixel(
 
 @Composable
 fun Dibujo(dibujo: DibujoPixel, modifier: Modifier = Modifier) {
-    val trazos = remember(dibujo) { dibujo.capas.map { PathParser().parsePathString(it.trazo).toPath() to it } }
+    val trazos = remember(dibujo) { trazosDe(dibujo) }
     Canvas(modifier.aspectRatio(dibujo.ancho.toFloat() / dibujo.alto).semantics { contentDescription = dibujo.descripcion; role = Role.Image }) {
-        scale(size.width / dibujo.ancho, Offset.Zero) {
-            trazos.forEach { (trazo, capa) -> translate(capa.x - dibujo.x0, -dibujo.y0.toFloat()) { drawPath(trazo, capa.color) } }
-        }
+        dibujoPixel(dibujo, trazos, size.width)
     }
+}
+
+internal fun trazosDe(dibujo: DibujoPixel) = dibujo.capas.map { PathParser().parsePathString(it.trazo).toPath() to it }
+
+internal fun DrawScope.dibujoPixel(dibujo: DibujoPixel, trazos: List<Pair<Path, CapaPixel>>, ancho: Float) = scale(ancho / dibujo.ancho, Offset.Zero) {
+    trazos.forEach { (trazo, capa) -> translate(capa.x - dibujo.x0, -dibujo.y0.toFloat()) { drawPath(trazo, capa.color) } }
 }

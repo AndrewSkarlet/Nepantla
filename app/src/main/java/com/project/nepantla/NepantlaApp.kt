@@ -144,6 +144,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     val altoAbajo = altoBarra + if (hayMini && !enMuelle) altoMini else 0
     // «Asignar EQ» a una canción o un álbum, y el ecualizador de una lista, desde cualquier menú
     var ecualizando by remember { mutableStateOf<DestinoEq?>(null) }
+    var compartiendoLetra by remember { mutableStateOf<Cancion?>(null) }
     // Desde la notificación: abre el reproductor principal (si hay algo sonando)
     LaunchedEffect(EstadoUI.abrirReproductorPedido) {
         if (EstadoUI.abrirReproductorPedido) {
@@ -262,6 +263,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             CompositionLocalProvider(
                 LocalEspacioInferior provides espacioInferior,
                 LocalEcualizar provides remember { { d: DestinoEq -> ecualizando = d } },
+                LocalCompartirLetra provides remember { { c: Cancion -> compartiendoLetra = c } },
                 // Desde el menú de una canción fuera de Biblioteca: cambia de pestaña y abre el álbum
                 LocalIrAlAlbum provides remember {
                     { album: String ->
@@ -352,6 +354,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             }
 
             ecualizando?.let { d -> PantallaEqCompleta(d) { ecualizando = null } }
+            compartiendoLetra?.let { c -> PantallaCompartirLetra(c) { compartiendoLetra = null } }
 
             // ----- Reproductor de radio: sube igual que el principal -----
             // La última se conserva para verla mientras baja
