@@ -10,6 +10,7 @@ Todas son betas de diciembre de 2026.
 - Balance y sonido mono.
 - Compresor, sonido más abierto y reverberación, debajo del ecualizador. Vienen apagados.
 - «Mis audífonos»: ajustes del ecualizador para unos 6000 modelos, con buscador.
+- «Tu imagen»: vuelven las chispas de antes, con menos en pantalla, y la letra va al centro.
 
 ## 0.22.0
 

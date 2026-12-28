@@ -28,6 +28,7 @@ El aviso no debe quedarse fijo: aparece al entrar, dice cómo salir y se quita.
 - **Segunda ronda** (Andrew, 27 dic 2026): VU a la mitad de tamaño, negros y con opción para quitarlos (`visual_vu`). El fuego se quitó: no le convenció. Las chispas suben
   desde abajo y se deshacen en pedazos, al estilo de las partículas de Sapphire (el parecido, sin usar nada suyo). La lluvia, con pocas gotas y su salpicadura. Pocas o muchas según
   `MusicaVisible.subida`, que junta el empuje con la parte fuerte de la canción. Arena y nieve, como estaban.
+- **Tercera ronda** (Andrew, 28 dic 2026): vuelven las chispas de la 0.19.0, que le gustaban más, y salen cerca de la mitad. La letra, al centro de la pantalla.
 - **El adelanto:** un golpe se dibujaba hasta 21 ms antes de oírse, porque se fechaba con el centro de su ventana. Corregido, con prueba. Lo que un DAC o unos audífonos tarden y no digan a
   Android no se puede saber: para eso está «Retrasar el dibujo» (0 a 400 ms).
 - **La voz es aproximada:** 300 a 3000 Hz de la mezcla, como en la vibración.

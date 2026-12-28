@@ -45,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
@@ -104,12 +103,14 @@ import kotlin.math.sqrt
 // ---------- 1 · Tu imagen, con un VU por canal ----------
 
 private const val COLUMNAS = 4
+// Los dos VU juntos: cada uno mide la mitad
+private val ANCHO_VUS = 208.dp
 private const val RENGLONES = BANDAS_VISUALES / COLUMNAS
 
 // Qué banda le da color a cada parte. Revueltas: en orden, los graves quedarían todos en una orilla
 internal val BANDA_DE_CADA_PARTE: IntArray = IntArray(BANDAS_VISUALES) { (it * 7 + 3) % BANDAS_VISUALES }
 
-// `espacioAbajo`: lo que ocupan los controles. `encima`: lo que va sobre la imagen, arriba de los VU (la letra)
+// `espacioAbajo`: lo que ocupan los controles. `encima`: lo que va sobre la imagen (la letra)
 @Composable
 internal fun VisualizadorImagen(musica: MusicaVisible, idCancion: Long?, espacioAbajo: Dp, encima: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -122,14 +123,18 @@ internal fun VisualizadorImagen(musica: MusicaVisible, idCancion: Long?, espacio
     val sinPortada = remember(esquema.primary, esquema.tertiary) { Brush.linearGradient(listOf(lerp(Color.Black, esquema.primary, 0.55f), Color.Black, lerp(Color.Black, esquema.tertiary, 0.45f))) }
     // Sin controles, los VU bajan
     val abajo by animateDpAsState(espacioAbajo, tween(450), label = "lugarDelVu")
+    // La letra va al centro de la pantalla. Con los controles del reproductor, que llegan más arriba, al centro de lo que dejan libre
+    val tapan = espacioAbajo > ESPACIO_CONTROLES
+    val letraArriba by animateDpAsState(if (tapan) 96.dp else 0.dp, tween(450), label = "letraArriba")
+    val letraAbajo by animateDpAsState(if (tapan) espacioAbajo + ANCHO_VUS / 2 else 0.dp, tween(450), label = "letraAbajo")
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Crossfade(imagen, animationSpec = tween(700), label = "imagen") { i -> if (i != null) ImagenConRitmo(i, musica) else Box(Modifier.fillMaxSize().background(sinPortada)) }
         // Oscuro abajo: los VU y los controles se leen con cualquier imagen
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))))
         if (AjustesVisual.particulas != TipoParticula.NINGUNA) CapaDeParticulas(musica, AjustesVisual.particulas)
-        Column(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 96.dp, bottom = abajo), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = BiasAlignment(0f, 0.3f)) { encima() }
-            if (AjustesVisual.vu) Row(Modifier.widthIn(max = 208.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Box(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = letraArriba, bottom = letraAbajo), contentAlignment = Alignment.Center) { encima() }
+        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = abajo), contentAlignment = Alignment.BottomCenter) {
+            if (AjustesVisual.vu) Row(Modifier.widthIn(max = ANCHO_VUS).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 VuDeAguja("L", musica, 0, Modifier.weight(1f))
                 VuDeAguja("R", musica, 1, Modifier.weight(1f))
             }
@@ -211,9 +216,7 @@ private fun gota(ancho: Int = 12, alto: Int = 96): ImageBitmap {
     return Bitmap.createBitmap(pixeles, ancho, alto, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
-private val TINTE_CHISPA = ColorFilter.tint(Color(0xFFFF9A3C))
-private val TINTE_PEDAZO = ColorFilter.tint(Color(0xFFFFC46B))
-private const val PEDAZOS = 4
+private val TINTE_CHISPA = ColorFilter.tint(Color(0xFFFF8A1E))
 
 @Composable
 private fun CapaDeParticulas(musica: MusicaVisible, tipo: TipoParticula) {
@@ -230,10 +233,10 @@ private fun CapaDeParticulas(musica: MusicaVisible, tipo: TipoParticula) {
         antes[0] = ahora
         val ancho = size.width
         p.avanzar(tipo, dt.coerceIn(0f, 0.1f), musica.subida, musica.golpe, musica.volumen > 0.01f, size.height / ancho)
-        fun manchon(i: Int, lado: Float, alfa: Float, tinte: ColorFilter?, mezcla: BlendMode, dx: Float = 0f, dy: Float = 0f) {
+        fun manchon(i: Int, lado: Float, alfa: Float, tinte: ColorFilter?, mezcla: BlendMode) {
             val l = (lado * ancho).roundToInt().coerceAtLeast(1)
             drawImage(
-                punto, dstOffset = IntOffset(((p.x[i] + dx) * ancho - l / 2f).roundToInt(), ((p.y[i] + dy) * ancho - l / 2f).roundToInt()), dstSize = IntSize(l, l),
+                punto, dstOffset = IntOffset((p.x[i] * ancho - l / 2f).roundToInt(), (p.y[i] * ancho - l / 2f).roundToInt()), dstSize = IntSize(l, l),
                 alpha = alfa.coerceIn(0f, 1f), colorFilter = tinte, blendMode = mezcla, filterQuality = FilterQuality.Low
             )
         }
@@ -242,19 +245,9 @@ private fun CapaDeParticulas(musica: MusicaVisible, tipo: TipoParticula) {
             val donde = Offset(p.x[i] * ancho, p.y[i] * ancho)
             when (tipo) {
                 TipoParticula.CHISPAS -> {
-                    // Primero sube entera, con su brillo; a media vida empieza a deshacerse en pedazos que se separan y se apagan
-                    val rota = ((e - 0.45f) / 0.55f).coerceIn(0f, 1f)
-                    val entera = (1 - rota) * (e * 12f).coerceAtMost(1f)
-                    val titila = 0.75f + 0.25f * sin(ahora.toFloat() * 11f + p.sena[i] * 60f)
-                    val cola = Offset(p.vx[i], p.vy[i]) * (0.05f * ancho * entera)
-                    drawLine(Color(0xFFFFB45A), donde, donde - cola, p.tamano[i] * ancho * entera, StrokeCap.Round, alpha = 0.55f * entera, blendMode = BlendMode.Plus)
-                    manchon(i, p.tamano[i] * 13f * titila, 0.55f * entera, TINTE_CHISPA, BlendMode.Plus)
-                    manchon(i, p.tamano[i] * 4f, entera, null, BlendMode.Plus)
-                    if (rota > 0f) for (k in 0 until PEDAZOS) {
-                        val hacia = p.sena[i] * 50f + k * 2f * PI.toFloat() / PEDAZOS + rota
-                        val lejos = p.tamano[i] * (1.5f + 7f * sqrt(rota)) * (0.6f + 0.4f * sin(p.sena[i] * 90f + k * 3f))
-                        manchon(i, p.tamano[i] * (3f - 1.6f * rota), (1 - rota) * titila, TINTE_PEDAZO, BlendMode.Plus, cos(hacia) * lejos, sin(hacia) * lejos - 0.012f * rota)
-                    }
+                    val color = lerp(Color(0xFFFFF1C4), Color(0xFFFF5A14), e)
+                    drawLine(color, donde, donde - Offset(p.vx[i], p.vy[i]) * (0.035f * ancho), p.tamano[i] * ancho, StrokeCap.Round, alpha = 1 - e * e, blendMode = BlendMode.Plus)
+                    manchon(i, p.tamano[i] * 9f, 0.6f * (1 - e), TINTE_CHISPA, BlendMode.Plus)
                 }
                 TipoParticula.LLUVIA -> {
                     val cerca = p.tamano[i]

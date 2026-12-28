@@ -54,7 +54,7 @@ class Particulas(semilla: Int = 11) {
 
     // Lo que sale con la música a medias. Las que duran más salen menos, para que quepan
     private fun porSegundo(t: TipoParticula): Float = when (t) {
-        TipoParticula.CHISPAS -> 60f
+        TipoParticula.CHISPAS -> 30f
         TipoParticula.LLUVIA -> 34f
         TipoParticula.ARENA -> 80f
         TipoParticula.NIEVE -> 24f
@@ -68,9 +68,8 @@ class Particulas(semilla: Int = 11) {
         when (tipo) {
             TipoParticula.CHISPAS -> {
                 x[i] = entre(0f, 1f); y[i] = alto + 0.02f
-                vx[i] = entre(-0.10f, 0.10f); vy[i] = -entre(0.40f, 1.15f) * (0.7f + 0.6f * empuje)
-                // Casi todas chicas, y unas cuantas grandes
-                tamano[i] = 0.0025f + 0.0065f * azar.nextFloat().pow(2.5f); dura[i] = entre(1.4f, 3f)
+                vx[i] = entre(-0.30f, 0.30f); vy[i] = -entre(0.7f, 1.7f) * (0.65f + 0.6f * empuje)
+                tamano[i] = entre(0.003f, 0.007f); dura[i] = entre(1f, 2.2f)
             }
             TipoParticula.LLUVIA -> {
                 // `tamano`: qué tan cerca está, de 0 a 1. Las de cerca son más largas y caen más rápido
@@ -99,8 +98,7 @@ class Particulas(semilla: Int = 11) {
         // Con el ritmo, todo corre más
         val prisa = when (tipo) { TipoParticula.LLUVIA -> 0.8f + 0.5f * empuje; TipoParticula.ARENA, TipoParticula.NIEVE -> 0.6f + 1.3f * empuje; else -> 1f }
         when (tipo) {
-            // Pierden fuerza al subir, y el aire las mueve más cuando ya se deshacen
-            TipoParticula.CHISPAS -> { vy[i] -= vy[i] * 0.45f * dt; vx[i] += vaiven * (0.12f + 0.5f * edad[i]) * dt }
+            TipoParticula.CHISPAS -> { vy[i] += 0.75f * dt; vx[i] += vaiven * 0.5f * dt }
             TipoParticula.ARENA -> vy[i] += vaiven * 0.30f * dt
             TipoParticula.NIEVE -> vx[i] += vaiven * 0.10f * dt
             else -> Unit

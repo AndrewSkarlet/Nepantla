@@ -149,15 +149,13 @@ class MusicaVisibleTest {
     }
 
     @Test
-    fun `la lluvia cae hasta el piso y ahi salpica, y las chispas solo suben`() {
+    fun `la lluvia cae hasta el piso y ahi salpica`() {
         val gotas = Particulas()
         repeat(300) {
             gotas.avanzar(TipoParticula.LLUVIA, 1f / 60, 1f, 0f, true, 2.2f)
             for (i in 0 until gotas.vivas) assertTrue(if (gotas.vy[i] > 0f) gotas.edad[i] == 0f else gotas.y[i] in 1.8f..2.2f)
         }
         assertTrue((0 until gotas.vivas).any { gotas.vy[it] == 0f })
-        val chispas = Particulas()
-        repeat(300) { chispas.avanzar(TipoParticula.CHISPAS, 1f / 60, 1f, 0f, true, 2.2f); for (i in 0 until chispas.vivas) assertTrue(chispas.vy[i] < 0f) }
     }
 
     @Test

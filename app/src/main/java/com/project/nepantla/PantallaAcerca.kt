@@ -95,6 +95,7 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Interfaz 0.28.1" to listOf("«Tu imagen»: vuelven las chispas de antes, con menos en pantalla, y la letra va al centro."),
     "Nepantla 0.23.0 Beta" to listOf(
         "Al pausar, la música baja suave y al seguir vuelve igual. Se cambia o se apaga en Ajustes › Audio y salida. La radio todavía se corta de golpe.",
         "Balance, para subir un lado más que el otro, y sonido mono. En Ajustes › Audio y salida.",
