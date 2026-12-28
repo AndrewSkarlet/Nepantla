@@ -26,6 +26,8 @@ data class FiltrosAvanzados(
     val anioDesde: Int? = null,
     val anioHasta: Int? = null,
     val soloFavoritos: Boolean = false,
+    // Desde cuántas estrellas (Puntuar.kt); 0, las que aún no tienen ninguna. null: todas
+    val estrellasDesde: Int? = null,
     val portada: FiltroPortada = FiltroPortada.TODAS,
     val formatos: Set<String> = emptySet(),
     val frecuenciasHz: Set<Int> = emptySet(),
@@ -37,11 +39,29 @@ data class FiltrosAvanzados(
     val activo: Boolean get() = this != FiltrosAvanzados()
     val cantidadActivos: Int get() = listOf(
         tipos.isNotEmpty(), artistaId != null, generos.isNotEmpty(), anioDesde != null || anioHasta != null,
-        soloFavoritos, portada != FiltroPortada.TODAS, formatos.isNotEmpty(), frecuenciasHz.isNotEmpty(), soloAudiolibros, origen != null
+        soloFavoritos, estrellasDesde != null, portada != FiltroPortada.TODAS, formatos.isNotEmpty(), frecuenciasHz.isNotEmpty(), soloAudiolibros, origen != null
     ).count { it }
     // Estos filtros necesitan leer los archivos
     val necesitaAnalisis: Boolean get() = portada != FiltroPortada.TODAS || formatos.isNotEmpty() || frecuenciasHz.isNotEmpty()
     val necesitaExtras: Boolean get() = generos.isNotEmpty() || anioDesde != null || anioHasta != null
+}
+
+// Cada filtro puesto, con cómo quedan los demás al quitarlo: las etiquetas de Biblioteca
+fun etiquetasDe(f: FiltrosAvanzados): List<Pair<String, FiltrosAvanzados>> = buildList {
+    if (f.soloAudiolibros) add("Audiolibros" to f.copy(soloAudiolibros = false))
+    f.origen?.let { add(it.titulo to f.copy(origen = null)) }
+    f.tipos.sorted().forEach { add(it.titulo to f.copy(tipos = f.tipos - it)) }
+    if (f.artistaId != null) add((f.artistaNombre ?: "Un artista") to f.copy(artistaId = null, artistaNombre = null))
+    f.generos.forEach { add(it to f.copy(generos = f.generos - it)) }
+    if (f.anioDesde != null || f.anioHasta != null) add(
+        when { f.anioHasta == null -> "Desde ${f.anioDesde}"; f.anioDesde == null -> "Hasta ${f.anioHasta}"; f.anioDesde == f.anioHasta -> "${f.anioDesde}"; else -> "${f.anioDesde} a ${f.anioHasta}" }
+            to f.copy(anioDesde = null, anioHasta = null)
+    )
+    if (f.soloFavoritos) add("Favoritos" to f.copy(soloFavoritos = false))
+    f.estrellasDesde?.let { add((when (it) { 0 -> "Sin puntuar"; 1 -> "Con estrellas"; 5 -> "5 estrellas"; else -> "$it o más estrellas" }) to f.copy(estrellasDesde = null)) }
+    if (f.portada != FiltroPortada.TODAS) add(f.portada.titulo to f.copy(portada = FiltroPortada.TODAS))
+    f.formatos.forEach { add(it to f.copy(formatos = f.formatos - it)) }
+    f.frecuenciasHz.sorted().forEach { add(textoKhz(it) to f.copy(frecuenciasHz = f.frecuenciasHz - it)) }
 }
 
 class ContextoFiltro(
@@ -50,7 +70,8 @@ class ContextoFiltro(
     val esFavorito: (Long) -> Boolean,
     val tipoDeAlbum: Map<String, TipoAlbum>,           // clave de álbum → tipo (del álbum COMPLETO)
     val cancionesDelArtista: Set<Long>? = null,         // ids de las canciones del artista elegido
-    val origenes: Map<Long, String> = emptyMap()        // las compartidas: id → teléfono (ConectarTelefonos.kt)
+    val origenes: Map<Long, String> = emptyMap(),       // las compartidas: id → teléfono (ConectarTelefonos.kt)
+    val estrellas: (Long) -> Int = { 0 }
 )
 
 // Una recopilación: su Album Artist es «Various Artists» (o similar), o no tiene y hay varios intérpretes
@@ -91,6 +112,7 @@ fun FiltrosAvanzados.coincide(c: Cancion, ctx: ContextoFiltro): Boolean {
     if (tipos.isNotEmpty() && ctx.tipoDeAlbum[c.identidadAlbum] !in tipos) return false
     if (artistaId != null && ctx.cancionesDelArtista?.contains(c.id) != true) return false
     if (soloFavoritos && !ctx.esFavorito(c.id)) return false
+    if (estrellasDesde != null) { val n = ctx.estrellas(c.id); if (if (estrellasDesde == 0) n != 0 else n < estrellasDesde) return false }
     if (generos.isNotEmpty()) {
         val propios = generosDe(ctx.extras[c.id]?.genero)
         if (generos.none { f -> propios.any { it.equals(f, ignoreCase = true) } }) return false

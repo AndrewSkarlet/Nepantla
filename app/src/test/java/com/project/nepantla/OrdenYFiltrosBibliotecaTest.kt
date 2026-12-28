@@ -125,6 +125,18 @@ class OrdenYFiltrosBibliotecaTest {
         assertFalse(CriterioBiblioteca.ARTISTA in criteriosDe(SeccionBiblioteca.ARTISTAS))
     }
 
+    @Test fun `por estrellas, y las que no tienen van al final`() {
+        val puestas = mapOf(a1[0].id to 3, a2[0].id to 5)
+        val canciones = listOf(a3[0], a1[0], a2[0])
+        fun orden(asc: Boolean) = ordenarBiblioteca(canciones, OrdenBiblioteca(CriterioBiblioteca.ESTRELLAS, asc)) { metricasCancion(it, extras, veces, recientes) { id -> puestas[id] ?: 0 } }.map { it.id }
+        assertEquals(listOf(a2[0].id, a1[0].id, a3[0].id), orden(false))
+        assertEquals(listOf(a1[0].id, a2[0].id, a3[0].id), orden(true))
+        fun quedan(desde: Int) = filtrarCanciones(canciones, FiltrosAvanzados(estrellasDesde = desde), ContextoFiltro(emptyMap(), emptyMap(), { false }, emptyMap(), estrellas = { puestas[it] ?: 0 })).map { it.id }
+        assertEquals(listOf(a2[0].id), quedan(4))
+        assertEquals(listOf(a1[0].id, a2[0].id), quedan(1))
+        assertEquals(listOf(a3[0].id), quedan(0))
+    }
+
     // ----- Filtros -----
 
     private val perfiles = mapOf(

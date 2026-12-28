@@ -66,6 +66,7 @@ fun HojaFiltrosBiblioteca(
     artistas: List<Artista>,
     progresoAnalisis: Pair<Int, Int>?,
     audiolibros: Int,
+    conEstrellas: Boolean,
     onCerrar: () -> Unit
 ) {
     var pestana by rememberSaveable { mutableStateOf(0) }
@@ -78,8 +79,8 @@ fun HojaFiltrosBiblioteca(
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(14.dp))
-        if (pestana == 0) PestanaOrden(seccion, orden, onOrden, onCerrar)
-        else PestanaAvanzado(filtros, onFiltros, generos, progresoAnalisis, audiolibros) { eligiendoArtista = true }
+        if (pestana == 0) PestanaOrden(seccion, orden, conEstrellas, onOrden)
+        else PestanaAvanzado(filtros, onFiltros, generos, progresoAnalisis, audiolibros, conEstrellas) { eligiendoArtista = true }
     }
     if (eligiendoArtista) {
         SelectorArtista(
@@ -91,8 +92,8 @@ fun HojaFiltrosBiblioteca(
 }
 
 @Composable
-private fun PestanaOrden(seccion: SeccionBiblioteca, orden: OrdenBiblioteca, onOrden: (OrdenBiblioteca) -> Unit, onCerrar: () -> Unit) {
-    val criterios = criteriosDe(seccion)
+private fun PestanaOrden(seccion: SeccionBiblioteca, orden: OrdenBiblioteca, conEstrellas: Boolean, onOrden: (OrdenBiblioteca) -> Unit) {
+    val criterios = criteriosDe(seccion).filter { conEstrellas || it != CriterioBiblioteca.ESTRELLAS || it == orden.criterio }
     val plural = pluralDe(seccion)
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         criterios.forEachIndexed { i, c ->
@@ -142,6 +143,7 @@ private fun PestanaAvanzado(
     generos: List<Pair<String, Int>>,
     progreso: Pair<Int, Int>?,
     audiolibros: Int,
+    conEstrellas: Boolean,
     onElegirArtista: () -> Unit
 ) {
     fun <T> alternar(conjunto: Set<T>, x: T) = if (x in conjunto) conjunto - x else conjunto + x
@@ -193,6 +195,13 @@ private fun PestanaAvanzado(
         GrupoDeFilas(lados = 0.dp) {
             fila("favoritos") {
                 FilaInterruptor("Solo favoritos", null, f.soloFavoritos, icono = R.drawable.ic_favorite) { onFiltros(f.copy(soloFavoritos = it)) }
+            }
+        }
+        // También si ya estaba puesto: si no, quien cambia de forma no lo podría quitar
+        if (conEstrellas || f.estrellasDesde != null) TarjetaFuncion("Estrellas", lados = 0.dp) {
+            val desde = listOf(5, 4, 3, 1, 0)
+            GrupoOpciones(listOf("5", "4 o más", "3 o más", "Con alguna", "Sin puntuar").map { Opcion(it) }, desde.indexOf(f.estrellasDesde)) {
+                onFiltros(f.copy(estrellasDesde = desde[it].takeIf { n -> n != f.estrellasDesde }))
             }
         }
         TarjetaFuncion("Portada", lados = 0.dp) {

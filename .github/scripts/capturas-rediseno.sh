@@ -52,6 +52,16 @@ tocar "Asignar EQ" && captura "10j-asignar-eq"; tocar "Rock" && { adb shell inpu
 for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
 tocar "Biblioteca" && tocar "Álbumes" && tocar "Mar de fondo" && tocar "Más opciones" && captura "10l-menu-album" && tocar "Asignar EQ" && captura "10m-eq-album"
 for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
+# Parte 4: carpetas, filtros, lista, lupa de Ajustes y perfil
+tocar "Biblioteca" && tocar "Canciones" && tocar "Ver por carpetas" && captura "10v-carpetas"; tocar "Music" && captura "10w-carpeta"
+for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
+tocar "Listas" && tocar "Nueva lista" && { adb shell input text "Prueba"; sleep 1; tocar "Crear"; sleep 2; captura "10x-listas"; }
+tocar "Ajustes" && tocar "Busca un ajuste" && { adb shell input text "audifonos"; sleep 2; captura "10y-lupa-ajustes"; }
+for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
+tocar "Ajustes" && adb shell input swipe 540 700 540 1700 400; sleep 2
+tocar "Perfil" && { sleep 2; captura "10z-perfil"; adb shell input swipe 540 1700 540 600 400; sleep 2; captura "10z1-perfil-abajo"; adb shell input swipe 540 600 540 1700 400; sleep 2; }
+tocar "Compartir perfil" && { sleep 3; captura "10z2-perfil-historia"; tocar "Cuadrada" && tocar "Álbumes" && tocar "Tu biblioteca" && captura "10z3-perfil-cuadrada"; }
+for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
 tocar "Inicio" && captura "11-inicio-sonando"
 tocar "Juntos: otros" && captura "12-juntos"; adb shell input keyevent KEYCODE_BACK; sleep 2
 tocar "Buscar en tu música" && captura "13-busqueda"

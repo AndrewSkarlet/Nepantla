@@ -144,18 +144,11 @@ fun PantallaRadio() {
                             .clip(formaEnGrupo(i, visibles.size))
                             .background(colorTarjeta())
                             .combinedClickable(onLongClick = { opcionesDe = e }) {
-                                if (!Radio.fuente.disponible) EstadoUI.avisoMotorNoDisponible = true
-                                else {
-                                    if (!suya.estado.activa) Radio.fuente.escuchar(e)
-                                    EstadoUI.estacionAbierta = e
-                                }
+                                ponerEstacion(e)
                             }
                             .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
                     ) {
-                        Box(
-                            Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(e.color),
-                            contentAlignment = Alignment.Center
-                        ) { Text(e.letra, color = Color.White, fontWeight = FontWeight.Bold) }
+                        LogoDeEstacion(e)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(e.nombre, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -195,6 +188,33 @@ fun PantallaRadio() {
     }
     if (agregando) DialogoEstacion(null) { agregando = false }
     opcionesDe?.let { e -> OpcionesDeEstacion(e, onBorrada = {}) { opcionesDe = null } }
+}
+
+// La pone, si no era la que ya sonaba, y abre su reproductor
+fun ponerEstacion(e: Estacion) {
+    if (!Radio.fuente.disponible) { EstadoUI.avisoMotorNoDisponible = true; return }
+    if (!Radio.fuente.ahora.value.de(e).estado.activa) Radio.fuente.escuchar(e)
+    EstadoUI.estacionAbierta = e
+}
+
+@Composable
+internal fun LogoDeEstacion(e: Estacion) = Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(e.color), contentAlignment = Alignment.Center) {
+    Text(e.letra, color = Color.White, fontWeight = FontWeight.Bold)
+}
+
+// En los resultados de la búsqueda
+@Composable
+internal fun FilaEstacionEncontrada(e: Estacion, posicion: Int, total: Int) = Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(formaEnGrupo(posicion, total)).background(MaterialTheme.colorScheme.surfaceContainer)
+        .clickable { ponerEstacion(e) }.padding(horizontal = 16.dp, vertical = 12.dp)
+) {
+    LogoDeEstacion(e)
+    Spacer(Modifier.width(14.dp))
+    Column(Modifier.weight(1f)) {
+        Text(e.nombre, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(e.detalle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 // Editar y borrar. Las de muestra, igual que las propias

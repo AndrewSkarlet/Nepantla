@@ -4,6 +4,15 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.28.0
+
+- Ver tu música por carpetas, desde Canciones.
+- Ordenar y filtrar por estrellas, y los filtros puestos se ven arriba y se quitan de uno en uno.
+- La lupa de Ajustes, solo para ajustes.
+- El perfil lleva alrededor de tu foto la música que suena, y se puede compartir como imagen.
+- Las estaciones de radio salen en la búsqueda.
+- Al quitar canciones de una lista, «Deshacer».
+
 ## 0.27.0
 
 - Compartir la letra como imagen: hasta cinco líneas, con cuatro fondos y tres formas.

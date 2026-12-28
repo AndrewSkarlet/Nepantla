@@ -99,6 +99,8 @@ fun PantallaAlbum(
     onExportar: ((List<Cancion>) -> Unit)? = null,
     // Solo en listas propias: su nombre, para darle su ecualizador
     listaPropia: String? = null,
+    // Solo en listas: lo que tiene distinto de lo general («EQ Mis graves · mezclar 6 s»)
+    sonidoDeLista: String? = null,
     // El álbum de la biblioteca, para su descripción de internet; null en una lista
     grupo: GrupoAlbum? = null
 ) {
@@ -250,6 +252,8 @@ fun PantallaAlbum(
                                     portadaPropia, null, contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize().clip(formaPortada)
                                 )
+                            } else if (subtituloLista != null) {
+                                PortadaDeLista(album, remember(ordenadas) { portadasDeLista(ordenadas) }, 280.dp, (delTema.esquinas ?: 36).dp)
                             } else {
                                 Caratula(album, tamano = 280.dp, esquinas = (delTema.esquinas ?: 36).dp, rellenar = true, id = primera?.id)
                             }
@@ -264,19 +268,8 @@ fun PantallaAlbum(
                             overflow = TextOverflow.Ellipsis
                         )
                         // «Vinyl rip · 2 discos»
-                        if (marcas?.vinilo == true) Row(
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 5.dp)
-                        ) {
-                            val color = MaterialTheme.colorScheme.onSecondaryContainer
-                            Icon(painterResource(R.drawable.ic_vinyl), null, tint = color, modifier = Modifier.size(16.dp))
-                            Text(
-                                listOfNotNull(VINYL_RIP, marcas.textoDiscos).joinToString(" · "), color = color,
-                                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold
-                            )
-                        }
+                        if (marcas?.vinilo == true) InsigniaDeAlbum(R.drawable.ic_vinyl, listOfNotNull(VINYL_RIP, marcas.textoDiscos).joinToString(" · "))
+                        sonidoDeLista?.let { InsigniaDeAlbum(R.drawable.ic_waveform, it) }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             artista,
@@ -495,6 +488,20 @@ fun PantallaAlbum(
                 dependeDe = arrayOf(ordenadas)
             )
         }
+    }
+}
+
+@Composable
+private fun InsigniaDeAlbum(@DrawableRes icono: Int, texto: String) {
+    val color = MaterialTheme.colorScheme.onSecondaryContainer
+    Row(
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+    ) {
+        Icon(painterResource(icono), null, tint = color, modifier = Modifier.size(16.dp))
+        Text(texto, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
     }
 }
 

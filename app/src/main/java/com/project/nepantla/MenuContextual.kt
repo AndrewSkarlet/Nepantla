@@ -164,7 +164,7 @@ fun MenuCancion(
                     }
                     OpcionPista.ANADIR_A_LISTA -> paso = PasoMenu.LISTAS
                     OpcionPista.QUITAR_DE_LISTA -> {
-                        listaActual?.let { colecciones.quitarDeLista(it, cancion.id) }
+                        listaActual?.let { quitarConAviso(colecciones, it, listOf(cancion.id)) }
                         onCerrar()
                     }
                     OpcionPista.IR_AL_ALBUM -> {

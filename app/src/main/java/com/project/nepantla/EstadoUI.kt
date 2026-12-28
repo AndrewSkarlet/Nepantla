@@ -69,6 +69,12 @@ object EstadoUI {
     // Identidad del álbum que Biblioteca debe abrir (lo pide "Ir al álbum" del reproductor)
     var albumPorAbrir by mutableStateOf<String?>(null)
 
+    // Lo que se acaba de quitar y se puede devolver (AvisoDeshacer.kt)
+    var avisoDeshacer by mutableStateOf<AvisoDeshacer?>(null)
+
+    // Una página de Sonido (PaginaSonido) que pidió la lupa de Ajustes
+    var paginaDeSonidoPedida by mutableStateOf<String?>(null)
+
     // La lupa de Inicio: Biblioteca abre su búsqueda al aparecer
     var buscarPedido by mutableStateOf(false)
 }

@@ -143,7 +143,7 @@ enum class FondoDeImagen(val titulo: String) { PORTADA("Portada"), COLOR("Color"
 
 private val TAMANOS = listOf("Chica", "Automática", "Grande")
 
-private class PortadaParaImagen(val nitida: ImageBitmap, val borrosa: ImageBitmap)
+internal class PortadaParaImagen(val nitida: ImageBitmap, val borrosa: ImageBitmap)
 
 private class DisenoDeImagen(
     val titulo: String, val artista: String, val lineas: List<String>, val portada: PortadaParaImagen?,
@@ -153,15 +153,20 @@ private class DisenoDeImagen(
 // Todo ya medido, en los píxeles de la imagen final
 private class ImagenArmada(val d: DisenoDeImagen, val titulo: TextLayoutResult, val artista: TextLayoutResult, val lineas: List<TextLayoutResult>, val marca: TextLayoutResult, val tinta: Color, val tenue: Color)
 
-private val UNO_A_UNO = Density(1f, 1f)
+internal val UNO_A_UNO = Density(1f, 1f)
 private const val ENTRE_LINEAS = 0.28f
 
+// Con qué se escribe encima de cada fondo: lo principal y lo secundario
+internal fun tintasDe(fondo: FondoDeImagen, sobreAcento: Color): Pair<Color, Color> = when (fondo) {
+    FondoDeImagen.PORTADA, FondoDeImagen.OSCURO -> Color.White to Color.White.copy(alpha = 0.74f)
+    FondoDeImagen.COLOR -> sobreAcento to sobreAcento.copy(alpha = 0.78f)
+    FondoDeImagen.CLARO -> Color(0xFF1B1517) to Color(0xFF5E5356)
+}
+
+internal fun sobreElAcento(acento: Color): Color = if (acento.luminance() > 0.45f) Color(0xFF1B1517) else Color.White
+
 private fun armar(d: DisenoDeImagen, medidor: TextMeasurer): ImagenArmada {
-    val (tinta, tenue) = when (d.fondo) {
-        FondoDeImagen.PORTADA, FondoDeImagen.OSCURO -> Color.White to Color.White.copy(alpha = 0.74f)
-        FondoDeImagen.COLOR -> d.sobreAcento to d.sobreAcento.copy(alpha = 0.78f)
-        FondoDeImagen.CLARO -> Color(0xFF1B1517) to Color(0xFF5E5356)
-    }
+    val (tinta, tenue) = tintasDe(d.fondo, d.sobreAcento)
     val (anchoTexto, altoTexto) = when (d.forma) { FormaDeImagen.HISTORIA -> 776 to 980f; FormaDeImagen.CUADRADA -> 912 to 600f; FormaDeImagen.ANCHA -> 1700 to 600f }
     val tamanos = when (d.forma) { FormaDeImagen.HISTORIA -> listOf(56f, 78f, 104f); FormaDeImagen.CUADRADA -> listOf(56f, 78f, 104f); FormaDeImagen.ANCHA -> listOf(68f, 92f, 120f) }
     val lado = if (d.alCentro) TextAlign.Center else TextAlign.Start
@@ -182,31 +187,57 @@ private fun armar(d: DisenoDeImagen, medidor: TextMeasurer): ImagenArmada {
 
 private const val LADO_PORTADA = 128f
 
+internal fun DrawScope.fondoDeImagen(fondo: FondoDeImagen, portada: PortadaParaImagen?, acento: Color, todo: Size) {
+    val (w, h) = todo
+    when (fondo) {
+        FondoDeImagen.PORTADA -> {
+            val lado = maxOf(w, h).toInt()
+            if (portada != null) drawImage(
+                portada.borrosa, dstOffset = IntOffset(((w - lado) / 2).toInt(), ((h - lado) / 2).toInt()), dstSize = IntSize(lado, lado), filterQuality = FilterQuality.High
+            ) else drawRect(acento, size = todo)
+            drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.6f)), 0f, h), size = todo)
+        }
+        FondoDeImagen.COLOR -> drawRect(Brush.linearGradient(listOf(acento, lerp(acento, Color.Black, 0.35f)), Offset.Zero, Offset(w, h)), size = todo)
+        FondoDeImagen.OSCURO -> drawRect(Brush.verticalGradient(listOf(Color(0xFF2A2629), Color(0xFF100E10)), 0f, h), size = todo)
+        FondoDeImagen.CLARO -> drawRect(Brush.verticalGradient(listOf(Color.White, Color(0xFFEEE7E4)), 0f, h), size = todo)
+    }
+}
+
+internal fun pastillaDe(fondo: FondoDeImagen): Color = if (fondo == FondoDeImagen.CLARO) Color(0x14000000) else Color.White.copy(alpha = 0.14f)
+
+internal const val ALTO_MARCA = 84f
+
+// El ajolote y «Nepantla». `x` null: al centro de `ancho`
+internal fun DrawScope.marcaDeNepantla(texto: TextLayoutResult, ajolote: List<Pair<Path, CapaPixel>>, pastilla: Color, ancho: Float, y: Float, x: Float?) {
+    val anchoDibujo = 62f
+    val suyo = 28f + anchoDibujo + 18f + texto.size.width + 36f
+    val desde = x ?: ((ancho - suyo) / 2)
+    drawRoundRect(pastilla, Offset(desde, y), Size(suyo, ALTO_MARCA), CornerRadius(ALTO_MARCA / 2))
+    translate(desde + 28f, y + (ALTO_MARCA - anchoDibujo * AJOLOTE.alto / AJOLOTE.ancho) / 2) { dibujoPixel(AJOLOTE, ajolote, anchoDibujo) }
+    drawText(texto, topLeft = Offset(desde + 28f + anchoDibujo + 18f, y + (ALTO_MARCA - texto.size.height) / 2))
+}
+
+// La misma que se ve, en los píxeles de la imagen final
+internal suspend fun pngDe(ancho: Int, alto: Int, dibujo: DrawScope.() -> Unit): ByteArray {
+    val imagen = ImageBitmap(ancho, alto)
+    CanvasDrawScope().draw(UNO_A_UNO, LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(imagen), Size(ancho.toFloat(), alto.toFloat()), dibujo)
+    return withContext(Dispatchers.Default) { ByteArrayOutputStream().also { imagen.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() }
+}
+
 private fun DrawScope.imagenDeLetra(a: ImagenArmada, ajolote: List<Pair<Path, CapaPixel>>, galleta: Path) {
     val d = a.d
     val (w, h) = d.forma.ancho.toFloat() to d.forma.alto.toFloat()
     val todo = Size(w, h)
-    when (d.fondo) {
-        FondoDeImagen.PORTADA -> {
-            val lado = maxOf(w, h).toInt()
-            if (d.portada != null) drawImage(
-                d.portada.borrosa, dstOffset = IntOffset(((w - lado) / 2).toInt(), ((h - lado) / 2).toInt()), dstSize = IntSize(lado, lado), filterQuality = FilterQuality.High
-            ) else drawRect(d.acento, size = todo)
-            drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.6f)), 0f, h), size = todo)
-        }
-        FondoDeImagen.COLOR -> drawRect(Brush.linearGradient(listOf(d.acento, lerp(d.acento, Color.Black, 0.35f)), Offset.Zero, Offset(w, h)), size = todo)
-        FondoDeImagen.OSCURO -> drawRect(Brush.verticalGradient(listOf(Color(0xFF2A2629), Color(0xFF100E10)), 0f, h), size = todo)
-        FondoDeImagen.CLARO -> drawRect(Brush.verticalGradient(listOf(Color.White, Color(0xFFEEE7E4)), 0f, h), size = todo)
-    }
+    fondoDeImagen(d.fondo, d.portada, d.acento, todo)
     val historia = d.forma == FormaDeImagen.HISTORIA
     val margen = when (d.forma) { FormaDeImagen.HISTORIA -> 80f; FormaDeImagen.CUADRADA -> 84f; FormaDeImagen.ANCHA -> 110f }
     val dentro = margen + if (historia) 72f else 0f
-    val pastilla = if (d.fondo == FondoDeImagen.CLARO) Color(0x14000000) else Color.White.copy(alpha = 0.14f)
+    val pastilla = pastillaDe(d.fondo)
     val altoNombres = a.titulo.size.height + a.artista.size.height + 4f
     val altoCabeza = if (d.alCentro) LADO_PORTADA + 24f + altoNombres else maxOf(LADO_PORTADA, altoNombres)
     val hueco = (a.lineas.firstOrNull()?.layoutInput?.style?.fontSize?.value ?: 0f) * ENTRE_LINEAS
     val altoLetra = a.lineas.sumOf { it.size.height } + hueco * (a.lineas.size - 1).coerceAtLeast(0)
-    val altoMarca = 84f
+    val altoMarca = ALTO_MARCA
 
     fun texto(t: TextLayoutResult, y: Float, x: Float = dentro) = drawText(t, topLeft = Offset(if (d.alCentro) (w - t.size.width) / 2 else x, y))
     fun cabeza(y: Float) {
@@ -221,15 +252,7 @@ private fun DrawScope.imagenDeLetra(a: ImagenArmada, ajolote: List<Pair<Path, Ca
         texto(a.titulo, yNombres, x); texto(a.artista, yNombres + a.titulo.size.height + 4f, x)
     }
     fun letra(desde: Float) { var y = desde; a.lineas.forEach { texto(it, y); y += it.size.height + hueco } }
-    fun marca(y: Float, centrada: Boolean) {
-        val anchoDibujo = 62f
-        val ancho = 28f + anchoDibujo + 18f + a.marca.size.width + 36f
-        val x = if (centrada) (w - ancho) / 2 else margen
-        drawRoundRect(pastilla, Offset(x, y), Size(ancho, altoMarca), CornerRadius(altoMarca / 2))
-        val altoDibujo = anchoDibujo * AJOLOTE.alto / AJOLOTE.ancho
-        translate(x + 28f, y + (altoMarca - altoDibujo) / 2) { dibujoPixel(AJOLOTE, ajolote, anchoDibujo) }
-        drawText(a.marca, topLeft = Offset(x + 28f + anchoDibujo + 18f, y + (altoMarca - a.marca.size.height) / 2))
-    }
+    fun marca(y: Float, centrada: Boolean) = marcaDeNepantla(a.marca, ajolote, pastilla, w, y, margen.takeUnless { centrada })
 
     if (historia) {
         val altoTarjeta = 72f + altoCabeza + 48f + altoLetra + 72f
@@ -244,7 +267,7 @@ private fun DrawScope.imagenDeLetra(a: ImagenArmada, ajolote: List<Pair<Path, Ca
 }
 
 // Muy chica y vuelta a agrandar: borrosa, sin depender del desenfoque del teléfono (Android 12 o más)
-private suspend fun portadaParaImagen(context: Context, id: Long): PortadaParaImagen? = withContext(Dispatchers.IO) {
+internal suspend fun portadaParaImagen(context: Context, id: Long): PortadaParaImagen? = withContext(Dispatchers.IO) {
     val original = (Caratulas.cargar(context, id) ?: return@withContext null).asAndroidBitmap()
     // Uno de la GPU no se puede pintar en una imagen
     val nitida = if (original.config == Bitmap.Config.ARGB_8888) original else original.copy(Bitmap.Config.ARGB_8888, false) ?: return@withContext null
@@ -298,15 +321,11 @@ private fun EditorDeImagen(cancion: Cancion, letra: Letra, lineas: List<LineaLet
         armar(
             DisenoDeImagen(
                 cancion.titulo, cancion.artista, elegidas.map { lineas[it].texto.trim() }, portada, forma, fondo, tamano, alCentro,
-                acento, if (acento.luminance() > 0.45f) Color(0xFF1B1517) else Color.White, estilo
+                acento, sobreElAcento(acento), estilo
             ), medidor
         )
     }
-    suspend fun png(): ByteArray {
-        val imagen = ImageBitmap(forma.ancho, forma.alto)
-        CanvasDrawScope().draw(UNO_A_UNO, LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(imagen), Size(forma.ancho.toFloat(), forma.alto.toFloat())) { imagenDeLetra(armada, ajolote, galleta) }
-        return withContext(Dispatchers.Default) { ByteArrayOutputStream().also { imagen.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() }
-    }
+    suspend fun png(): ByteArray = pngDe(forma.ancho, forma.alto) { imagenDeLetra(armada, ajolote, galleta) }
     fun hacer(que: suspend (ByteArray) -> Unit) {
         if (haciendo) return
         haciendo = true
@@ -355,7 +374,7 @@ private fun EditorDeImagen(cancion: Cancion, letra: Letra, lineas: List<LineaLet
             // La letra completa, como se compartía antes
             BotonDeCompartir("Texto", R.drawable.ic_content_copy, true, Modifier.weight(0.85f)) { compartirTextoDeLetra(context, cancion, letra) }
             Button(
-                { hacer { compartirImagenDeLetra(context, it, cancion.titulo) } }, Modifier.weight(1.25f).height(56.dp), enabled = listo, contentPadding = ButtonDefaults.TextButtonContentPadding
+                { hacer { compartirImagen(context, it, "Letra en Nepantla", "Compartir la letra de «${cancion.titulo}»") } }, Modifier.weight(1.25f).height(56.dp), enabled = listo, contentPadding = ButtonDefaults.TextButtonContentPadding
             ) {
                 Icon(painterResource(R.drawable.ic_share), null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
                 Text("Compartir", fontWeight = FontWeight.Bold, maxLines = 1)
@@ -365,7 +384,7 @@ private fun EditorDeImagen(cancion: Cancion, letra: Letra, lineas: List<LineaLet
 }
 
 @Composable
-private fun BotonDeCompartir(texto: String, icono: Int, habilitado: Boolean, modifier: Modifier, onClick: () -> Unit) =
+internal fun BotonDeCompartir(texto: String, icono: Int, habilitado: Boolean, modifier: Modifier, onClick: () -> Unit) =
     FilledTonalButton(onClick, modifier.height(56.dp), enabled = habilitado, contentPadding = ButtonDefaults.TextButtonContentPadding) {
         Icon(painterResource(icono), null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp))
         Text(texto, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -393,7 +412,7 @@ private fun ListaDeLineas(lineas: List<LineaLetra>, elegidas: List<Int>, primera
 }
 
 @Composable
-private fun MuestrasDeFondo(elegido: FondoDeImagen, acento: Color, onElegir: (FondoDeImagen) -> Unit) {
+internal fun MuestrasDeFondo(elegido: FondoDeImagen, acento: Color, onElegir: (FondoDeImagen) -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth()) {
         FondoDeImagen.entries.forEach { f ->
@@ -418,8 +437,8 @@ private fun MuestrasDeFondo(elegido: FondoDeImagen, acento: Color, onElegir: (Fo
 internal fun nombreDeArchivo(titulo: String): String =
     titulo.map { if (it.isISOControl() || it in "\\/:*?\"<>|") ' ' else it }.joinToString("").trim().take(80).ifEmpty { "Canción" }
 
-private suspend fun compartirImagenDeLetra(context: Context, datos: ByteArray, titulo: String) {
-    val archivo = withContext(Dispatchers.IO) { ContextoInforme.copiaTemporal(context, "Letra en Nepantla ${System.currentTimeMillis()}.png", datos) }
+internal suspend fun compartirImagen(context: Context, datos: ByteArray, nombre: String, pregunta: String) {
+    val archivo = withContext(Dispatchers.IO) { ContextoInforme.copiaTemporal(context, "$nombre ${System.currentTimeMillis()}.png", datos) }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.archivos", archivo)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
@@ -427,7 +446,7 @@ private suspend fun compartirImagenDeLetra(context: Context, datos: ByteArray, t
         clipData = ClipData.newRawUri("", uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(intent, "Compartir la letra de «$titulo»"))
+    context.startActivity(Intent.createChooser(intent, pregunta))
 }
 
 private fun compartirTextoDeLetra(context: Context, cancion: Cancion, letra: Letra) {

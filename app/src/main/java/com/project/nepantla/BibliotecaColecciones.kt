@@ -238,7 +238,7 @@ fun VistaListas(
                         nombre = tituloDeLista(clave),
                         detalle = "Automática · ${pistas.size}",
                         personalizada = personalizada(clave),
-                        idPortada = pistas.firstOrNull()?.id,
+                        portadas = remember(pistas) { portadasDeLista(pistas) },
                         icono = if (clave == LISTA_FAVORITAS) R.drawable.ic_favorite else R.drawable.ic_stats,
                         seleccionando = seleccionando,
                         seleccionada = clave in elegidas,
@@ -253,7 +253,7 @@ fun VistaListas(
                         nombre = nombre,
                         detalle = textoCanciones(ids.size),
                         personalizada = personalizada(nombre),
-                        idPortada = rememberPrimeraDeLista(nombre, ids, porId, colecciones.orden(nombre)),
+                        portadas = rememberPortadasDeLista(nombre, ids, porId, colecciones.orden(nombre)),
                         icono = R.drawable.ic_playlist,
                         propia = rememberPortadaLista(nombre),
                         seleccionando = seleccionando,
@@ -361,18 +361,18 @@ internal fun cancionesDeLista(
     else -> PlaylistsAutomaticas.canciones(clave)?.mapNotNull { porId[it.id] } ?: (colecciones.listas[clave] ?: emptyList()).mapNotNull { porId[it] }
 }
 
-// La primera canción de la lista según el orden que tiene (la portada sigue a ese orden)
+// Las portadas de la lista siguen el orden que tiene
 @Composable
-private fun rememberPrimeraDeLista(nombre: String, ids: List<Long>, porId: Map<Long, Cancion>, orden: CriterioOrden): Long? {
+private fun rememberPortadasDeLista(nombre: String, ids: List<Long>, porId: Map<Long, Cancion>, orden: CriterioOrden): List<ParteDePortada> {
     val context = LocalContext.current
     val pistas = remember(ids, porId) { ids.mapNotNull { porId[it] } }
-    if (orden == CriterioOrden.PERSONALIZADO) return pistas.firstOrNull()?.id
+    if (orden == CriterioOrden.PERSONALIZADO) return remember(pistas) { portadasDeLista(pistas) }
     val veces = remember(nombre, ids) { Historial.veces(context) }
     val recientes = remember(nombre, ids) { Historial.recientes(context) }
     val extras by produceState(emptyMap<Long, ExtrasCancion>(), pistas, orden) {
         value = if (orden.necesitaExtras) leerExtras(context, pistas.map { it.id }) else emptyMap()
     }
-    return remember(pistas, orden, extras) { ordenarCanciones(pistas, orden, extras, veces, recientes).firstOrNull()?.id }
+    return remember(pistas, orden, extras) { portadasDeLista(ordenarCanciones(pistas, orden, extras, veces, recientes)) }
 }
 
 // Cuadro de una lista, igual que los álbumes de la cuadrícula
@@ -381,7 +381,7 @@ private fun CuadroLista(
     nombre: String,
     detalle: String,
     personalizada: Boolean,
-    idPortada: Long?,
+    portadas: List<ParteDePortada>,
     @DrawableRes icono: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -402,8 +402,8 @@ private fun CuadroLista(
         ) {
             if (propia != null) {
                 Image(propia, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(esquinas)))
-            } else if (idPortada != null) {
-                Caratula(nombre, tamano = 160.dp, esquinas = esquinas, rellenar = true, id = idPortada, resolucionMax = 256)
+            } else if (portadas.isNotEmpty()) {
+                PortadaDeLista(nombre, portadas, tamano = 160.dp, esquinas = esquinas, resolucionMax = 256)
             } else {
                 Box(
                     Modifier.fillMaxSize().clip(RoundedCornerShape(esquinas)).background(MaterialTheme.colorScheme.primaryContainer),
@@ -518,10 +518,11 @@ fun VistaDeLista(
             onAtras = onAtras,
             onAnadirALista = onAnadirALista,
             colecciones = colecciones,
+            sonidoDeLista = if (automatica) null else resumenDeSonido(rememberEqDeListas()?.de(clave)?.nombre, colecciones.sonido(clave)),
             subtituloLista = armada?.detalle ?: if (automatica) "Lista automática" else "Lista",
             listaPropia = clave.takeUnless { automatica },
             onPedirOrden = { eligiendoOrden = true },
-            onQuitarDeLista = if (automatica) null else ({ quitadas -> colecciones.quitarDeLista(clave, quitadas.map { it.id }) }),
+            onQuitarDeLista = if (automatica) null else ({ quitadas -> quitarConAviso(colecciones, clave, quitadas.map { it.id }) }),
             portadaPropia = propia,
             onExportar = rememberExportarLista(tituloDeLista(clave)),
             // Las automáticas no se editan ni reciben canciones

@@ -1,5 +1,8 @@
 package com.project.nepantla
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.collectAsState
 import com.project.nepantla.artistas.Artista
 import com.project.nepantla.artistas.BibliotecaArtistas
@@ -140,6 +143,9 @@ internal val AltoBarraBusqueda = 64.dp
 // (46 dp de las píldoras + 8 dp abajo; arriba ya las separa la barra de búsqueda)
 internal val AltoFilaFlotante = 54.dp
 
+// Los filtros puestos, debajo de esa fila cuando hay alguno
+internal val AltoEtiquetas = 48.dp
+
 // Espacio extra arriba que deben dejar las listas para que su primer elemento
 // no quede tapado por algo que flota encima (como las píldoras de sección).
 // Es una función, no un valor: en Biblioteca cambia con cada cuadro mientras el
@@ -194,6 +200,7 @@ internal const val PREFIJO_LISTA = "lista:"
 internal const val PREFIJO_ALBUM = "album:"
 
 internal const val PREFIJO_ARTISTA = "artista:"
+internal const val PREFIJO_CARPETA = "carpeta:" // Con la ruta; sin ella, el principio (Carpetas.kt)
 internal const val PREFIJO_CANCIONES_ARTISTA = "cancionesArtista:"
 
 // Pila de sub-vistas de la Biblioteca (lógica pura, probada en NavegacionBibliotecaTest)
@@ -318,10 +325,10 @@ fun PantallaBiblioteca(
     // Formato, frecuencia y portada: lo que Core ya leyó de los archivos (sigue llegando mientras lee)
     val versionAnalisis = AnalisisArchivos.version
     val origenes = LocalOrigenes.current
-    val contextoFiltro = remember(extras, versionAnalisis, colecciones.favoritos, albumesBase, artistasBase, filtros.artistaId, origenes) {
+    val contextoFiltro = remember(extras, versionAnalisis, colecciones.favoritos, albumesBase, artistasBase, filtros.artistaId, origenes, colecciones.estrellas) {
         ContextoFiltro(
             extras, AnalisisArchivos.perfiles(), { colecciones.esFavorito(it) }, tiposDeAlbumes(albumesBase),
-            filtros.artistaId?.let { id -> artistasBase.porId[id]?.canciones?.map { it.id }?.toSet() }, origenes
+            filtros.artistaId?.let { id -> artistasBase.porId[id]?.canciones?.map { it.id }?.toSet() }, origenes, { colecciones.estrellasDe(it) }
         )
     }
     // Del álbum completo: un filtro que esconde pistas no lo vuelve single
@@ -337,8 +344,8 @@ fun PantallaBiblioteca(
     val albumesVisibles = remember(albumesFiltrados, ordenAlbumes, extras, veces, recientes) {
         ordenarBiblioteca(albumesFiltrados, ordenAlbumes) { metricasAlbum(it, extras, veces, recientes) }
     }
-    val cancionesVisibles = remember(cancionesFiltradas, ordenCanciones, extras, veces, recientes) {
-        ordenarBiblioteca(cancionesFiltradas, ordenCanciones) { metricasCancion(it, extras, veces, recientes) }
+    val cancionesVisibles = remember(cancionesFiltradas, ordenCanciones, extras, veces, recientes, colecciones.estrellas, colecciones.favoritos) {
+        ordenarBiblioteca(cancionesFiltradas, ordenCanciones) { metricasCancion(it, extras, veces, recientes, colecciones::estrellasDe) }
     }
     val artistasVisibles = remember(artistasFiltrados, ordenArtistas, extras, veces, recientes) {
         ordenarBiblioteca(artistasFiltrados, ordenArtistas) { metricasArtista(it, extras, veces, recientes) }
@@ -496,6 +503,10 @@ fun PantallaBiblioteca(
             )
         }
 
+        vista != null && vista.startsWith(PREFIJO_CARPETA) -> VistaDeCarpetas(
+            canciones, vista.removePrefix(PREFIJO_CARPETA), acciones, colecciones, seleccion, onAbrir = { abrirVista(PREFIJO_CARPETA + it) }, onAtras = { regresar() }
+        )
+
         vista != null && vista.startsWith(PREFIJO_CANCIONES_ARTISTA) -> {
             val id = vista.removePrefix(PREFIJO_CANCIONES_ARTISTA)
             PantallaCancionesDeArtista(
@@ -556,6 +567,9 @@ fun PantallaBiblioteca(
                 orden = PreferenciasBiblioteca.orden(seccion),
                 filtrosActivos = filtros.activo || !PreferenciasBiblioteca.orden(seccion).esPredeterminado,
                 onAbrirFiltros = { hojaFiltros = true },
+                filtros = filtros,
+                onFiltros = { filtros = it },
+                onAbrirCarpetas = { abrirVista(PREFIJO_CARPETA) },
                 columnas = PreferenciasBiblioteca.columnas(seccion),
                 onColumnas = { PreferenciasBiblioteca.fijarColumnas(seccion, it) },
                 alfaContenido = alfaContenido,
@@ -611,6 +625,7 @@ fun PantallaBiblioteca(
             artistas = artistas.artistas,
             progresoAnalisis = AnalisisArchivos.progreso,
             audiolibros = audiolibros.size,
+            conEstrellas = colecciones.formaDePuntuar == FormaDePuntuar.ESTRELLAS,
             onCerrar = { hojaFiltros = false }
         )
     }
@@ -689,6 +704,9 @@ fun VistaPrincipalBiblioteca(
     orden: OrdenBiblioteca,
     filtrosActivos: Boolean,
     onAbrirFiltros: () -> Unit,
+    filtros: FiltrosAvanzados,
+    onFiltros: (FiltrosAvanzados) -> Unit,
+    onAbrirCarpetas: () -> Unit,
     columnas: Int,
     onColumnas: (Int) -> Unit,
     alfaContenido: androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
@@ -743,7 +761,10 @@ fun VistaPrincipalBiblioteca(
     val reservaArriba: () -> Dp = remember(altoBarraEstado) {
         { reservaSuperior(altoBarraEstado, estadoPlegado.floatValue, alturaEncabezadoState.intValue) }
     }
-    val espacioSuperior: () -> Dp = remember(reservaArriba) { { AltoBarraBusqueda + AltoFilaFlotante + reservaArriba() } }
+    // Las listas no se filtran
+    val etiquetas = remember(filtros, seccion) { if (seccion == SeccionBiblioteca.LISTAS) emptyList() else etiquetasDe(filtros) }
+    val altoFlotante = AltoFilaFlotante + if (etiquetas.isEmpty()) 0.dp else AltoEtiquetas
+    val espacioSuperior: () -> Dp = remember(reservaArriba, altoFlotante) { { AltoBarraBusqueda + altoFlotante + reservaArriba() } }
     Column(
         Modifier
             .fillMaxSize()
@@ -762,7 +783,11 @@ fun VistaPrincipalBiblioteca(
                     )
                     // Aquí y no junto a las secciones: con «Listas» son cuatro, y necesitan todo el ancho
                     if (seccion == SeccionBiblioteca.LISTAS) BotonBurbuja(R.drawable.ic_file_download, "Importar .m3u8 / .m3u", onClick = onImportarLista)
-                    else if (canciones.isNotEmpty()) PildoraDividida(
+                    if (seccion == SeccionBiblioteca.CANCIONES && canciones.isNotEmpty()) {
+                        BotonBurbuja(R.drawable.ic_folder, "Ver por carpetas", onClick = onAbrirCarpetas)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    if (seccion != SeccionBiblioteca.LISTAS && canciones.isNotEmpty()) PildoraDividida(
                         izquierda = MitadPildora(
                             if (enCuadricula) R.drawable.ic_view_list else R.drawable.ic_grid,
                             if (enCuadricula) "Ver como lista" else "Ver como cuadrícula",
@@ -889,7 +914,7 @@ fun VistaPrincipalBiblioteca(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .padding(bottom = EspacioFinal + 8.dp, end = 2.dp)
-                            .rellenoSuperiorVariable { AltoBarraBusqueda + AltoFilaFlotante + reservaArriba() + 8.dp }
+                            .rellenoSuperiorVariable { AltoBarraBusqueda + altoFlotante + reservaArriba() + 8.dp }
                             .fillMaxHeight()
                     ) {
                     IndiceAlfabetico(
@@ -964,10 +989,42 @@ fun VistaPrincipalBiblioteca(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    if (etiquetas.isNotEmpty()) EtiquetasDeFiltros(
+                        etiquetas,
+                        when (seccion) {
+                            SeccionBiblioteca.ALBUMES -> albumesVisibles.size
+                            SeccionBiblioteca.CANCIONES -> cancionesVisibles.size
+                            else -> artistasVisibles.size
+                        }, onFiltros
+                    )
                 }
             }
         }
     }
+}
+
+// Los filtros puestos, cada uno con su equis: se ve qué falta de la biblioteca sin abrir la hoja
+@Composable
+private fun EtiquetasDeFiltros(etiquetas: List<Pair<String, FiltrosAvanzados>>, quedan: Int, onFiltros: (FiltrosAvanzados) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    LazyRow(
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.fillMaxWidth().height(AltoEtiquetas).padding(bottom = 8.dp)
+    ) {
+        item { PildoraFlotante("Quedan $quedan", c.primary, c.onPrimary) }
+        items(etiquetas) { (nombre, sinEl) -> PildoraFlotante(nombre, c.secondaryContainer, c.onSecondaryContainer, "Quitar $nombre") { onFiltros(sinEl) } }
+        if (etiquetas.size > 1) item { PildoraFlotante("Quitar todos", c.surfaceContainerHigh, c.onSurface, "Quitar todos los filtros") { onFiltros(FiltrosAvanzados()) } }
+    }
+}
+
+@Composable
+private fun PildoraFlotante(texto: String, fondo: Color, tinta: Color, descripcion: String? = null, onClick: (() -> Unit)? = null) = Row(
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    modifier = Modifier.shadow(3.dp, CircleShape).background(fondo.copy(alpha = 1f), CircleShape)
+        .then(if (onClick == null) Modifier else Modifier.clickable(onClickLabel = descripcion, role = Role.Button, onClick = onClick)).height(40.dp).padding(horizontal = 14.dp)
+) {
+    Text(texto, color = tinta, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    if (onClick != null) Icon(painterResource(R.drawable.ic_close), null, Modifier.size(16.dp), tint = tinta)
 }
 
 // Lo que pasa por los primeros `alto` se va haciendo transparente (sirve sobre cualquier fondo)

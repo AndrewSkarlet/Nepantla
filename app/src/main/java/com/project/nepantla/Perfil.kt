@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -145,26 +146,24 @@ fun PantallaPerfil(
 ) {
     AtrasEnPestana(onBack = onAtras)
     var editando by rememberSaveable { mutableStateOf(false) }
+    var compartiendo by rememberSaveable { mutableStateOf(false) }
     var periodo by rememberSaveable { mutableIntStateOf(0) }
     val albumes = remember(canciones) { canciones.map { it.identidadAlbum }.distinct().size }
+    val deLaBiblioteca = "${contar(canciones.size, "canción", "canciones")} · ${contar(albumes, "álbum", "álbumes")}"
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(top = 24.dp, bottom = EspacioFinal),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        // Encabezado igual al de las páginas de Ajustes
-        EncabezadoBurbuja("Perfil", onAtras, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), unaLinea = false)
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            AvatarPerfil(76.dp, onClick = { editando = true })
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(PerfilUsuario.nombre, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "${contar(canciones.size, "canción", "canciones")} · ${contar(albumes, "álbum", "álbumes")}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            FilledTonalButton({ editando = true }) { Text("Editar", fontWeight = FontWeight.Bold) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            EncabezadoBurbuja("Perfil", onAtras, Modifier.weight(1f))
+            BotonBurbuja(R.drawable.ic_share, "Compartir perfil") { compartiendo = true }
+            BotonBurbuja(R.drawable.ic_edit, "Editar perfil") { editando = true }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            FotoConMusica(260.dp, onClick = { editando = true })
+            Text(PerfilUsuario.nombre, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(deLaBiblioteca, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         ResumenDeEscucha(canciones, periodo) { periodo = it }
         MisDispositivos()
@@ -172,6 +171,16 @@ fun PantallaPerfil(
         TuBiblioteca(canciones, albumes, colecciones)
     }
     if (editando) HojaEditarPerfil { editando = false }
+    if (compartiendo) {
+        val escuchas = rememberEscuchas(periodo)
+        val p = remember(canciones, escuchas, periodo, PerfilUsuario.nombre) {
+            PerfilParaImagen(
+                PerfilUsuario.nombre, textoDePeriodo(periodo), if (escuchas.isEmpty()) null else cifrasDe(escuchas, canciones.mapTo(HashSet()) { it.id }),
+                loMasEscuchado(canciones, escuchas, 0), loMasEscuchado(canciones, escuchas, 1), loMasEscuchado(canciones, escuchas, 2), deLaBiblioteca
+            )
+        }
+        PantallaCompartirPerfil(p) { compartiendo = false }
+    }
 }
 
 // Nombre y foto
@@ -218,6 +227,15 @@ private fun HojaEditarPerfil(onCerrar: () -> Unit) {
     }
 }
 
+// «Diciembre de 2026». Va en la imagen: «Este mes» no diría cuál
+fun textoDePeriodo(periodo: Int, mes: String = Historial.mes(periodo)): String {
+    if (periodo > 1) return "Desde que uso Nepantla"
+    val (anio, n) = mes.split('-').map { it.toInt() }
+    return "${MESES[n - 1]} de $anio"
+}
+
+private val MESES = listOf("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
+
 // ---------- Resumen de escucha (como el «rewind» de fin de mes) ----------
 
 @Composable
@@ -241,21 +259,17 @@ private fun Tarjeta(contenido: @Composable ColumnScope.() -> Unit) = Column(
 @Composable
 private fun ResumenDeEscucha(canciones: List<Cancion>, periodo: Int, onPeriodo: (Int) -> Unit) {
     val datos = rememberEscuchas(periodo)
-    val oidas = remember(datos, canciones) { canciones.count { it.id in datos } }
+    val context = LocalContext.current
+    val ids = remember(canciones) { canciones.mapTo(HashSet()) { it.id } }
+    val cifras = remember(datos, ids) { cifrasDe(datos, ids) }
+    // Todos los meses que hay, para saber cuál fue el mejor
+    val meses = remember(ids) { Historial.porMeses(context).values.map { cifrasDe(it, ids) } }
     Tarjeta {
         GrupoConectado(listOf("Este mes", "Mes pasado", "Todo"), periodo, onPeriodo, fondoSinElegir = colorSobreTarjeta())
         if (datos.isEmpty()) Text(
             "Aún no hay escuchas en este periodo.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 6.dp)
-        ) else Row(Modifier.fillMaxWidth()) {
-            listOf("${datos.values.sumOf { it.segundos } / 60}" to "minutos", "${datos.values.sumOf { it.veces }}" to "reproducciones", "$oidas" to "canciones")
-                .forEach { (cifra, rotulo) ->
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(cifra, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
-                        Text(rotulo, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    }
-                }
-        }
+        ) else CifrasDelPerfil(cifras, meses, periodo)
     }
 }
 
@@ -312,7 +326,7 @@ internal fun MisDispositivos() {
 fun contar(n: Int, uno: String, varios: String): String = "$n ${if (n == 1) uno else varios}"
 
 // Una fila de «Lo más escuchado». `id`: de qué canción sale la portada
-data class MasEscuchado(val nombre: String, val veces: Int, val id: Long)
+data class MasEscuchado(val nombre: String, val veces: Int, val id: Long, val artista: String? = null)
 
 // Cinco, como mucho. 0 = canciones, 1 = artistas, 2 = álbumes
 fun loMasEscuchado(canciones: List<Cancion>, escuchas: Map<Long, Escucha>, clase: Int): List<MasEscuchado> {
@@ -321,7 +335,7 @@ fun loMasEscuchado(canciones: List<Cancion>, escuchas: Map<Long, Escucha>, clase
     fun agrupadas(clave: (Cancion) -> String, nombre: (Cancion) -> String) = oidas.groupBy { clave(it.first) }.values
         .map { l -> MasEscuchado(nombre(l.first().first), l.sumOf { it.second.veces }, l.first().first.id) }.sortedByDescending { it.veces }
     return when (clase) {
-        0 -> oidas.map { (c, e) -> MasEscuchado(c.titulo, e.veces, c.id) }
+        0 -> oidas.map { (c, e) -> MasEscuchado(c.titulo, e.veces, c.id, c.artista) }
         1 -> agrupadas({ it.artista }, { it.artista })
         else -> agrupadas({ it.identidadAlbum }, { it.album })
     }.take(5)
@@ -342,7 +356,10 @@ private fun LoMasEscuchado(canciones: List<Cancion>, periodo: Int) {
                 Text("${i + 1}", Modifier.width(22.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 Caratula(m.nombre, tamano = 44.dp, esquinas = 12.dp, forma = if (clase == 1) FormaArtista else null, id = m.id, resolucionMax = 144)
                 Spacer(Modifier.width(12.dp))
-                Text(m.nombre, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                Column(Modifier.weight(1f)) {
+                    Text(m.nombre, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                    m.artista?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
                 Spacer(Modifier.width(10.dp))
                 Text(if (m.veces == 1) "1 vez" else "${m.veces} veces", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

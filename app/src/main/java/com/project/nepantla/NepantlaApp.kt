@@ -146,6 +146,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     var ecualizando by remember { mutableStateOf<DestinoEq?>(null) }
     var compartiendoLetra by remember { mutableStateOf<Cancion?>(null) }
     // Desde la notificación: abre el reproductor principal (si hay algo sonando)
+    LaunchedEffect(EstadoUI.paginaDeSonidoPedida) { if (EstadoUI.paginaDeSonidoPedida != null) pestana = Pestana.SONIDO }
     LaunchedEffect(EstadoUI.abrirReproductorPedido) {
         if (EstadoUI.abrirReproductorPedido) {
             reproductorAbierto = true
@@ -338,6 +339,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                     .padding(bottom = with(densidad) { altoAbajo.toDp() } + 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                CapaDeshacer()
                 AvisoSincronizando(telefonos.sincronizacion)
                 telefonos.controlando?.let { t -> AvisoControlando(t.nombre) { Telefonos.conexion.dejarDeControlar() } }
             }

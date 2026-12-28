@@ -253,6 +253,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Nombre de la canción y artista.",
         "- Portada o imágenes asociadas.",
         "- Información del álbum.",
+        "- Si compartes tu perfil: tu nombre, tu foto, cuánto escuchas, lo que más escuchas y cuánta música tienes. Tú escoges qué partes lleva la imagen.",
         "- Datos del informe de reproducción.",
         "- Información técnica del dispositivo, cuando corresponda.",
         "La información que recibe la aplicación de destino depende de sus propias funciones y políticas de privacidad.",

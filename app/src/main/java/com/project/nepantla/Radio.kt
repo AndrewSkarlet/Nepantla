@@ -152,6 +152,16 @@ internal class CambioAsentado<T>(private var puesto: T) {
     }
 }
 
+// Las estaciones que se buscan, por su nombre o su género, sin acentos. Primero las que empiezan así
+fun buscarEstaciones(estaciones: List<Estacion>, consulta: String): List<Estacion> {
+    val palabras = com.project.nepantla.busqueda.Normalizacion.palabras(com.project.nepantla.busqueda.Normalizacion.normalizar(consulta))
+    if (palabras.isEmpty()) return emptyList()
+    fun norm(t: String) = com.project.nepantla.busqueda.Normalizacion.normalizar(t)
+    // Desde el inicio de una palabra: «pop» no saca «Populares» al buscar «lares»
+    return estaciones.filter { e -> val en = " ${norm(e.nombre)} ${norm(e.genero)}"; palabras.all { " $it" in en } }
+        .sortedByDescending { norm(it.nombre).startsWith(palabras.first()) }
+}
+
 // La de al lado; después de la última, la primera
 fun estacionVecina(estaciones: List<Estacion>, actual: Estacion, paso: Int): Estacion {
     val i = estaciones.indexOfFirst { it.id == actual.id }

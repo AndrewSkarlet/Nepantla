@@ -154,8 +154,14 @@ fun PantallaAjustes(
 ) {
     var abierta by rememberSaveable { mutableStateOf<SeccionAjustes?>(null) }
     val scrollLista = rememberScrollState()
+    var buscando by rememberSaveable { mutableStateOf(false) }
+    var consulta by rememberSaveable { mutableStateOf("") }
+    val foco = LocalFocusManager.current
+    val dejarDeBuscar = { buscando = false; consulta = ""; foco.clearFocus() }
+    BackHandler(enabled = buscando) { dejarDeBuscar() }
+    // Va después: con una página abierta desde la búsqueda, «atrás» vuelve a los resultados
     BackHandler(enabled = abierta != null) { abierta = abierta?.padre }
-    AlReseleccionar { if (abierta != null) abierta = null else scrollLista.animateScrollTo(0) }
+    AlReseleccionar { if (abierta != null) abierta = null else if (buscando) dejarDeBuscar() else scrollLista.animateScrollTo(0) }
     // Como pasar de pantalla: la nueva entra desde la derecha; al volver, al revés
     AnimatedContent(
         targetState = abierta,
@@ -180,7 +186,7 @@ fun PantallaAjustes(
                 .statusBarsPadding()
                 .padding(top = 24.dp, bottom = EspacioFinal)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = if (seccion == null) 20.dp else 16.dp, vertical = 8.dp)) {
+            if (seccion != null || !buscando) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = if (seccion == null) 20.dp else 16.dp, vertical = 8.dp)) {
                 if (seccion != null) {
                     BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Volver a ${seccion.padre?.titulo ?: "Ajustes"}") { abierta = seccion.padre }
                     Spacer(Modifier.width(14.dp))
@@ -191,11 +197,12 @@ fun PantallaAjustes(
                     fontWeight = FontWeight.Bold
                 )
             }
+            if (seccion == null) BarraBusqueda(consulta, { consulta = it }, buscando, onActivar = { buscando = true }, onCancelar = dejarDeBuscar, indicacion = "Busca un ajuste")
             Spacer(Modifier.height(8.dp))
             // Cada página: secciones de filas agrupadas (FilasAjustes.kt)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 when (seccion) {
-                    null -> InicioDeAjustes { abierta = it }
+                    null -> if (buscando) ResultadosDeAjustes(consulta, AjustesAudio.modoAudio == ModoAudio.AVANZADO) { foco.clearFocus(); abierta = it } else InicioDeAjustes { abierta = it }
                     SeccionAjustes.CONECTAR -> AjustesConectar()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia { abierta = SeccionAjustes.TEMAS }
                     SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones, colecciones, onPuntuar = { abierta = SeccionAjustes.PUNTUAR }) { abierta = SeccionAjustes.ANALIZADOR }

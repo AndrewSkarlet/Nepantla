@@ -19,7 +19,9 @@ enum class CriterioBiblioteca(
     CANCIONES("Número de canciones", "Menor cantidad primero", "Mayor cantidad primero", false),
     DURACION("Duración total", "L{o}s más cort{o}s primero", "L{o}s más larg{o}s primero", false),
     ULTIMA("Última reproducción", "L{o}s escuchad{o}s hace más tiempo", "L{o}s {x} escuchad{o}s recientemente", false),
-    REPRODUCCIONES("Reproducciones", "L{o}s menos escuchad{o}s primero", "L{o}s más escuchad{o}s primero", false);
+    REPRODUCCIONES("Reproducciones", "L{o}s menos escuchad{o}s primero", "L{o}s más escuchad{o}s primero", false),
+    // Solo se ofrece a quien puntúa con estrellas (Puntuar.kt)
+    ESTRELLAS("Estrellas", "L{o}s de menos estrellas primero", "L{o}s de más estrellas primero", false);
 
     // «Canciones» es femenino: «Añadidas», «Las últimas canciones»; álbumes y artistas, masculino
     fun titulo(plural: String) = concordar(nombre, plural)
@@ -56,10 +58,10 @@ data class OrdenBiblioteca(val criterio: CriterioBiblioteca = CriterioBiblioteca
 
 // Qué criterios tiene cada sección
 fun criteriosDe(seccion: SeccionBiblioteca): List<CriterioBiblioteca> = when (seccion) {
-    SeccionBiblioteca.ALBUMES -> CriterioBiblioteca.entries
+    SeccionBiblioteca.ALBUMES -> CriterioBiblioteca.entries - CriterioBiblioteca.ESTRELLAS
     SeccionBiblioteca.CANCIONES -> listOf(
         CriterioBiblioteca.TITULO, CriterioBiblioteca.ARTISTA, CriterioBiblioteca.AGREGADO, CriterioBiblioteca.ANIO,
-        CriterioBiblioteca.DURACION, CriterioBiblioteca.ULTIMA, CriterioBiblioteca.REPRODUCCIONES
+        CriterioBiblioteca.DURACION, CriterioBiblioteca.ULTIMA, CriterioBiblioteca.REPRODUCCIONES, CriterioBiblioteca.ESTRELLAS
     )
     SeccionBiblioteca.ARTISTAS -> listOf(
         CriterioBiblioteca.TITULO, CriterioBiblioteca.AGREGADO, CriterioBiblioteca.CANCIONES,
@@ -84,7 +86,8 @@ class Metricas(
     val canciones: Int,
     val duracionMs: Long,
     val recencia: Int,         // 0 = nunca sonó; mayor = sonó más recientemente
-    val reproducciones: Int
+    val reproducciones: Int,
+    val estrellas: Int = 0     // 0 = sin puntuar
 )
 
 private fun metricasDe(
@@ -108,9 +111,9 @@ fun metricasAlbum(g: GrupoAlbum, extras: Map<Long, ExtrasCancion>, veces: Map<Lo
         g.pistas.size, g.pistas.sumOf { it.duracionMs }, rec, rep)
 }
 
-fun metricasCancion(c: Cancion, extras: Map<Long, ExtrasCancion>, veces: Map<Long, Int>, recientes: List<Long>): Metricas {
+fun metricasCancion(c: Cancion, extras: Map<Long, ExtrasCancion>, veces: Map<Long, Int>, recientes: List<Long>, estrellas: (Long) -> Int = { 0 }): Metricas {
     val (rep, rec, anio) = metricasDe(listOf(c.id), veces, recientes, extras)
-    return Metricas(c.titulo, c.artista, c.fechaAgregada, anio, 1, c.duracionMs, rec, rep)
+    return Metricas(c.titulo, c.artista, c.fechaAgregada, anio, 1, c.duracionMs, rec, rep, estrellas(c.id))
 }
 
 fun metricasArtista(a: Artista, extras: Map<Long, ExtrasCancion>, veces: Map<Long, Int>, recientes: List<Long>): Metricas {
@@ -153,6 +156,7 @@ fun <T> ordenarBiblioteca(items: List<T>, orden: OrdenBiblioteca, metricas: (T) 
         CriterioBiblioteca.DURACION -> numero({ it.duracionMs })
         CriterioBiblioteca.ULTIMA -> numero({ it.recencia.toLong() }, { it.recencia <= 0 })
         CriterioBiblioteca.REPRODUCCIONES -> numero({ it.reproducciones.toLong() })
+        CriterioBiblioteca.ESTRELLAS -> numero({ it.estrellas.toLong() }, { it.estrellas <= 0 })
     }
     return m.sortedWith(base.then(titulo)).map { it.item }
 }

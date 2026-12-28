@@ -95,6 +95,19 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.28.0 Beta" to listOf(
+        "Mira tu música por carpetas: el botón está arriba, en Canciones.",
+        "Ordena y filtra tus canciones por estrellas, si puntúas con ellas.",
+        "Busca un ajuste con la lupa de Ajustes. También encuentra los de Sonido.",
+        "Comparte tu perfil como imagen: escoges qué enseñar, la forma y el fondo.",
+        "Las estaciones de radio salen en la búsqueda.",
+        "Al quitar canciones de una lista aparece «Deshacer»."
+    ),
+    "Interfaz 0.33.0" to listOf(
+        "En tu perfil, las barras alrededor de tu foto siguen la música, y el color de cada cifra dice qué tan cerca está de tu mejor mes.",
+        "Las listas llevan juntas las portadas de sus cuatro primeros álbumes, y por dentro dicen qué tienen distinto: su ecualizador, su mezcla o su velocidad.",
+        "Los filtros puestos se ven arriba de la biblioteca, y cada uno se quita tocándolo."
+    ),
     "Nepantla 0.27.0 Beta" to listOf(
         "Comparte la letra como imagen: escoges hasta cinco líneas, el fondo, la forma y el tamaño. También la puedes guardar, o mandar solo el texto.",
         "Los detalles de la canción dicen también su ritmo y su tono."

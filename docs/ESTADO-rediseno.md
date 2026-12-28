@@ -9,7 +9,7 @@ Andrew aprobó empezarlo el 28 de diciembre de 2026, sobre unas maquetas. Va por
 | 1. La base | Cinco pestañas (Inicio, Biblioteca, Radio, Sonido y Ajustes), mini y pestañas en una pieza, Listas en Biblioteca, Juntos en Inicio y Ajustes, ajolote | App 0.24.0, interfaz 0.29.0. Sin probar en un teléfono |
 | 2. Sonido | Ecualizador global, de lista y de canción; su gráfica nueva; temporizador con tiempo a gusto; velocidad con BPM | App 0.26.0, interfaz 0.31.0. Sin probar en un teléfono |
 | 3. Reproductor | La fila al deslizar hacia arriba, compartir la letra como imagen y detalles de la canción | Puntuar, en la app 0.25.0 (`Puntuar.kt`); lo demás, en la 0.27.0, interfaz 0.32.0 (`FilaDelReproductor.kt`, `CompartirLetra.kt`, `DetallesDeCancion.kt`). Los detalles no dicen el sello ni el ISRC: Core no los entrega. Sin probar en un teléfono |
-| 4. Biblioteca y perfil | Lista y artista como el álbum, carpetas, filtros, lupa en Ajustes, perfil y compartirlo | Falta |
+| 4. Biblioteca y perfil | Lista y artista como el álbum, carpetas, filtros, lupa en Ajustes, perfil y compartirlo | App 0.28.0, interfaz 0.33.0 (`Carpetas.kt`, `BuscarAjuste.kt`, `PortadaDeLista.kt`, `PerfilConMusica.kt`, `CompartirPerfil.kt`, `AvisoDeshacer.kt`). El artista ya era como el álbum y no cambió. Sin probar en un teléfono |
 | 5. Radio | Carrusel y dial, escuchadas hace poco, carpeta de audiolibros | Falta |
 | 6. Después de la RC, si Andrew quiere | Podcasts, radio por país, revisión de calidad con espectro | Sin decidir |
 
@@ -30,4 +30,7 @@ Andrew aprobó empezarlo el 28 de diciembre de 2026, sobre unas maquetas. Va por
 - La gráfica del ecualizador es la curva sobre las barras, y es la que calcula el motor: donde dos bandas se suman, pasa de los tiradores.
 - En el reproductor quedan los dos ecualizadores, el global y «Asignar EQ». Los efectos solo están en el global.
 - «Recordar para esta canción» manda sobre la lista. Al encenderlo, la velocidad general vuelve a 1x.
+- «Deshacer» sale al quitar canciones de una lista. Borrar una lista entera sigue preguntando antes, porque también se van su imagen y su sonido.
+- Una lista con canciones de menos de cuatro álbumes lleva una sola portada. En la búsqueda, siempre una.
+- La imagen del perfil empieza con el nombre, las cifras, las canciones y los artistas; los álbumes y la biblioteca se agregan.
 - Un tema que dice el estilo de su mini reproductor o de su barra los conserva separados, como antes.

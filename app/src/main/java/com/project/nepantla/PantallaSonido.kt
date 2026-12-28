@@ -86,6 +86,9 @@ internal enum class PaginaSonido(val titulo: String) {
 fun PantallaSonido() {
     var abierta by rememberSaveable { mutableStateOf<PaginaSonido?>(null) }
     val scrollInicio = rememberScrollState()
+    LaunchedEffect(EstadoUI.paginaDeSonidoPedida) {
+        EstadoUI.paginaDeSonidoPedida?.let { pedida -> abierta = PaginaSonido.entries.firstOrNull { it.name == pedida }; EstadoUI.paginaDeSonidoPedida = null }
+    }
     AtrasEnPestana(enabled = abierta != null) { abierta = abierta?.padre }
     AlReseleccionar { if (abierta != null) abierta = null else scrollInicio.animateScrollTo(0) }
     // Como en Ajustes: la página nueva entra desde la derecha; al volver, al revés

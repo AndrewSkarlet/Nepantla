@@ -102,9 +102,10 @@ object ContinuacionCola {
         val porCancion = PreferenciasBiblioteca.orden(SeccionBiblioteca.CANCIONES)
         val extras = if (porAlbum.criterio.necesitaExtras || porCancion.criterio.necesitaExtras) runBlocking { leerExtras(app, datos.unicas.map { it.id }) } else emptyMap()
         val veces = Historial.veces(app); val recientes = Historial.recientes(app)
+        val estrellas: (Long) -> Int = if (porCancion.criterio == CriterioBiblioteca.ESTRELLAS) Colecciones.de(app).let { c -> { id -> c.estrellasDe(id) } } else { _ -> 0 }
         return OrdenDeBiblioteca(
             ordenarBiblioteca(datos.albumes, porAlbum) { metricasAlbum(it, extras, veces, recientes) },
-            ordenarBiblioteca(datos.unicas, porCancion) { metricasCancion(it, extras, veces, recientes) }
+            ordenarBiblioteca(datos.unicas, porCancion) { metricasCancion(it, extras, veces, recientes, estrellas) }
         )
     }
 }

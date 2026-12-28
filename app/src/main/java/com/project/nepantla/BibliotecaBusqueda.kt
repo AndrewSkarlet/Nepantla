@@ -312,9 +312,11 @@ fun ResultadosBusqueda(
 ) {
     val q = consulta.trim()
     if (q.isEmpty()) {
-        MensajeSuave("Busca canciones, álbumes, artistas o un trozo de la letra")
+        MensajeSuave("Busca canciones, álbumes, artistas, listas, estaciones de radio o un trozo de la letra")
         return
     }
+    val context = LocalContext.current
+    remember { Radio.iniciar(context) }
     // El filtrado ya no corre en el hilo principal en cada tecla (ver rememberResultadosBusqueda)
     val resultado = rememberResultadosBusqueda(q, canciones, albumes, artistas, listas).value
     if (resultado == null) {
@@ -325,7 +327,8 @@ fun ResultadosBusqueda(
         MensajeSuave("No se pudo completar la búsqueda. Intenta de nuevo.")
         return
     }
-    if (resultado.vacio) {
+    val estaciones = remember(resultado.consulta, Radio.estaciones) { buscarEstaciones(Radio.estaciones, resultado.consulta) }
+    if (resultado.vacio && estaciones.isEmpty()) {
         MensajeSuave("Sin resultados para \"${resultado.consulta}\"")
         return
     }
@@ -368,7 +371,7 @@ fun ResultadosBusqueda(
             // Tocar abre la lista (tuya o automática); no reproduce
             val mostradas = rListas.take(5)
             itemsIndexed(mostradas, key = { _, l -> "li:" + l.clave }) { i, lista ->
-                // La misma portada que en Listas: la imagen que le pusiste, o la de su primera canción
+                // La misma portada que en Listas: la imagen que le pusiste, o la de su primera canción (aquí son muy chicas para cuatro)
                 val propia = if (lista.automatica) null else rememberPortadaLista(lista.clave)
                 FilaTarjeta(
                     lista.titulo,
@@ -393,6 +396,14 @@ fun ResultadosBusqueda(
                     onAlternar = acciones.alternar
                 )
                 if (i < rCanciones.lastIndex) Spacer(Modifier.height(3.dp))
+            }
+        }
+        if (estaciones.isNotEmpty()) {
+            item { EncabezadoResultados("Radio") }
+            // Como en su pestaña: tocarla la pone y abre su reproductor
+            itemsIndexed(estaciones, key = { _, e -> "ra:" + e.id }) { i, e ->
+                FilaEstacionEncontrada(e, i, estaciones.size)
+                if (i < estaciones.lastIndex) Spacer(Modifier.height(3.dp))
             }
         }
         if (rLetras.isNotEmpty()) {
