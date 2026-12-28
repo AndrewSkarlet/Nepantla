@@ -21,6 +21,13 @@ tocar "Audífonos" && tocar "Mis audífonos" && captura "8b-mis-audifonos"
 for _ in 1 2 3; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
 tocar "Ajustes" && captura "9-ajustes"
 adb shell input swipe 540 1700 540 500 400; sleep 2; captura "10-ajustes-abajo"
+adb shell input swipe 540 700 540 1700 400; sleep 2
+# «Biblioteca» es también una pestaña: se toca por lo que dice su fila
+tocar "Carpetas y artistas" && tocar "Puntuar canciones" && tocar "Estrellas" && captura "10b-puntuar"
+tocar "Me gusta o no" && captura "10c-puntuar-gusta"; tocar "Estrellas"
+tocar "Biblioteca" && tocar "Canciones" && tocar "Canción número 1" && adb shell input tap 400 1995 && sleep 4
+tocar "4 estrellas" && captura "10d-reproductor-estrellas"
+adb shell input keyevent KEYCODE_BACK; sleep 2; captura "10e-canciones-estrellas"
 tocar "Inicio" && captura "11-inicio-sonando"
 tocar "Juntos: otros" && captura "12-juntos"; adb shell input keyevent KEYCODE_BACK; sleep 2
 tocar "Buscar en tu música" && captura "13-busqueda"

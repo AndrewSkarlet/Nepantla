@@ -153,7 +153,7 @@ internal fun AjustesCodigoFuente() {
 //
 // El texto lo escribió Andrew (25 dic 2026): no se cambia lo que dice sin preguntarle. Si algo nuevo sale del teléfono, se guarda o
 // pide un permiso, se cambia aquí en el mismo commit. Lo que empieza con «- » se dibuja como viñeta
-const val FECHA_PRIVACIDAD = "27 de diciembre de 2026"
+const val FECHA_PRIVACIDAD = "28 de diciembre de 2026"
 const val LEMA_PRIVACIDAD = "Tu música, tu dispositivo, tu privacidad."
 
 // El público de Nepantla: lo dio Andrew para esto
@@ -171,7 +171,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
     "Lo que se guarda en tu teléfono" to listOf(
         "Nepantla almacena localmente información necesaria para ofrecerte una experiencia musical personalizada:",
         "- Los datos de tu biblioteca: títulos, artistas, álbumes y letras disponibles.",
-        "- El historial de reproducción, favoritos y listas de reproducción.",
+        "- El historial de reproducción, favoritos, lo que puntúas y listas de reproducción.",
         "- Tus ecualizadores, ajustes de audio y preferencias.",
         "- Las estaciones de radio y sus enlaces.",
         "- Los temas que creas o abres, con el nombre de autor que les pongas y su fuente, si le agregas una. Solo salen de tu teléfono si los compartes.",
@@ -266,7 +266,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "Puedes administrar o desactivar los respaldos desde los ajustes de Android."
     ),
     "Respaldos .nep" to listOf(
-        "Puedes guardar un archivo .nep con tus ajustes, ecualizadores, favoritos, listas, historial, estaciones de radio, perfil e imágenes elegidas.",
+        "Puedes guardar un archivo .nep con tus ajustes, ecualizadores, favoritos, puntuaciones, listas, historial, estaciones de radio, perfil e imágenes elegidas.",
         "Solo se crea cuando tú lo pides, en el lugar que eliges. Nepantla no lo envía a nadie.",
         "El archivo no va cifrado. Incluye los nombres y las carpetas de las canciones que aparecen en tus listas, favoritos e historial, y los nombres de los dispositivos de audio con ecualizador propio.",
         "No incluye tus archivos de música ni los dispositivos vinculados.",

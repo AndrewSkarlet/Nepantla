@@ -154,6 +154,7 @@ fun ListaCanciones(
                 posicion = i,
                 total = canciones.size,
                 favorito = colecciones.esFavorito(c.id),
+                estrellas = colecciones.estrellasEnFila(c.id),
                 seleccionado = modo && seleccion?.contiene(clave) == true,
                 onClick = {
                     if (modo) seleccion?.alternar(clave) else acciones.reproducir(canciones, i)
@@ -391,6 +392,8 @@ fun FilaCancionAgrupada(
     posicion: Int,
     total: Int,
     favorito: Boolean,
+    // Con estrellas, cuántas lleva (0: ninguna); null: se puntúa de otra forma, y va el corazón
+    estrellas: Int? = null,
     onClick: () -> Unit,
     onMantener: () -> Unit,
     // Pausar o reanudar, desde las barritas de la que suena
@@ -453,7 +456,8 @@ fun FilaCancionAgrupada(
             )
             EtiquetaOrigen(listOf(cancion))
         }
-        if (favorito) {
+        if (estrellas != null) { if (estrellas > 0) EstrellasEnFila(estrellas, Modifier.padding(start = 8.dp)) }
+        else if (favorito) {
             Icon(
                 painterResource(R.drawable.ic_favorite),
                 contentDescription = "Favorita",

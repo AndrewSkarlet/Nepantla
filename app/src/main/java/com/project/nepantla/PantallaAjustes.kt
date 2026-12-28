@@ -127,6 +127,7 @@ internal enum class SeccionAjustes(
     DEPURACION("Nepantla Depuración", "El motor en vivo, consola y grabación", R.drawable.ic_stats, GRUPO_NEPANTLA),
 
     // Páginas dentro de otra
+    PUNTUAR("Puntuar canciones", "Con favoritas, «Me gusta» o estrellas", R.drawable.ic_estrella, null, padre = BIBLIOTECA),
     ANALIZADOR("Analizar mi música", "Archivos dañados, ritmo y tono", R.drawable.ic_analyze, null, padre = BIBLIOTECA),
     NOVEDADES("Novedades", "Lo nuevo y lo corregido", R.drawable.ic_sparkle, null, padre = ACERCA),
     DESARROLLO("Acerca de", "Sobre el desarrollo de Nepantla", R.drawable.ic_info, null, padre = ACERCA),
@@ -197,7 +198,8 @@ fun PantallaAjustes(
                     null -> InicioDeAjustes { abierta = it }
                     SeccionAjustes.CONECTAR -> AjustesConectar()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia { abierta = SeccionAjustes.TEMAS }
-                    SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones) { abierta = SeccionAjustes.ANALIZADOR }
+                    SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones, colecciones, onPuntuar = { abierta = SeccionAjustes.PUNTUAR }) { abierta = SeccionAjustes.ANALIZADOR }
+                    SeccionAjustes.PUNTUAR -> AjustesPuntuar(colecciones)
                     SeccionAjustes.COMPORTAMIENTO -> AjustesComportamiento()
                     SeccionAjustes.RESPALDO -> AjustesRespaldo()
                     SeccionAjustes.ANALIZADOR -> AjustesAnalizador()

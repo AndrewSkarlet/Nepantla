@@ -4,6 +4,10 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.25.0
+
+- Puntuar canciones con «Me gusta» y «No me gusta», o con estrellas. Se elige en Ajustes › Biblioteca; de fábrica siguen solo las favoritas.
+
 ## 0.24.0
 
 Primera parte del rediseño.

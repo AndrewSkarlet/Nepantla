@@ -264,7 +264,7 @@ fun PantallaArtista(
                         FilaDeArtista(fondo) {
                             FilaCancionAgrupada(
                                 c, posicion = i, total = populares.canciones.size, numero = i + 1, colorFondo = colorFila,
-                                favorito = colecciones.esFavorito(c.id),
+                                favorito = colecciones.esFavorito(c.id), estrellas = colecciones.estrellasEnFila(c.id),
                                 seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                                 onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(populares.canciones, i) },
                                 onMantener = { seleccion.mantener(claveCancion(c)) },
@@ -396,7 +396,7 @@ fun PantallaCancionesDeArtista(
         itemsIndexed(todas, key = { _, c -> c.id }) { i, c ->
             FilaCancionAgrupada(
                 c, posicion = i, total = todas.size, numero = i + 1,
-                favorito = colecciones.esFavorito(c.id),
+                favorito = colecciones.esFavorito(c.id), estrellas = colecciones.estrellasEnFila(c.id),
                 seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                 onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(todas, i) },
                 onMantener = { seleccion.mantener(claveCancion(c)) },

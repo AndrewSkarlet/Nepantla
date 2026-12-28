@@ -95,6 +95,11 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.25.0 Beta" to listOf(
+        "Puntúa tus canciones con «Me gusta» y «No me gusta», o con estrellas. Se elige en Ajustes › Biblioteca › Puntuar canciones; de fábrica siguen solo las favoritas.",
+        "Las que te gustan, y las de 4 y 5 estrellas, entran en Favoritas. La mezcla de hoy deja fuera las que no te gustan."
+    ),
+    "Interfaz 0.30.0" to listOf("La puntuación, en pequeño, encima del título del reproductor y en el menú de cada canción. Con estrellas, las listas de canciones dicen cuántas lleva cada una."),
     "Nepantla 0.24.0 Beta" to listOf(
         "Pestaña Sonido: arriba ves cómo suena de verdad la canción de ahora, y abajo eliges BitperfectXMixed, BitPerfect o Automática. Ahí están también el ecualizador, el volumen parejo y todo lo que estaba en Audio y salida y en Motor y mezcla.",
         "Tus listas están ahora en Biblioteca, junto a álbumes, canciones y artistas.",

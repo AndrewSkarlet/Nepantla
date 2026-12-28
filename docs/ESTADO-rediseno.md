@@ -8,7 +8,7 @@ Andrew aprobó empezarlo el 28 de diciembre de 2026, sobre unas maquetas. Va por
 |---|---|---|
 | 1. La base | Cinco pestañas (Inicio, Biblioteca, Radio, Sonido y Ajustes), mini y pestañas en una pieza, Listas en Biblioteca, Juntos en Inicio y Ajustes, ajolote | App 0.24.0, interfaz 0.29.0. Sin probar en un teléfono |
 | 2. Sonido | Ecualizador global, de lista y de canción; su gráfica nueva; temporizador con tiempo a gusto; velocidad con BPM | Falta |
-| 3. Reproductor | La fila al deslizar hacia arriba, compartir la letra como imagen, puntuar y detalles de la canción | Falta |
+| 3. Reproductor | La fila al deslizar hacia arriba, compartir la letra como imagen y detalles de la canción | Puntuar, en la app 0.25.0 (`Puntuar.kt`). Lo demás, falta |
 | 4. Biblioteca y perfil | Lista y artista como el álbum, carpetas, filtros, lupa en Ajustes, perfil y compartirlo | Falta |
 | 5. Radio | Carrusel y dial, escuchadas hace poco, carpeta de audiolibros | Falta |
 | 6. Después de la RC, si Andrew quiere | Podcasts, radio por país, revisión de calidad con espectro | Sin decidir |
@@ -25,5 +25,6 @@ Andrew aprobó empezarlo el 28 de diciembre de 2026, sobre unas maquetas. Va por
 ## Elecciones de Claude, por confirmar
 
 - El orden de las pestañas, y que Juntos deje de ser una: es un botón en Inicio y una fila en Ajustes.
+- Las de 4 y 5 estrellas cuentan como favoritas, y una favorita sin estrellas vale 5. Ordenar y filtrar por estrellas va en la parte 4.
 - La gráfica del ecualizador será la curva sobre las barras.
 - Un tema que dice el estilo de su mini reproductor o de su barra los conserva separados, como antes.

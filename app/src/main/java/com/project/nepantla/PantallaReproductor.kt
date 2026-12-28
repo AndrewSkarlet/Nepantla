@@ -450,8 +450,9 @@ fun PantallaReproductor(
                 .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
         ) {
             // Título + artista a la izquierda, insignia de calidad a la derecha
-            // Corazón encima del título mientras la canción es favorita
-            val esFavorita = id != null && colecciones.esFavorito(id)
+            // Encima del título: la puntuación (Puntuar.kt), o el corazón mientras la canción es favorita
+            if (id != null) PuntuacionDeCancion(id, colecciones)
+            val esFavorita = id != null && colecciones.formaDePuntuar == FormaDePuntuar.FAVORITAS && colecciones.esFavorito(id)
             AnimatedVisibility(
                 visible = esFavorita,
                 enter = androidx.compose.animation.scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)) + androidx.compose.animation.fadeIn(),
@@ -685,6 +686,7 @@ fun PantallaReproductor(
             onCerrar = { menuAbierto = false },
             deRed = cancionActual?.let { c -> tarjetasDeRed(listOf(c)) { menuAbierto = false } }.orEmpty(),
             deOtroTelefono = cancionActual?.let { com.project.nepantla.red.esUriRemota(it.uri) } == true,
+            puntuacion = if (id == null || colecciones.formaDePuntuar == FormaDePuntuar.FAVORITAS) null else ({ TarjetaDePuntuacion(id, colecciones) }),
             onOpcion = { opcion ->
                 menuAbierto = false
                 when (opcion) {
@@ -791,7 +793,12 @@ private fun ZonaFavoritoPortada(id: Long?, colecciones: Colecciones, alTocar: ((
         contentAlignment = Alignment.Center
     ) {
         if (opacidad.value > 0f) {
-            val corazon = painterResource(if (agregada) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+            // Con «Me gusta» o estrellas, lo que se acaba de poner
+            val corazon = painterResource(when (colecciones.formaDePuntuar) {
+                FormaDePuntuar.FAVORITAS -> if (agregada) R.drawable.ic_favorite else R.drawable.ic_favorite_border
+                FormaDePuntuar.ESTRELLAS -> if (agregada) R.drawable.ic_estrella else R.drawable.ic_estrella_borde
+                FormaDePuntuar.ME_GUSTA -> if (agregada) R.drawable.ic_me_gusta else R.drawable.ic_favorite_border
+            })
             // La sombra es el mismo corazón en negro translúcido, desplazado hacia abajo:
             // sigue la silueta real (shadowElevation sin forma usaba el rectángulo del
             // ícono y se veía un recuadro). Sin desenfoque ni capas extra de GPU.

@@ -51,7 +51,9 @@ fun HojaOpcionesPista(
     // Lo de Nepantla Red (tarjetasDeRed): vacío sin otro teléfono conectado
     deRed: List<TarjetaOpcion> = emptyList(),
     // El archivo está en otro teléfono: no hay nada que compartir desde aquí
-    deOtroTelefono: Boolean = false
+    deOtroTelefono: Boolean = false,
+    // Con «Me gusta» o estrellas (Puntuar.kt), en lugar de la tarjeta de favoritos
+    puntuacion: (@Composable () -> Unit)? = null
 ) {
     fun tarjeta(texto: String, icono: Int, opcion: OpcionPista, subtitulo: String? = null) =
         TarjetaOpcion(texto, icono, subtitulo = subtitulo) { onOpcion(opcion) }
@@ -61,7 +63,7 @@ fun HojaOpcionesPista(
             add(tarjeta("Reproducir siguiente", R.drawable.ic_play_next, OpcionPista.REPRODUCIR_SIGUIENTE))
             add(tarjeta("Agregar a la fila", R.drawable.ic_queue_add, OpcionPista.AGREGAR_A_FILA))
         }
-        add(
+        if (puntuacion == null) add(
             tarjeta(
                 if (favorita) "Quitar de favoritos" else "Agregar a favoritos",
                 if (favorita) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
@@ -96,7 +98,7 @@ fun HojaOpcionesPista(
         }
     }
 
-    HojaDeOpciones(titulo, artista, listOf(acciones, deRed, sobreLaPista), onCerrar)
+    HojaDeOpciones(titulo, artista, listOf(acciones, deRed, sobreLaPista), onCerrar, puntuacion)
 }
 
 // La forma del menú contextual: título y grupos de tarjetas
@@ -105,9 +107,11 @@ fun HojaDeOpciones(
     titulo: String,
     subtitulo: String?,
     grupos: List<List<TarjetaOpcion>>,
-    onCerrar: () -> Unit
+    onCerrar: () -> Unit,
+    arriba: (@Composable () -> Unit)? = null
 ) {
     HojaConTitulo(titulo, subtitulo, onCerrar = onCerrar, completa = true) {
+        arriba?.let { it(); Spacer(Modifier.height(6.dp)) }
         grupos.filter { it.isNotEmpty() }.forEachIndexed { i, grupo ->
             if (i > 0) Spacer(Modifier.height(10.dp))
             GrupoTarjetas(grupo, separacion = 2.dp, rellenoVertical = 14.dp)
@@ -142,6 +146,7 @@ fun MenuCancion(
             quitarDe = listaActual,
             deRed = tarjetasDeRed(listOf(cancion), alElegir = onCerrar),
             deOtroTelefono = com.project.nepantla.red.esUriRemota(cancion.uri),
+            puntuacion = if (colecciones.formaDePuntuar == FormaDePuntuar.FAVORITAS) null else ({ TarjetaDePuntuacion(cancion.id, colecciones) }),
             onCerrar = onCerrar,
             onOpcion = { opcion ->
                 when (opcion) {

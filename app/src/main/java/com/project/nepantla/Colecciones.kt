@@ -27,6 +27,58 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
     var favoritos by mutableStateOf(cargarFavoritos())
         private set
 
+    // ---------- Puntuar (Puntuar.kt) ----------
+    //
+    // La favorita manda: `noGustan` nunca tiene una favorita, y una con menos de 4 estrellas tampoco lo es. Lo que no se ha
+    // puntuado con estrellas y es favorita cuenta como 5, así quien cambia de forma no empieza de cero.
+
+    var formaDePuntuar by mutableStateOf(FormaDePuntuar.desdeClave(prefs.getString("puntuar", null)))
+        private set
+
+    var noGustan by mutableStateOf(prefs.getStringSet("no_gustan", emptySet())?.mapNotNull { it.toLongOrNull() }?.toSet() ?: emptySet())
+        private set
+
+    var estrellas by mutableStateOf(leerEstrellas(prefs.getString("estrellas", null)))
+        private set
+
+    fun cambiarFormaDePuntuar(forma: FormaDePuntuar) {
+        formaDePuntuar = forma
+        prefs.edit().putString("puntuar", forma.name).apply()
+    }
+
+    fun gusta(id: Long): Boolean? = when (id) { in favoritos -> true; in noGustan -> false; else -> null }
+
+    fun fijarGusta(id: Long, gusta: Boolean?) = fijarPuntos(
+        if (gusta == true) favoritos + id else favoritos - id, if (gusta == false) noGustan + id else noGustan - id, estrellas.acordes(listOf(id), gusta == true)
+    )
+
+    // 0: sin puntuar
+    fun estrellasDe(id: Long): Int = estrellas[id] ?: if (id in favoritos) ESTRELLAS_MAXIMO else 0
+
+    fun estrellasEnFila(id: Long): Int? = if (formaDePuntuar == FormaDePuntuar.ESTRELLAS) estrellasDe(id) else null
+
+    fun fijarEstrellas(id: Long, cuantas: Int) {
+        val n = cuantas.coerceIn(0, ESTRELLAS_MAXIMO)
+        val favorita = n >= ESTRELLAS_DE_FAVORITA
+        fijarPuntos(if (favorita) favoritos + id else favoritos - id, if (favorita) noGustan - id else noGustan, if (n == 0) estrellas - id else estrellas + (id to n))
+    }
+
+    // Las estrellas que contradicen lo que se acaba de decir se olvidan
+    private fun Map<Long, Int>.acordes(ids: Collection<Long>, favorita: Boolean): Map<Long, Int> {
+        val fuera = ids.filterTo(HashSet()) { id -> get(id)?.let { (it >= ESTRELLAS_DE_FAVORITA) != favorita } == true }
+        return if (fuera.isEmpty()) this else this - fuera
+    }
+
+    // Solo se escribe lo que cambió, y de una vez
+    private fun fijarPuntos(favoritas: Set<Long>, sinGusto: Set<Long>, conEstrellas: Map<Long, Int>) {
+        if (favoritas == favoritos && sinGusto == noGustan && conEstrellas == estrellas) return
+        val e = prefs.edit()
+        if (favoritas != favoritos) { favoritos = favoritas; e.putStringSet("favoritos", favoritas.mapTo(LinkedHashSet()) { "$it" }) }
+        if (sinGusto != noGustan) { noGustan = sinGusto; e.putStringSet("no_gustan", sinGusto.mapTo(LinkedHashSet()) { "$it" }) }
+        if (conEstrellas != estrellas) { estrellas = conEstrellas; e.putString("estrellas", escribirEstrellas(conEstrellas)) }
+        e.apply()
+    }
+
     // Nombre de la lista -> ids de sus canciones, en orden
     var listas by mutableStateOf(cargarListas())
         private set
@@ -75,18 +127,15 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
     fun esFavorito(id: Long) = id in favoritos
 
     fun alternarFavorito(id: Long) {
-        favoritos = if (id in favoritos) favoritos - id else favoritos + id
-        guardarFavoritos()
+        fijarFavoritos(listOf(id), id !in favoritos)
     }
 
     // Varias a la vez (selección, álbum): favoritas todas (true) o ninguna (false).
     // Mismo resultado que alternar una por una las que no tienen ya ese estado, pero con
     // UNA sola escritura (antes: una copia del conjunto y una escritura por canción).
     fun fijarFavoritos(ids: Collection<Long>, favorito: Boolean) {
-        val nuevo = if (favorito) favoritos + ids else favoritos - ids.toHashSet()
-        if (nuevo == favoritos) return
-        favoritos = nuevo
-        guardarFavoritos()
+        val varias = ids.toHashSet()
+        if (favorito) fijarPuntos(favoritos + ids, noGustan - varias, estrellas.acordes(ids, true)) else fijarPuntos(favoritos - varias, noGustan, estrellas.acordes(ids, false))
     }
 
     // ---------- Listas ----------
@@ -169,8 +218,7 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
 
     // El archivo es el mismo y tiene otro id (viejo → nuevo)
     fun mudar(ids: Map<Long, Long>) {
-        val nuevos = favoritos.mudados(ids).toSet()
-        if (nuevos != favoritos) { favoritos = nuevos; guardarFavoritos() }
+        fijarPuntos(favoritos.mudados(ids).toSet(), noGustan.mudados(ids).toSet(), estrellas.mapKeys { ids[it.key] ?: it.key })
         val otras = listas.mapValues { (_, l) -> l.mudados(ids).distinct() }
         if (otras != listas) { listas = otras; guardarListas() }
         // Que esté en el disco antes de dar la mudanza por hecha
@@ -213,13 +261,17 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
         prefs.edit().putString("ordenes", json.toString()).apply()
     }
 
-    private fun guardarFavoritos() {
-        prefs.edit().putStringSet("favoritos", favoritos.map { it.toString() }.toSet()).apply()
-    }
-
     private fun guardarListas() {
         val json = JSONObject()
         listas.forEach { (nombre, ids) -> json.put(nombre, JSONArray(ids)) }
         prefs.edit().putString("listas", json.toString()).apply()
     }
 }
+
+// «id:estrellas» separados por comas. Lo que no se entiende se salta
+internal fun leerEstrellas(texto: String?): Map<Long, Int> = texto?.split(',')?.mapNotNull { par ->
+    val (id, n) = par.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
+    (id.toLongOrNull() ?: return@mapNotNull null) to (n.toIntOrNull()?.takeIf { it in 1..ESTRELLAS_MAXIMO } ?: return@mapNotNull null)
+}?.toMap().orEmpty()
+
+internal fun escribirEstrellas(e: Map<Long, Int>): String = e.entries.joinToString(",") { "${it.key}:${it.value}" }

@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 // ---------- Ajustes › Biblioteca (Interfaz 1.2.0 #17) ----------
 
 @Composable
-internal fun AjustesBiblioteca(canciones: List<Cancion>, onAnalizar: () -> Unit) {
+internal fun AjustesBiblioteca(canciones: List<Cancion>, colecciones: Colecciones, onPuntuar: () -> Unit, onAnalizar: () -> Unit) {
     val context = LocalContext.current
     EstadoDeLaBiblioteca()
     GrupoDeFilas {
@@ -37,6 +37,8 @@ internal fun AjustesBiblioteca(canciones: List<Cancion>, onAnalizar: () -> Unit)
             }
         }
     }
+
+    GrupoDeFilas { fila("puntuar") { FilaQueAbre("Puntuar canciones", colecciones.formaDePuntuar.titulo, R.drawable.ic_estrella, onPuntuar) } }
 
     // MediaStore no indexa APE, WavPack ni DSD: la app también recorre estas carpetas
     var carpetas by remember { mutableStateOf(CarpetasMusica.lista(context)) }
