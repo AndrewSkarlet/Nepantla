@@ -286,7 +286,8 @@ object MotorNepantla {
     // 30 s: renovarlo mientras siga abierta (cada 10 s) y llamar con false al cerrar.
     fun pantallaEcualizador(abierta: Boolean) { if (disponible) runCatching { nativePantallaEcualizador(abierta) } }
 
-    fun pausar(pausa: Boolean) { if (disponible) runCatching { nativePausar(pausa) } }
+    // Con el fundido que se haya elegido. `deGolpe`: se fueron los audífonos, y lo que falte de fundido saldría por la bocina
+    fun pausar(pausa: Boolean, deGolpe: Boolean = false) { if (disponible) runCatching { nativePausar(pausa, deGolpe) } }
     fun detener() { if (disponible) runCatching { nativeDetener() } }
     // false = no se pudo (el decodificador ya va en la pista siguiente)
     fun buscar(ms: Long): Boolean = disponible && runCatching { nativeBuscar(ms) }.getOrDefault(false)
@@ -406,6 +407,7 @@ object MotorNepantla {
     @Keep private external fun nativeCancelarSiguiente(): Boolean
     @Keep private external fun nativeCrossfade(ms: Int, lineal: Boolean)
     @Keep private external fun nativeCrossfeed(nivel: Int)
+    @Keep private external fun nativeEfectos(balance: Int, mono: Boolean, compresor: Int, ancho: Int, sala: Int, reverberacion: Int, fundidoPausaMs: Int)
     @Keep private external fun nativeVibracion(si: Boolean, fuente: Int, detalle: Int)
     @Keep private external fun nativeSiguienteGolpe(adelantoMs: Int): Int
     @Keep private external fun nativeVisual(si: Boolean)
@@ -418,7 +420,7 @@ object MotorNepantla {
     @Keep private external fun nativePantallaEcualizador(abierta: Boolean)
     @Keep private external fun nativeRespuestaEcualizador(perfil: String, frecuencia: Int, puntos: Int): String
     @Keep private external fun nativeFijarEcualizadorPista(token: Long, perfil: String, hash: String): String
-    @Keep private external fun nativePausar(pausa: Boolean)
+    @Keep private external fun nativePausar(pausa: Boolean, deGolpe: Boolean)
     @Keep private external fun nativeDetener()
     @Keep private external fun nativeBuscar(ms: Long): Boolean
     @Keep private external fun nativeBuscarEn(token: Long, ms: Long): Boolean

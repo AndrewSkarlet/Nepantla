@@ -9,6 +9,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::crossfeed::{Crossfeed, Nivel as NivelCrossfeed};
+use crate::efectos::{Ajuste as AjusteEfectos, Efectos};
 use crate::salida::bufer::{self, Escritor, Lector};
 use symphonia::core::io::MediaSource;
 use serde::Serialize;
@@ -74,6 +75,8 @@ pub struct InfoRemuestreo {
     pub frecuencia_pedida: Option<u32>,
     /// Nivel del crossfeed que lleva la pista (null = ninguno)
     pub crossfeed: Option<&'static str>,
+    /// 0.42.0: los efectos que lleva la pista, en texto (null = ninguno)
+    pub efectos: Option<String>,
 }
 
 impl InfoRemuestreo {
@@ -93,6 +96,9 @@ impl InfoRemuestreo {
         }
         if let Some(n) = self.crossfeed {
             v.push(format!("Crossfeed {n}"));
+        }
+        if let Some(e) = &self.efectos {
+            v.push(format!("Efectos: {e}"));
         }
         if self.limitador == Some(true) {
             v.push("Limitador suave con anticipación".into());
@@ -403,6 +409,10 @@ pub struct Sesion {
     pub en_vivo: AtomicBool,
     /// Crossfeed para audífonos (crossfeed::Nivel; 0 = apagado)
     pub crossfeed: AtomicU32,
+    /// Balance, mono, compresor, sonido más abierto y reverberación (efectos::Ajuste empacado; 0 = nada)
+    pub efectos: AtomicU64,
+    /// Lo que dura el fundido al pausar y al reanudar (0 = de golpe)
+    fundido_pausa_ms: AtomicU32,
     /// Pista a la que se salta, en cuántos ms y desde qué ms suyo (None = desde el principio)
     salto: Mutex<Option<(u64, u32, Option<u64>)>>,
     /// Pruebas: el hilo de la voz de esta pista truena tras tantas vueltas
@@ -445,6 +455,8 @@ const BUSQUEDA_PEDIDA: u8 = 1;
 const BUSQUEDA_RELLENANDO: u8 = 2;
 /// Fundidos de una búsqueda (salida y entrada)
 const FUNDIDO_BUSQUEDA_MS: u32 = 8;
+/// Lo más que puede durar el de la pausa: más largo parecería que no hizo caso
+const FUNDIDO_PAUSA_MAX_MS: u32 = 2_000;
 /// Hasta dónde se puede buscar en una pista que no dice cuánto dura (1 000 h)
 const BUSQUEDA_MAXIMA_MS: u64 = 3_600_000_000;
 
@@ -553,6 +565,8 @@ impl Sesion {
             crossfade_lineal: AtomicBool::new(false),
             en_vivo: AtomicBool::new(false),
             crossfeed: AtomicU32::new(0),
+            efectos: AtomicU64::new(0),
+            fundido_pausa_ms: AtomicU32::new(0),
             salto: Mutex::new(None),
             #[cfg(test)]
             voz_que_truena: Mutex::new(None),
@@ -1201,7 +1215,21 @@ impl Sesion {
             format!("Cambia a {}", a.describir()), Some(json!({"velocidad": a.velocidad, "tono": a.tono, "mantener_tono": a.mantener_tono})));
     }
 
-    fn nivel_crossfeed(&self) -> NivelCrossfeed { NivelCrossfeed::desde(self.crossfeed.load(Relaxed)) }
+    fn oido(&self) -> Oido {
+        Oido { crossfeed: NivelCrossfeed::desde(self.crossfeed.load(Relaxed)), efectos: AjusteEfectos::desempacar(self.efectos.load(Relaxed)) }
+    }
+
+    /// Al pausar se apaga en `ms`, y al reanudar vuelve en lo mismo
+    pub fn fijar_fundido_pausa(&self, ms: u32) {
+        self.fundido_pausa_ms.store(ms.min(FUNDIDO_PAUSA_MAX_MS), Relaxed);
+        self.cuadrar_fundido_pausa();
+    }
+
+    /// En frames de la salida, que es lo que cuenta el callback
+    fn cuadrar_fundido_pausa(&self) {
+        let frames = self.fundido_pausa_ms.load(Relaxed) as u64 * self.frecuencia_salida.load(Relaxed) / 1000;
+        self.compartido.fundido_pausa_frames.store(frames as u32, Relaxed);
+    }
 
     fn ajuste_tempo(&self) -> crate::tempo::Ajuste {
         if self.en_vivo.load(Relaxed) {
@@ -1446,7 +1474,8 @@ impl Sesion {
             (r.rg_altera(), "VOLUMEN_PAREJO"),
             (r.downmix, "CANALES"),
             (dsp && r.crossfeed.is_some(), "CROSSFEED"),
-            (dsp && r.crossfeed.is_none(), "ECUALIZADOR"),
+            (dsp && r.efectos.is_some(), "EFECTOS"),
+            (dsp && r.crossfeed.is_none() && r.efectos.is_none(), "ECUALIZADOR"),
             // Entró con crossfade: su principio sonó mezclado con otra
             (self.mezcla_pista.load(Relaxed) == actual, "MEZCLA"),
             (!self.tempo_dicho.lock().is_ok_and(|t| t.is_none_or(|t| t.0 != actual)), "VELOCIDAD_Y_TONO"),
@@ -1891,6 +1920,32 @@ pub fn datos_gapless(a: &Abierto) -> serde_json::Value {
     })
 }
 
+/// Lo que se pide después del ecualizador: el crossfeed y los efectos
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Oido {
+    crossfeed: NivelCrossfeed,
+    efectos: AjusteEfectos,
+}
+
+/// Quienes lo hacen. Los efectos van al final: el balance tiene que mandar sobre todo lo demás
+struct Oidos {
+    crossfeed: Crossfeed,
+    efectos: Efectos,
+}
+
+impl Oidos {
+    fn nuevos(frecuencia: u32) -> Self { Self { crossfeed: Crossfeed::nuevo(frecuencia), efectos: Efectos::nuevo(frecuencia) } }
+    fn altera(&self, o: Oido) -> bool { self.crossfeed.altera(o.crossfeed) || self.efectos.altera(o.efectos) }
+    fn reiniciar(&mut self, o: Oido) {
+        self.crossfeed.reiniciar(o.crossfeed);
+        self.efectos.reiniciar(o.efectos);
+    }
+    fn procesar(&mut self, o: Oido, datos: &mut [f64]) -> bool {
+        // Los dos, siempre: con `||` el segundo no correría
+        self.crossfeed.procesar(o.crossfeed, datos) | self.efectos.procesar(o.efectos, datos)
+    }
+}
+
 /// La salida abierta y su búfer: sobreviven entre pistas mientras la frecuencia no cambie
 struct SalidaAbierta {
     flujo: Box<dyn FlujoActivo>,
@@ -1902,7 +1957,7 @@ struct SalidaAbierta {
     /// Ecualizador v1: vive con la salida (misma frecuencia para todas las pistas de la cadena)
     eq: crate::ecualizador::Ecualizador,
     /// Va después del ecualizador, y también vive con la salida
-    crossfeed: Crossfeed,
+    oidos: Oidos,
     /// Lo último que pasó por el ecualizador, por si hay que volver a mezclarlo (0.23.0)
     historial: cruce::Historial,
     /// Velocidad y tono: None a 1× y tono 0 (la etapa no existe)
@@ -2308,7 +2363,7 @@ fn intentar_abrir(s: &Sesion, destino: u32, formato: i32, formatos: &[i32], inte
                     s.compartido.visual.abrir(destino, info_salida.latencia_estimada_ms);
                     registrar_salida_abierta(s, destino, mezclador, info_salida);
                     let eq = crate::ecualizador::Ecualizador::nuevo(destino, 2, s.ecualizador.clone());
-                    return Ok(SalidaAbierta { flujo, productor, frecuencia: destino, formato: fmt, eq, crossfeed: Crossfeed::nuevo(destino), historial: cruce::Historial::nuevo(s.final_escrito(), destino), tempo: None, sonaba: false });
+                    return Ok(SalidaAbierta { flujo, productor, frecuencia: destino, formato: fmt, eq, oidos: Oidos::nuevos(destino), historial: cruce::Historial::nuevo(s.final_escrito(), destino), tempo: None, sonaba: false });
                 }
                 Err(e) => {
                     if n + 1 < intentos.len() {
@@ -2353,6 +2408,7 @@ fn registrar_salida_abierta(s: &Sesion, destino: u32, mezclador: Option<u32>, mu
     }
     s.con_datos(|d| d.salida = Some(info_salida));
     s.frecuencia_salida.store(destino as u64, Relaxed);
+    s.cuadrar_fundido_pausa();
 }
 
 impl Sesion {
@@ -2481,9 +2537,9 @@ struct Nivelador {
     eq_en_conversiones: bool,
     /// Lo que entra es la mezcla de dos pistas (0.23.0): van el limitador y el dither
     mezclando: bool,
-    /// El crossfeed cambia lo que entra (igual: limitador y dither), y el nivel que ya dice la lista de la pista
-    cruzado: Option<NivelCrossfeed>,
-    crossfeed_dicho: Option<NivelCrossfeed>,
+    /// El crossfeed o los efectos cambian lo que entra (igual: limitador y dither), y lo que ya dice la lista de la pista
+    cruzado: Option<Oido>,
+    oido_dicho: Option<Oido>,
     /// La pista pide el limitador o el dither por sí misma: no salen al acabar el EQ o la mezcla
     limitador_fijo: bool,
     dither_fijo: bool,
@@ -2518,7 +2574,7 @@ impl Nivelador {
             eq_en_conversiones: false,
             mezclando: false,
             cruzado: None,
-            crossfeed_dicho: None,
+            oido_dicho: None,
             limitador_fijo: por_remuestreo,
             dither_fijo: p.dither,
             saltar_salida: 0,
@@ -2543,7 +2599,7 @@ impl Nivelador {
         self.limitadas_reportadas = 0;
         self.pico_previo = 0.0;
         self.energia = (0.0, 0, 0);
-        self.crossfeed_dicho = None;
+        self.oido_dicho = None;
     }
 
     /// Búsqueda: el limitador trae la anticipación de la posición anterior
@@ -2571,11 +2627,13 @@ impl Nivelador {
             let limitador_eq = self.limitador.is_none() || self.limitador_por_eq;
             s.con_conversiones_de(self.token, |c| marcar_ecualizada(c, limitador_eq));
         }
-        if self.cruzado != self.crossfeed_dicho {
-            self.crossfeed_dicho = self.cruzado;
-            let nombre = self.cruzado.and_then(NivelCrossfeed::nombre);
-            s.con_remuestreo_de(self.token, |r| r.crossfeed = nombre);
+        if self.cruzado != self.oido_dicho {
+            self.oido_dicho = self.cruzado;
+            let nombre = self.cruzado.and_then(|o| o.crossfeed.nombre());
+            let efectos = self.cruzado.and_then(|o| o.efectos.describir());
             if let Some(n) = nombre { s.con_conversiones_de(self.token, |c| marcar_crossfeed(c, n)); }
+            if let Some(e) = &efectos { s.con_conversiones_de(self.token, |c| marcar_efectos(c, e)); }
+            s.con_remuestreo_de(self.token, |r| { r.crossfeed = nombre; r.efectos = efectos.clone(); });
         }
         // El EQ se encendió a mitad de la pista: el limitador entra ya. En reposo deja pasar las
         // mismas muestras, solo 1.5 ms después: este trozo escribe 1.5 ms menos, pero no se pierde
@@ -2706,6 +2764,13 @@ fn marcar_crossfeed(conversiones: &mut Vec<String>, nivel: &str) {
     ya_no_es_exacta(conversiones);
 }
 
+fn marcar_efectos(conversiones: &mut Vec<String>, efectos: &str) {
+    conversiones.retain(|c| !c.starts_with("Efectos en f64"));
+    let final_ = conversiones.iter().position(|c| c.starts_with("Float64 → ")).unwrap_or(conversiones.len());
+    conversiones.insert(final_, format!("Efectos en f64: {efectos}"));
+    ya_no_es_exacta(conversiones);
+}
+
 fn marcar_ecualizada(conversiones: &mut Vec<String>, con_limitador: bool) {
     if conversiones.iter().any(|c| c.starts_with("Ecualizador v1")) {
         return;
@@ -2731,12 +2796,12 @@ fn bufer_bajo_ms_de(codec: Option<&str>) -> u64 {
 
 /// Ecualizador v1 antes del nivelador: devuelve lo que sigue y si se alteró. Cuando aplica un
 /// perfil nuevo, su resumen queda en la foto.
-/// El crossfeed, en el lugar. Lo que devuelve va a `Nivelador::cruzado`
-fn cruzar_oidos(s: &Sesion, c: &mut Crossfeed, datos: &mut [f64]) -> Option<NivelCrossfeed> {
-    let nivel = s.nivel_crossfeed();
-    let altera = c.procesar(nivel, datos);
+/// El crossfeed y los efectos, en el lugar. Lo que devuelve va a `Nivelador::cruzado`
+fn cruzar_oidos(s: &Sesion, c: &mut Oidos, datos: &mut [f64]) -> Option<Oido> {
+    let pedido = s.oido();
+    let altera = c.procesar(pedido, datos);
     if altera { s.eq_altero_pista.store(true, Relaxed); }
-    altera.then_some(nivel)
+    altera.then_some(pedido)
 }
 
 fn ecualizar(s: &Sesion, eq: &mut crate::ecualizador::Ecualizador, datos: &mut [f64]) -> bool {
@@ -2857,7 +2922,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     // ...y el limitador suave después, en lugar de recortar en seco al pasar a 32 bits
     let mut nivelador = match p.nivelador.take() {
         Some(n) => n,
-        None => Nivelador::nuevo(p, salida.eq.altera() || salida.crossfeed.altera(s.nivel_crossfeed())),
+        None => Nivelador::nuevo(p, salida.eq.altera() || salida.oidos.altera(s.oido())),
     };
     // El limitador también puede estar por el ecualizador (sin remuestreo): que la pista lo diga
     if nivelador.limitador.is_some() {
@@ -2881,7 +2946,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     let productor = &mut salida.productor;
     let flujo = salida.flujo.as_ref();
     let eq = &mut salida.eq;
-    let crossfeed = &mut salida.crossfeed;
+    let oidos = &mut salida.oidos;
     let historial = &mut salida.historial;
     let tempo = &mut salida.tempo;
     let sonaba = &mut salida.sonaba;
@@ -2910,7 +2975,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     nivelador.rehacer_limitador();
                     // Los filtros del ecualizador también traen la posición anterior
                     eq.reiniciar();
-                    crossfeed.reiniciar(sesion.nivel_crossfeed());
+                    oidos.reiniciar(sesion.oido());
                     // Pedir al callback que tire lo que hay en el búfer y esperar a que lo haga.
                     // En reposo el callback no corre: se arranca la salida (sigue en pausa,
                     // entrega silencio) y la pausa larga vuelve a contar desde ahora.
@@ -2973,7 +3038,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
             posicion += dados;
             let ecualizado = ecualizar(&sesion, eq, datos);
             historial.agregar(datos, sesion.crossfade_ms.load(Relaxed) > 0);
-            nivelador.cruzado = cruzar_oidos(&sesion, crossfeed, datos);
+            nivelador.cruzado = cruzar_oidos(&sesion, oidos, datos);
             let trozo = nivelador.procesar(&sesion, datos, false, ecualizado);
             if !empujar(trozo, productor, &sesion, vigia, flujo, umbral) {
                 return false;
@@ -3061,7 +3126,7 @@ fn vaciar_pendiente(s: &Sesion, p: &mut PistaConfigurada, salida: &mut SalidaAbi
         return None;
     }
     let token = p.token;
-    let mut nivelador = p.nivelador.take().unwrap_or_else(|| Nivelador::nuevo(p, salida.eq.altera() || salida.crossfeed.altera(s.nivel_crossfeed())));
+    let mut nivelador = p.nivelador.take().unwrap_or_else(|| Nivelador::nuevo(p, salida.eq.altera() || salida.oidos.altera(s.oido())));
     let mut error = None;
     let mut cola = Vec::new();
     let mut vaciado = false;
@@ -3090,7 +3155,7 @@ fn vaciar_pendiente(s: &Sesion, p: &mut PistaConfigurada, salida: &mut SalidaAbi
         // El limitador guarda su anticipación (1.5 ms): se entrega también
         let ecualizado = !cola.is_empty() && ecualizar(s, &mut salida.eq, &mut cola);
         salida.historial.agregar(&cola, s.crossfade_ms.load(Relaxed) > 0);
-        nivelador.cruzado = cruzar_oidos(s, &mut salida.crossfeed, &mut cola);
+        nivelador.cruzado = cruzar_oidos(s, &mut salida.oidos, &mut cola);
         let trozo = nivelador.procesar(s, &cola, true, ecualizado);
         let frames = (trozo.datos.len() / 2) as u64;
         if vaciado {
@@ -3508,7 +3573,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             };
             // Bit-perfect: ni remuestreo ni ecualizador (si el EQ se enciende entre que la pista
             // entra al búfer y se oye, ~1 s, no se refleja aquí)
-            let bit_perfecta = nueva.convertidor.is_none() && salida.tempo.is_none() && !salida.eq.altera() && !salida.crossfeed.altera(s.nivel_crossfeed()) && nueva.remuestreo.salida_exacta != Some(false)
+            let bit_perfecta = nueva.convertidor.is_none() && salida.tempo.is_none() && !salida.eq.altera() && !salida.oidos.altera(s.oido()) && nueva.remuestreo.salida_exacta != Some(false)
                 && !nueva.remuestreo.rg_altera() && nueva.downmix.is_none();
             s.evento_pista(nueva.token, Modulo::Motor, Nivel::Info, codigo::TRANSICION_INICIADA,
                 "La pista siguiente entra al búfer sin cerrar la salida (gapless)",
@@ -3563,7 +3628,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
                 *c = Some(CortePendiente {
                     desde: t_cierre, frames_al_abrir: s.compartido.posicion_frames.load(Relaxed),
                     token: nueva.token, token_anterior: anterior.0, frecuencia_anterior,
-                    frecuencia_nueva: nueva.destino, sub_inicio, bit_perfecta: nueva.convertidor.is_none() && !salida.eq.altera() && !salida.crossfeed.altera(s.nivel_crossfeed()) && nueva.remuestreo.salida_exacta != Some(false)
+                    frecuencia_nueva: nueva.destino, sub_inicio, bit_perfecta: nueva.convertidor.is_none() && !salida.eq.altera() && !salida.oidos.altera(s.oido()) && nueva.remuestreo.salida_exacta != Some(false)
                         && !nueva.remuestreo.rg_altera() && nueva.downmix.is_none(),
                 });
             }
@@ -3652,6 +3717,7 @@ fn preparar_remuestreo(
         margen_pedido_db: None,
         limitador: None,
         crossfeed: None,
+        efectos: None,
         muestras_limitadas: 0,
         pico_previo_dbfs: None,
         ganancia: None,

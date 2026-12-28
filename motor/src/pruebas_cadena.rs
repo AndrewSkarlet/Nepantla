@@ -22,6 +22,7 @@ use crate::sesion::{correr_cadena, Fuente, Sesion};
 
 mod crossfeed;
 mod cruce;
+mod efectos;
 mod tempo;
 mod vibracion;
 mod visual;
