@@ -61,9 +61,9 @@ private val EN_LA_CARPETA = compareBy<Pair<String, Cancion>>({ Normalizacion.nor
 fun carpetasDeMusica(canciones: Collection<Cancion>): List<MemoriaConCarpetas> {
     class Nodo(val ruta: String) {
         val dentro = HashMap<String, Nodo>()
-        val canciones = ArrayList<Pair<String, Cancion>>()
+        val suyas = ArrayList<Pair<String, Cancion>>()
         fun lista(nombre: String): Carpeta = Carpeta(
-            ruta, nombre, dentro.entries.sortedBy { Normalizacion.normalizar(it.key) }.map { it.value.lista(it.key) }, canciones.sortedWith(EN_LA_CARPETA).map { it.second }
+            ruta, nombre, dentro.entries.sortedBy { Normalizacion.normalizar(it.key) }.map { it.value.lista(it.key) }, suyas.sortedWith(EN_LA_CARPETA).map { it.second }
         )
     }
     val raices = LinkedHashMap<String, Nodo>()
@@ -74,7 +74,7 @@ fun carpetasDeMusica(canciones: Collection<Cancion>): List<MemoriaConCarpetas> {
         if (partes.isEmpty()) continue
         var nodo = raices.getOrPut(memoria) { Nodo(memoria) }
         for (p in partes.dropLast(1)) nodo = nodo.dentro.getOrPut(p) { Nodo("${nodo.ruta}/$p") }
-        nodo.canciones += partes.last() to c
+        nodo.suyas += partes.last() to c
     }
     // Primero el teléfono, luego las tarjetas y al final lo demás
     fun lugar(memoria: String) = when { memoria.startsWith("/storage/emulated/") -> 0; memoria.isNotEmpty() -> 1; else -> 2 }

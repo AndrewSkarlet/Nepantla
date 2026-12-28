@@ -62,7 +62,7 @@ fun HojaTemporizador(idActual: Long?, onCerrar: () -> Unit) {
         Toast.makeText(context, "$que se pausará en ${textoMinutos(min)}", Toast.LENGTH_SHORT).show()
         onCerrar()
     }
-    HojaConTitulo("Temporizador", Temporizador.descripcion()?.let { "Activo · $it" } ?: "$que se pausa sola", onCerrar = onCerrar) {
+    HojaConTitulo("Temporizador", Temporizador.descripcion()?.let { "Activo · $it" } ?: "$que se pausa sola", onCerrar = onCerrar, completa = true) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             GrupoConectado(DE_SIEMPRE.map { it.second }, DE_SIEMPRE.indexOfFirst { it.first == puestos }, { poner(DE_SIEMPRE[it].first) }, fondoSinElegir = colorTarjeta())
             if (idActual != null) Button(

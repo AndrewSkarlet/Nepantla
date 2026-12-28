@@ -69,7 +69,7 @@ fun HojaVelocidadTono(idCancion: Long?, onCerrar: () -> Unit) {
     LaunchedEffect(ciclo) {
         sondearMientrasVisible(ciclo, 10_000, alDejarDeVerse = { MotorNepantla.pantallaEcualizador(false) }) { MotorNepantla.pantallaEcualizador(true) }
     }
-    HojaConTitulo("Velocidad y tono", onCerrar = onCerrar, abajo = 12.dp) {
+    HojaConTitulo("Velocidad y tono", onCerrar = onCerrar, completa = true, abajo = 12.dp) {
         // Con BitPerfect las muestras no se tocan: los controles se ven atenuados y no responden
         val bloqueado = AjustesAudio.bitPerfect
         if (bloqueado) {

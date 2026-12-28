@@ -136,7 +136,7 @@ private fun HojaParteDeLista(parte: ParteDeLista, sonido: SonidoDeLista, onSonid
         ParteDeLista.MEZCLA -> sonido.copy(crossfadeS = AjustesAudio.crossfadeS.takeIf { suyo })
         ParteDeLista.VOLUMEN -> sonido.copy(modoRg = AjustesAudio.modoRg.takeIf { suyo })
     })
-    HojaConTitulo(parte.titulo, subtitulo = "Solo mientras suena esta lista", onCerrar = onCerrar) {
+    HojaConTitulo(parte.titulo, subtitulo = "Solo mientras suena esta lista", onCerrar = onCerrar, completa = true) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             GrupoConectado(listOf(USAR_EL_GENERAL, "Propio de la lista"), if (propio) 1 else 0, { if ((it == 1) != propio) cambiarA(it == 1) }, fondoSinElegir = colorTarjeta())
             sonido.tempo?.takeIf { parte == ParteDeLista.TEMPO }?.let { t -> ControlesVelocidadTono(t, bloqueado = false, cambiar = { onSonido(sonido.copy(tempo = it.acotado())) }) }

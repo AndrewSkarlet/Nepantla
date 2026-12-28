@@ -156,7 +156,7 @@ fun HojaDetalles(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onAlbum:
     val c = MaterialTheme.colorScheme
     val irAlAlbum = LocalIrAlAlbum.current
     val grupos by produceState(emptyList<GrupoDeDatos>(), cancion?.id, info) { value = cancion?.let { leerDetalles(context, it, info, duracionMs) } ?: emptyList() }
-    Solapa(onCerrar) {
+    Solapa(onCerrar, completa = true) {
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, end = 8.dp)) {
                 Column(Modifier.weight(1f)) {

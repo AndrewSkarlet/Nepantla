@@ -8,6 +8,7 @@ Todas son betas de diciembre de 2026.
 
 - Radio: las estaciones pasan como tarjetas, con su dial. Se pueden marcar favoritas, y quedan a la mano las que escuchaste hace poco.
 - Audiolibros en la pestaña Radio, con su propia carpeta: cada carpeta de adentro, o cada archivo suelto, es un libro.
+- El temporizador, la velocidad y los detalles se abren completos, con su botón a la vista.
 
 ## 0.28.0
 
