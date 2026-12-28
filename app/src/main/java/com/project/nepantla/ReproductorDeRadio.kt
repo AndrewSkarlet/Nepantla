@@ -19,7 +19,7 @@ class ReproductorDeRadio : SimpleBasePlayer(Looper.getMainLooper()) {
 
     // Con la que suena aunque se acabe de quitar de la lista
     private fun estaciones(ahora: RadioAhora): List<Estacion> =
-        ahora.estacion?.let { e -> Radio.estaciones.takeIf { l -> l.any { it.id == e.id } } ?: listOf(e) }.orEmpty()
+        ahora.estacion?.let { e -> enElDial(Radio.estaciones, null).takeIf { l -> l.any { it.id == e.id } } ?: listOf(e) }.orEmpty()
 
     override fun getState(): State {
         val ahora = RadioNucleo.ahora.value

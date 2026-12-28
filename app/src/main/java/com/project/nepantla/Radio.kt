@@ -16,7 +16,7 @@ import org.json.JSONObject
 // lo dicen y se borran igual. Quien las hace sonar es RadioNucleo.
 
 data class Estacion(
-    val id: String, val nombre: String, val genero: String, val color: Color, val enlace: String, val ejemplo: Boolean = false
+    val id: String, val nombre: String, val genero: String, val color: Color, val enlace: String, val ejemplo: Boolean = false, val favorita: Boolean = false
 ) {
     val detalle: String get() = listOfNotNull(genero.ifBlank { null }, "ejemplo".takeIf { ejemplo }).joinToString(" · ").ifEmpty { "Radio" }
     val letra: String get() = nombre.take(1).uppercase()
@@ -85,7 +85,22 @@ object Radio {
         val guardadas = preferencias()?.getString(CLAVE, null)
         estaciones = guardadas?.let(::estacionesDeTexto) ?: EJEMPLOS
         if (guardadas == null) guardar(estaciones)
+        recientes = preferencias()?.getString(CLAVE_RECIENTES, null).orEmpty().split('\n').filter { it.isNotEmpty() }
     }
+
+    // Sus ids, de la última a la primera
+    var recientes by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    // La llama RadioNucleo cuando de verdad se oye
+    fun anotarEscuchada(e: Estacion) {
+        val nuevas = conReciente(recientes, e.id)
+        if (nuevas == recientes || estaciones.none { it.id == e.id }) return
+        recientes = nuevas
+        preferencias()?.edit()?.putString(CLAVE_RECIENTES, nuevas.joinToString("\n"))?.apply()
+    }
+
+    fun alternarFavorita(e: Estacion) = guardar(estaciones.map { if (it.id == e.id) it.copy(favorita = !it.favorita) else it })
 
     // Nueva, o la misma con otros datos. Una de muestra editada ya es de la persona
     fun poner(e: Estacion) {
@@ -106,12 +121,13 @@ object Radio {
 
     private fun preferencias() = contexto?.getSharedPreferences("nepantla_radio", Context.MODE_PRIVATE)
     private const val CLAVE = "estaciones"
+    private const val CLAVE_RECIENTES = "escuchadas"
 }
 
 internal fun estacionesATexto(lista: List<Estacion>): String = JSONArray().apply {
     lista.forEach {
         put(JSONObject().put("id", it.id).put("nombre", it.nombre).put("genero", it.genero).put("color", it.color.toArgb())
-            .put("enlace", it.enlace).put("ejemplo", it.ejemplo))
+            .put("enlace", it.enlace).put("ejemplo", it.ejemplo).put("favorita", it.favorita))
     }
 }.toString()
 
@@ -122,7 +138,7 @@ internal fun estacionesDeTexto(texto: String): List<Estacion>? = runCatching {
         val f = filas.optJSONObject(i) ?: return@mapNotNull null
         val id = f.optString("id").ifEmpty { return@mapNotNull null }
         val enlace = enlaceDeRadio(f.optString("enlace")) ?: return@mapNotNull null
-        Estacion(id, f.optString("nombre"), f.optString("genero"), Color(f.optInt("color", COLORES_RADIO[0].toArgb())), enlace, f.optBoolean("ejemplo"))
+        Estacion(id, f.optString("nombre"), f.optString("genero"), Color(f.optInt("color", COLORES_RADIO[0].toArgb())), enlace, f.optBoolean("ejemplo"), f.optBoolean("favorita"))
     }.distinctBy { it.id }
 }.getOrNull()
 
@@ -151,6 +167,14 @@ internal class CambioAsentado<T>(private var puesto: T) {
         return asentado
     }
 }
+
+private const val RECIENTES_MAXIMO = 10
+
+fun conReciente(recientes: List<String>, id: String): List<String> = (listOf(id) + (recientes - id)).take(RECIENTES_MAXIMO)
+
+// En el orden del dial: primero las favoritas, y cada grupo como se agregó
+fun enElDial(estaciones: List<Estacion>, genero: String?): List<Estacion> =
+    estaciones.filter { genero == null || it.genero.trim().equals(genero, ignoreCase = true) }.sortedByDescending { it.favorita }
 
 // Las estaciones que se buscan, por su nombre o su género, sin acentos. Primero las que empiezan así
 fun buscarEstaciones(estaciones: List<Estacion>, consulta: String): List<Estacion> {

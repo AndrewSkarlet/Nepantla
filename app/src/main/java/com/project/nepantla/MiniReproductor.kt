@@ -183,7 +183,7 @@ fun MiniReproductorRadio(ahora: RadioAhora, modifier: Modifier = Modifier, estad
     val estacion = Radio.estaciones.find { it.id == puesta.id } ?: puesta
     val fuente = Radio.fuente
     val cambiar = { paso: Int ->
-        val otra = estacionVecina(Radio.estaciones, estacion, paso)
+        val otra = estacionVecina(enElDial(Radio.estaciones, null), estacion, paso)
         if (otra.id != estacion.id) fuente.escuchar(otra)
     }
     MaterialTheme(colorScheme = esquemaDeEstacion(estacion)) {

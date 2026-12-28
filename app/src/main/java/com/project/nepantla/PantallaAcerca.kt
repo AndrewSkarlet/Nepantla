@@ -95,6 +95,14 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.29.0 Beta" to listOf(
+        "Marca estaciones de radio como favoritas: van primero en el dial. También verás las que escuchaste hace poco.",
+        "Escoge una carpeta para tus audiolibros. Cada carpeta de adentro, o cada archivo suelto, es un libro, y quedan aparte de tu música."
+    ),
+    "Interfaz 0.34.0" to listOf(
+        "En Radio, tus estaciones pasan como tarjetas y el dial se mueve con ellas. Si ya sonaba la radio, al soltarlo cambia de estación.",
+        "Los géneros están arriba de las estaciones, y los audiolibros tienen su lugar en la pestaña Radio."
+    ),
     "Nepantla 0.28.0 Beta" to listOf(
         "Mira tu música por carpetas: el botón está arriba, en Canciones.",
         "Ordena y filtra tus canciones por estrellas, si puntúas con ellas.",

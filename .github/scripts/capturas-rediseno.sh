@@ -62,6 +62,8 @@ tocar "Ajustes" && adb shell input swipe 540 700 540 1700 400; sleep 2
 tocar "Perfil" && { sleep 2; captura "10z-perfil"; adb shell input swipe 540 1700 540 600 400; sleep 2; captura "10z1-perfil-abajo"; adb shell input swipe 540 600 540 1700 400; sleep 2; }
 tocar "Compartir perfil" && { sleep 3; captura "10z2-perfil-historia"; tocar "Cuadrada" && tocar "Álbumes" && tocar "Tu biblioteca" && captura "10z3-perfil-cuadrada"; }
 for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
+# Parte 5: los audiolibros (5-radio y 5b, en vivo)
+tocar "Radio" && tocar "Audiolibros" && captura "10z4-audiolibros"; tocar "En vivo"; adb shell input swipe 800 700 200 700 300; sleep 2; captura "10z5-radio-dial"
 tocar "Inicio" && captura "11-inicio-sonando"
 tocar "Juntos: otros" && captura "12-juntos"; adb shell input keyevent KEYCODE_BACK; sleep 2
 tocar "Buscar en tu música" && captura "13-busqueda"

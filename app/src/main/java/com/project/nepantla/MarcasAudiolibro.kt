@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import android.content.Context
+import android.provider.DocumentsContract
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -31,6 +32,24 @@ object MarcasAudiolibro {
             if (antes.any { it in ids }) e.putStringSet(clave, antes.mudados(ids).mapTo(HashSet()) { it.toString() })
         }
         e.commit()
+    }
+
+    // ----- Las carpetas de audiolibros: el id de cada una («primary:Libros») -----
+
+    fun carpetas(context: Context): List<String> = prefs(context).getStringSet("carpetas", emptySet()).orEmpty().sorted()
+
+    // También queda entre las carpetas de música: es la que trae lo que Android no conoce
+    fun agregarCarpeta(context: Context, arbol: Uri) {
+        val id = runCatching { DocumentsContract.getTreeDocumentId(arbol) }.getOrNull() ?: return
+        CarpetasMusica.agregar(context, arbol)
+        prefs(context).edit().putStringSet("carpetas", carpetas(context).toSet() + id).apply()
+        BibliotecaCompartida.de(context).actualizar()
+    }
+
+    // Sus archivos vuelven a la música
+    fun quitarCarpeta(context: Context, id: String) {
+        prefs(context).edit().putStringSet("carpetas", carpetas(context).toSet() - id).apply()
+        BibliotecaCompartida.de(context).actualizar()
     }
 
     fun marcar(context: Context, canciones: List<Cancion>, esAudiolibro: Boolean) {

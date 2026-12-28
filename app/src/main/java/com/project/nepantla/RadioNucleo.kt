@@ -110,6 +110,7 @@ object RadioNucleo : FuenteRadio {
     private fun poner(a: RadioAhora) {
         if (estado.value == a) return
         estado.value = a
+        if (a.estado == EstadoRadio.EN_VIVO) a.estacion?.let(Radio::anotarEscuchada)
         alCambiar?.invoke()
     }
 

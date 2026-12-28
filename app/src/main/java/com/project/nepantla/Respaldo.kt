@@ -61,7 +61,7 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
     "nepantla_artistas" to deTipo(TipoAjuste.SI_NO, "portadasDeAlbum"),
     "nepantla_carpetas" to deTipo(TipoAjuste.SI_NO, "omitir_grabaciones"),
     "nepantla_analisis" to deTipo(TipoAjuste.SI_NO, "solo_cargando"),
-    "nepantla_radio" to deTipo(TipoAjuste.TEXTO, "estaciones"),
+    "nepantla_radio" to deTipo(TipoAjuste.TEXTO, "estaciones", "escuchadas"),
     COLECCIONES_NEP to deTipo(TipoAjuste.CONJUNTO, "favoritos", "no_gustan", "listas_avanzadas") +
         deTipo(TipoAjuste.TEXTO, "listas", "ordenes", "sonido_listas", "puntuar", "estrellas", "tempo_canciones"),
     // Las claves que acaban en «*» llevan detrás un id o un mes
@@ -80,6 +80,7 @@ val AJUSTES_FUERA: Map<String, String> = mapOf(
     "nepantla_artistas/datosMoviles" to "va con MusicBrainz",
     "nepantla_artistas/fotosDeInternet" to "sale a internet: se acepta en cada teléfono",
     "nepantla_carpetas/arboles" to "el permiso de Android no se puede pasar",
+    "nepantla_audiolibros/carpetas" to "el permiso de Android no se puede pasar",
     "nepantla_carpetas/solo_estas" to "sin sus carpetas, la biblioteca saldría vacía",
     "nepantla_analisis/activo" to "analizar gasta batería: se empieza a mano",
     "nepantla_temas/fuente_pruebas" to "cuántas veces no abrió la app con una fuente, en este teléfono",

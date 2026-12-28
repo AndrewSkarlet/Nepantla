@@ -298,7 +298,10 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                             }
                         )
                         Pestana.BIBLIOTECA -> PantallaBiblioteca(datosBiblioteca, acciones, colecciones)
-                        Pestana.RADIO -> PantallaRadio()
+                        Pestana.RADIO -> PantallaRadio(datosBiblioteca.audiolibros, acciones, colecciones) {
+                            EstadoUI.buscarPedido = true
+                            pestana = Pestana.BIBLIOTECA
+                        }
                         Pestana.SONIDO -> PantallaSonido()
                         Pestana.AJUSTES -> PantallaAjustes(acciones, canciones, colecciones)
                     }

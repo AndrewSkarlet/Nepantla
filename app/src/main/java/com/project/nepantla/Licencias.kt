@@ -173,7 +173,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Los datos de tu biblioteca: títulos, artistas, álbumes y letras disponibles.",
         "- El historial de reproducción, favoritos, lo que puntúas y listas de reproducción.",
         "- Tus ecualizadores, ajustes de audio y preferencias.",
-        "- Las estaciones de radio y sus enlaces.",
+        "- Las estaciones de radio y sus enlaces, y cuáles escuchaste hace poco.",
         "- Los temas que creas o abres, con el nombre de autor que les pongas y su fuente, si le agregas una. Solo salen de tu teléfono si los compartes.",
         "- El nombre y la fotografía de tu perfil, si los configuras.",
         "- Las imágenes de artistas, álbumes y otros elementos que eliges.",

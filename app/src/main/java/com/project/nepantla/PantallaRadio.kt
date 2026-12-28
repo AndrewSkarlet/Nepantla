@@ -37,6 +37,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -98,95 +99,104 @@ import androidx.compose.ui.unit.dp
 
 // ---------- Pestaña Radio ----------
 
-// Tocar una estación la pone y abre su reproductor; mantenerla o tocar ⋮ abre sus opciones
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+// En vivo (el carrusel, RadioEnVivo.kt) y Audiolibros. Los podcasts, después de la RC si Andrew quiere
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PantallaRadio() {
+fun PantallaRadio(audiolibros: List<Cancion>, acciones: AccionesReproductor, colecciones: Colecciones, onBuscar: () -> Unit) {
     val context = LocalContext.current
     remember { Radio.iniciar(context) }
+    var enLibros by rememberSaveable { mutableStateOf(false) }
+    var libroAbierto by rememberSaveable { mutableStateOf<String?>(null) }
+    var agregando by rememberSaveable { mutableStateOf(false) }
+    var anadiendo by remember { mutableStateOf<List<Cancion>?>(null) }
     val scroll = rememberScrollState()
+    val libros = remember(audiolibros) { librosDe(audiolibros, MarcasAudiolibro.carpetas(context)) }
+    AlReseleccionar { if (libroAbierto != null) libroAbierto = null else scroll.animateScrollTo(0) }
+    libros.firstOrNull { it.clave == libroAbierto }?.let { libro ->
+        AtrasEnPestana { libroAbierto = null }
+        PantallaAlbum(
+            album = nombreDeLibro(libro), pistas = libro.pistas, acciones = acciones, onAtras = { libroAbierto = null }, onAnadirALista = { anadiendo = it }, colecciones = colecciones
+        )
+        anadiendo?.let { AnadirALista(it, colecciones) { anadiendo = null } }
+        return
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).statusBarsPadding().padding(top = 24.dp, bottom = EspacioFinal)) {
+        Row(Modifier.padding(start = 20.dp, end = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Radio", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+            BotonBurbuja(R.drawable.ic_search, "Buscar en todo", onClick = onBuscar)
+            if (!enLibros) BotonBurbuja(R.drawable.ic_add, "Agregar estación") { agregando = true }
+        }
+        GrupoConectado(listOf("En vivo", "Audiolibros"), if (enLibros) 1 else 0, { enLibros = it == 1 }, Modifier.padding(horizontal = 16.dp), fondoSinElegir = colorTarjeta())
+        Spacer(Modifier.height(16.dp))
+        if (enLibros) AudiolibrosEnRadio(libros, acciones) { libroAbierto = it.clave } else EnVivo()
+    }
+    if (agregando) DialogoEstacion(null) { agregando = false }
+}
+
+// Tocar una estación la pone y abre su reproductor; mantenerla o tocar ⋮ abre sus opciones
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun EnVivo() {
     val ahora by Radio.fuente.ahora.collectAsState()
     var genero by rememberSaveable { mutableStateOf<String?>(null) }
-    var agregando by rememberSaveable { mutableStateOf(false) }
     var opcionesDe by remember { mutableStateOf<Estacion?>(null) }
     val generos = generosDe(Radio.estaciones)
     // Si se borró la última de ese género, se ven todas
     val elegido = genero?.takeIf { g -> generos.any { it.equals(g, ignoreCase = true) } }
-    val visibles = Radio.estaciones.filter { elegido == null || it.genero.trim().equals(elegido, ignoreCase = true) }
-    AlReseleccionar { scroll.animateScrollTo(0) }
-    Box(Modifier.fillMaxSize()) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(scroll)
-                .statusBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = EspacioFinal + 72.dp)
-        ) {
-            Text(
-                "Radio", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 4.dp, bottom = 20.dp)
-            )
-            Text(
-                "Tus estaciones", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
-            )
-            if (Radio.estaciones.isEmpty()) Text(
-                "Aún no tienes estaciones. Agrega una con el botón + y su enlace.", style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, end = 4.dp)
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                visibles.forEachIndexed { i, e ->
-                    val suya = ahora.de(e)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(formaEnGrupo(i, visibles.size))
-                            .background(colorTarjeta())
-                            .combinedClickable(onLongClick = { opcionesDe = e }) {
-                                ponerEstacion(e)
-                            }
-                            .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
-                    ) {
-                        LogoDeEstacion(e)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(e.nombre, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                if (suya.estado.activa) suya.sonando ?: suya.estado.texto else e.detalle, style = MaterialTheme.typography.bodyMedium,
-                                color = if (suya.estado.activa) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton({ opcionesDe = e }) {
-                            Icon(painterResource(R.drawable.ic_more_vert), "Opciones de ${e.nombre}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-            // Con un solo género no hay nada que elegir
-            if (generos.size > 1) {
-                Text(
-                    "Por género", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 6.dp)
-                )
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    generos.forEach { g ->
-                        if (g == elegido) androidx.compose.material3.Button({ genero = null }) { Text(g) }
-                        else FilledTonalButton({ genero = g }) { Text(g) }
-                    }
-                }
-            }
-        }
-        androidx.compose.material3.FloatingActionButton(
-            onClick = { agregando = true },
-            shape = androidx.compose.foundation.shape.CircleShape,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = EspacioFinal + 8.dp)
-        ) {
-            Icon(painterResource(R.drawable.ic_add), contentDescription = "Agregar estación")
+    val visibles = enElDial(Radio.estaciones, elegido)
+    if (Radio.estaciones.isEmpty()) {
+        Text(
+            "Aún no tienes estaciones. Agrega una con el botón + y su enlace.", style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp)
+        )
+        return
+    }
+    // Con un solo género no hay nada que elegir
+    if (generos.size > 1) Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        (listOf<String?>(null) + generos).forEach { g ->
+            androidx.compose.material3.FilterChip(g == elegido, { genero = g }, { Text(g ?: "Todas") }, shape = RoundedCornerShape(if (g == elegido) 20.dp else 12.dp))
         }
     }
-    if (agregando) DialogoEstacion(null) { agregando = false }
+    CarruselDeRadio(visibles, ahora) { opcionesDe = it }
+    Spacer(Modifier.height(20.dp))
+    val recientes = Radio.recientes.mapNotNull { id -> Radio.estaciones.firstOrNull { it.id == id } }
+    EscuchadasHacePoco(recientes, 16.dp)
+    Text(
+        "Tus estaciones", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 20.dp, top = if (recientes.isEmpty()) 0.dp else 22.dp, bottom = 10.dp)
+    )
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        visibles.forEachIndexed { i, e ->
+            val suya = ahora.de(e)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(formaEnGrupo(i, visibles.size))
+                    .background(colorTarjeta())
+                    .combinedClickable(onLongClick = { opcionesDe = e }) {
+                        ponerEstacion(e)
+                    }
+                    .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
+            ) {
+                LogoDeEstacion(e)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(e.nombre, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (suya.estado.activa) suya.sonando ?: suya.estado.texto else e.detalle, style = MaterialTheme.typography.bodyMedium,
+                        color = if (suya.estado.activa) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton({ opcionesDe = e }) {
+                    Icon(painterResource(R.drawable.ic_more_vert), "Opciones de ${e.nombre}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
     opcionesDe?.let { e -> OpcionesDeEstacion(e, onBorrada = {}) { opcionesDe = null } }
 }
 
@@ -262,7 +272,7 @@ private fun DialogoEstacion(estacion: Estacion?, onCerrar: () -> Unit) {
             TextButton(
                 onClick = {
                     if (valido != null) Radio.poner(
-                        Estacion(estacion?.id ?: java.util.UUID.randomUUID().toString(), nombre.trim(), genero.trim(), estacion?.color ?: colorDeEstacion(nombre), valido)
+                        Estacion(estacion?.id ?: java.util.UUID.randomUUID().toString(), nombre.trim(), genero.trim(), estacion?.color ?: colorDeEstacion(nombre), valido, favorita = estacion?.favorita == true)
                     )
                     onCerrar()
                 },

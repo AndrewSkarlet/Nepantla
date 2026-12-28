@@ -565,11 +565,12 @@ data class AjustesDeLectura(
     val soloEstas: Boolean = false,
     val omitirGrabaciones: Boolean = true,
     val marcados: Set<Long> = emptySet(),
-    val quitados: Set<Long> = emptySet()
+    val quitados: Set<Long> = emptySet(),
+    val carpetasDeLibros: List<String> = emptyList() // las de `arboles` que son de audiolibros
 ) {
     // Para saber si lo que se decidió la última vez sigue valiendo. Al cambiar las reglas de armarBiblioteca o de
     // ReglasAudiolibro hay que subir VERSION_REGLAS
-    fun firma(): String = listOf(VERSION_REGLAS, arboles, soloEstas, omitirGrabaciones, marcados.sorted(), quitados.sorted()).joinToString("|")
+    fun firma(): String = listOf(VERSION_REGLAS, arboles, soloEstas, omitirGrabaciones, marcados.sorted(), quitados.sorted(), carpetasDeLibros).joinToString("|")
 }
 
 const val VERSION_REGLAS = 2 // 2: lo recibido de otro teléfono
@@ -603,8 +604,13 @@ fun armarBiblioteca(
     val libros = android.filter { it.audiolibro }.map(aCancion)
     return separarAudiolibros(
         canciones, libros, presentes.associate { it.id to DatosDeArchivo(it.ruta, it.genero.takeIf { _ -> it.origen == OrigenArchivo.MEDIASTORE }) },
-        a.marcados, a.quitados
+        a.marcados, a.quitados, if (a.carpetasDeLibros.isEmpty()) emptySet() else presentes.filter { it.estaEnAlguna(a.carpetasDeLibros) }.mapTo(HashSet()) { it.id }
     )
+}
+
+// ¿Está en alguna de esas carpetas elegidas? MediaStore y el selector de carpetas escriben la ruta de distinta forma
+private fun FilaArchivo.estaEnAlguna(arboles: List<String>): Boolean = arboles.any { a ->
+    if (origen == OrigenArchivo.MEDIASTORE) dentroDeArbol(volumen, rutaRelativa, a) else arbol == a || ruta?.startsWith("$a/", ignoreCase = true) == true
 }
 
 // ---------- Formato para los filtros ----------
