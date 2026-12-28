@@ -123,7 +123,8 @@ fun PantallaEqCompleta(destino: DestinoEq?, onCerrar: () -> Unit) = PantallaComp
 }
 
 @Composable
-fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: Dp) {
+// `conMisAudifonos`: entra con esa hoja ya abierta (Sonido › Audífonos)
+fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: Dp, conMisAudifonos: Boolean = false) {
     val context = LocalContext.current
     val alcance = rememberCoroutineScope()
     val pista = rememberPistaEq()
@@ -162,7 +163,7 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
 
     var respuestaGlobal by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember(objetivo) { mutableStateOf<String?>(null) }
-    var hoja by remember { mutableStateOf<HojaEq?>(null) }
+    var hoja by remember { mutableStateOf(HojaEq.AUDIFONOS.takeIf { conMisAudifonos }) }
     var restableciendoTodo by remember { mutableStateOf(false) }
     var porReemplazar by remember { mutableStateOf<(() -> Unit)?>(null) }
 

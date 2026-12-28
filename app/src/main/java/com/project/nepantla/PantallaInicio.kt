@@ -112,7 +112,8 @@ fun PantallaInicio(
     porId: Map<Long, Cancion>,
     audiolibros: List<Cancion>,
     acciones: AccionesReproductor,
-    colecciones: Colecciones
+    colecciones: Colecciones,
+    onBuscar: () -> Unit
 ) {
     // Las que arma la app: al entrar, y otra vez si cambia la biblioteca o termina el análisis
     val context = LocalContext.current
@@ -123,7 +124,10 @@ fun PantallaInicio(
     var menuCancion by remember { mutableStateOf<Cancion?>(null) }
     var anadiendo by remember { mutableStateOf<List<Cancion>?>(null) }
     AtrasEnPestana(enabled = playlist != null) { playlist = null }
-    // Inicio ⇄ Perfil o una playlist (con transición suave)
+    // «Juntos» (PantallaConectar.kt): también está en Ajustes
+    var enJuntos by rememberSaveable { mutableStateOf(false) }
+    AtrasEnPestana(enabled = enJuntos) { enJuntos = false }
+    // Inicio ⇄ Perfil, Juntos o una playlist (con transición suave)
     var enPerfil by rememberSaveable { mutableStateOf(false) }
     // Guardados aquí: al volver de Perfil o de una lista, Inicio sigue donde estaba
     val estadoInicio = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -131,20 +135,22 @@ fun PantallaInicio(
     AlReseleccionar {
         when {
             enPerfil -> enPerfil = false
+            enJuntos -> enJuntos = false
             playlist != null -> playlist = null
             verTodo != null -> verTodo = null
             else -> estadoInicio.animateScrollToItem(0)
         }
     }
     AnimatedContent(
-        targetState = enPerfil to playlist,
+        targetState = Triple(enPerfil, enJuntos, playlist),
         transitionSpec = {
             (fadeIn(tween(220)) + scaleIn(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.96f)) togetherWith
                 fadeOut(tween(120))
         },
         label = "inicioPerfil"
-    ) { (perfil, abierta) ->
-        if (perfil) {
+    ) { (perfil, juntos, abierta) ->
+        if (juntos) PaginaConTitulo("Juntos", onAtras = { enJuntos = false }) { AjustesConectar() }
+        else if (perfil) {
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
                 PantallaPerfil(canciones, colecciones, onAtras = { enPerfil = false })
             }
@@ -158,7 +164,7 @@ fun PantallaInicio(
             ActualizarAlArrastrar(Modifier.fillMaxSize()) {
                 // El historial llega del disco mientras se lee la biblioteca (NepantlaApp): se espera, en vez de
                 // pintar Inicio sin él y cambiarlo enseguida
-                if (Historial.enMemoria) ContenidoInicio(canciones, audiolibros, acciones, colecciones, estadoInicio, verTodo, { verTodo = it }, onPlaylist = { playlist = it }, onPerfil = { enPerfil = true })
+                if (Historial.enMemoria) ContenidoInicio(canciones, audiolibros, acciones, colecciones, estadoInicio, verTodo, { verTodo = it }, onPlaylist = { playlist = it }, onPerfil = { enPerfil = true }, onJuntos = { enJuntos = true }, onBuscar = onBuscar)
             }
         }
     }
@@ -205,7 +211,9 @@ private fun ContenidoInicio(
     verTodo: ListaInicio?,
     onVerTodo: (ListaInicio?) -> Unit,
     onPlaylist: (String) -> Unit,
-    onPerfil: () -> Unit
+    onPerfil: () -> Unit,
+    onJuntos: () -> Unit,
+    onBuscar: () -> Unit
 ) {
     if (canciones.isEmpty() && audiolibros.isEmpty()) {
         MensajeVacio()
@@ -290,24 +298,24 @@ private fun ContenidoInicio(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 20.dp)) {
                 AvatarPerfil(52.dp, onClick = onPerfil)
                 Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    // Una sola línea: si no cabe, la letra se achica
-                    BasicText(
-                        saludo,
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = 28.sp)
-                    )
-                    Text(
-                        "${PerfilUsuario.nombre} · tu música, sin conexión",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                // Una sola línea: si no cabe, la letra se achica
+                BasicText(
+                    saludo,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 28.sp),
+                    modifier = Modifier.weight(1f)
+                )
+                if (PreferenciasVisuales.ajolote) Dibujo(AJOLOTE_FELIZ, Modifier.padding(start = 8.dp).width(44.dp))
+                Spacer(Modifier.width(8.dp))
+                // Con una selección abierta no se sale de Inicio
+                PildoraDividida(
+                    izquierda = MitadPildora(R.drawable.ic_conectar, "Juntos: otros teléfonos y modo fiesta", onClick = { if (!seleccion.activa) onJuntos() }),
+                    derecha = MitadPildora(R.drawable.ic_search, "Buscar en tu música", onClick = { if (!seleccion.activa) onBuscar() }),
+                    anchoMitad = 44.dp
+                )
             }
         }
         item(key = "mezcla") {

@@ -114,7 +114,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
 
     // Lo que pide la persona: si falta el permiso, se pide y se hace al tenerlo
     private fun conPermiso(que: () -> Unit) {
-        if (Build.VERSION.SDK_INT < 29) return avisar("Conectar teléfonos necesita Android 10 o posterior.") // TLS 1.3
+        if (Build.VERSION.SDK_INT < 29) return avisar("Juntos necesita Android 10 o posterior.") // TLS 1.3
         if (tienePermiso()) return que()
         alTenerlo = que
         pedirPermisos()

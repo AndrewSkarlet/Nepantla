@@ -162,7 +162,7 @@ class NavegacionPestanasTest {
         escena.avanzar()
         sonda.contadores.getValue(Pestana.INICIO).intValue = 3
 
-        pestana = Pestana.PLAYLIST
+        pestana = Pestana.SONIDO
         escena.avanzar()
         pestana = Pestana.BIBLIOTECA
         escena.avanzar()
@@ -245,19 +245,19 @@ class NavegacionPestanasTest {
         // último) sería el que gana
         val sonda = Sonda()
         sonda.conSubVista += Pestana.BIBLIOTECA
-        sonda.conSubVista += Pestana.PLAYLIST
+        sonda.conSubVista += Pestana.SONIDO
         val escena = Escena(this)
         escena.mostrar {
             val guardados = rememberSaveableStateHolder()
-            key(Pestana.PLAYLIST) { PestanaConEstado(guardados, Pestana.PLAYLIST, activa = true) { sonda.Contenido(Pestana.PLAYLIST) } }
+            key(Pestana.SONIDO) { PestanaConEstado(guardados, Pestana.SONIDO, activa = true) { sonda.Contenido(Pestana.SONIDO) } }
             key(Pestana.BIBLIOTECA) { PestanaConEstado(guardados, Pestana.BIBLIOTECA, activa = false) { sonda.Contenido(Pestana.BIBLIOTECA) } }
         }
         escena.avanzar()
         assertEquals(false, sonda.activas[Pestana.BIBLIOTECA])
-        assertEquals(true, sonda.activas[Pestana.PLAYLIST])
+        assertEquals(true, sonda.activas[Pestana.SONIDO])
 
         escena.anfitrion.onBackPressedDispatcher.onBackPressed()
-        assertEquals(listOf(Pestana.PLAYLIST), sonda.atrasAtendidoPor)
+        assertEquals(listOf(Pestana.SONIDO), sonda.atrasAtendidoPor)
         escena.cerrar()
     }
 
@@ -301,7 +301,7 @@ class NavegacionPestanasTest {
     @Test
     fun la_direccion_sigue_el_orden_de_la_barra() {
         assertEquals(1, direccionTransicion(Pestana.INICIO, Pestana.AJUSTES))
-        assertEquals(-1, direccionTransicion(Pestana.PLAYLIST, Pestana.BIBLIOTECA))
+        assertEquals(-1, direccionTransicion(Pestana.SONIDO, Pestana.BIBLIOTECA))
         assertEquals(0, direccionTransicion(Pestana.RADIO, Pestana.RADIO))
     }
 }

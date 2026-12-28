@@ -4,6 +4,17 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.24.0
+
+Primera parte del rediseño.
+
+- Pestaña Sonido: cómo suena de verdad la canción de ahora, los tres modos (BitperfectXMixed, BitPerfect y Automática) y todo lo del audio en un solo lugar.
+- Las listas están ahora en Biblioteca, junto a álbumes, canciones y artistas.
+- «Juntos» es el nuevo nombre de «Conectar teléfonos»: se abre desde Inicio y desde Ajustes.
+- El mini reproductor y las pestañas son una sola pieza.
+- Ajustes más corto, con un solo interruptor de opciones avanzadas.
+- El ajolote tiene branquias más definidas.
+
 ## 0.23.0
 
 - Fundido al pausar y al seguir: viene encendido, corto, y se puede alargar o apagar.

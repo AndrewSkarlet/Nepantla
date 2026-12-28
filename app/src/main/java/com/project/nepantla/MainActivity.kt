@@ -147,7 +147,7 @@ class MainActivity : ComponentActivity() {
         Depuracion.iniciar(this)
         Consumo.iniciar(this) // medidor de consumo de Nepantla Depuración
         Telefonos.iniciar(this)
-        // Si la vez anterior se cerró de golpe con el DAC tomado. El detalle queda en Audio y salida
+        // Si la vez anterior se cerró de golpe con el DAC tomado. El detalle queda en Sonido
         val cierre = UsbDac.revisarCierre(this)
         lifecycleScope.launch {
             // Primero se vuelve al modo directo, si se pidió: entonces no hay nada que avisar

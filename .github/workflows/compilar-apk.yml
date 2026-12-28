@@ -18,7 +18,7 @@ on:
       capturas:
         description: 'Además, recorrer la app con música generada y dejar capturas en el registro'
         type: choice
-        options: ['no', temas, visualizadores, video, fiesta, extensiones, reposo]
+        options: ['no', rediseno, temas, visualizadores, video, fiesta, extensiones, reposo]
         default: 'no'
       llamada:
         description: 'Además, probar que la música sigue después de una llamada de 11 minutos (tarda unos 25)'
@@ -242,7 +242,7 @@ jobs:
 
       - name: Abrirla
         env:
-          GUION: ${{ inputs.llamada && '.github/scripts/llamada-larga.sh' || inputs.capturas == 'temas' && '.github/scripts/capturas.sh' || inputs.capturas == 'visualizadores' && '.github/scripts/capturas-visualizadores.sh' || inputs.capturas == 'video' && '.github/scripts/capturas-video.sh' || inputs.capturas == 'extensiones' && '.github/scripts/capturas-extensiones.sh' || inputs.capturas == 'fiesta' && '.github/scripts/fiesta.sh' || inputs.capturas == 'reposo' && '.github/scripts/reposo-red.sh' || '' }}
+          GUION: ${{ inputs.llamada && '.github/scripts/llamada-larga.sh' || inputs.capturas == 'rediseno' && '.github/scripts/capturas-rediseno.sh' || inputs.capturas == 'temas' && '.github/scripts/capturas.sh' || inputs.capturas == 'visualizadores' && '.github/scripts/capturas-visualizadores.sh' || inputs.capturas == 'video' && '.github/scripts/capturas-video.sh' || inputs.capturas == 'extensiones' && '.github/scripts/capturas-extensiones.sh' || inputs.capturas == 'fiesta' && '.github/scripts/fiesta.sh' || inputs.capturas == 'reposo' && '.github/scripts/reposo-red.sh' || '' }}
         run: bash .github/scripts/abrir-en-emulador.sh "$(find "$RUNNER_TEMP/apk" -name '*.apk' | head -1)" "$GUION"
 
   # Solo a mano (pestaña Actions › Compilar APK › Run workflow)

@@ -187,6 +187,7 @@ fun VistaCanciones(
     }
 }
 
+// La sección «Listas» de Biblioteca (hasta la interfaz 0.28.1 era una pestaña, «Playlist»)
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VistaListas(
@@ -195,8 +196,6 @@ fun VistaListas(
     acciones: AccionesReproductor,
     onAbrir: (String) -> Unit,
     onNueva: () -> Unit,
-    onAtras: (() -> Unit)?,
-    titulo: String = "Listas",
     estado: androidx.compose.foundation.lazy.grid.LazyGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
 ) {
     val context = LocalContext.current
@@ -225,16 +224,12 @@ fun VistaListas(
     LaunchedEffect(nombres) { elegidas = elegidas.filter { it.startsWith(PREFIJO_AUTO) || it in nombres }.toSet() }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            EncabezadoConAtras(titulo, onAtras) {
-                val importar = rememberImportarLista(porId, colecciones)
-                BotonBurbuja(R.drawable.ic_file_download, "Importar .m3u8 / .m3u", onClick = importar)
-            }
             LazyVerticalGrid(
+                modifier = Modifier.fillMaxSize(),
                 state = estado,
                 columns = GridCells.Fixed(2),
                 // Abajo queda sitio para el botón flotante o para el panel de selección
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (seleccionando) 330.dp else EspacioFinal + 80.dp),
+                contentPadding = rellenoDeLista(inicio = 16.dp, fin = 16.dp, abajo = if (seleccionando) 330.dp else EspacioFinal + 80.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
@@ -269,7 +264,6 @@ fun VistaListas(
                     )
                 }
             }
-        }
         // Flotante: por encima del mini reproductor y de la barra de navegación
         androidx.compose.animation.AnimatedVisibility(
             visible = !seleccionando,
@@ -444,7 +438,7 @@ private fun rememberExportarLista(nombre: String): (List<Cancion>) -> Unit {
 
 // «Importar .m3u8 / .m3u»: crea la lista con lo que haya en la biblioteca y dice cuántas no encontró
 @Composable
-private fun rememberImportarLista(porId: Map<Long, Cancion>, colecciones: Colecciones): () -> Unit {
+internal fun rememberImportarLista(porId: Map<Long, Cancion>, colecciones: Colecciones): () -> Unit {
     val context = LocalContext.current
     val alcance = rememberCoroutineScope()
     val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

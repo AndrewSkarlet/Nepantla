@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Guion para abrir-en-emulador.sh: recorre las pantallas del rediseño (docs/ESTADO-rediseno.md) con música generada, sin tema y en claro.
+source "$(dirname "$0")/apoyo-capturas.sh"
+
+abrir_con ninguno false
+captura "1-inicio-sin-sonar"
+tocar "Sonido" && captura "2-sonido-sin-sonar"
+tocar "Biblioteca" && tocar "Canciones" && tocar "Canción número 1" && captura "3-canciones-sonando"
+tocar "Listas" && captura "4-listas"
+tocar "Favoritas" && captura "4b-lista-abierta"; adb shell input keyevent KEYCODE_BACK; sleep 2
+tocar "Radio" && captura "5-radio"
+tocar "Sonido" && captura "6-sonido"
+adb shell input swipe 540 1700 540 500 400; sleep 2; captura "7-sonido-abajo"
+for p in "Estilo" "Volumen parejo" "Cambio de canción" "Audífonos" "Mis dispositivos" "Detalles técnicos" "Ecualizador y efectos"; do
+  tocar "$p" && captura "8-$(echo "$p" | tr ' ' '-')"
+  adb shell input keyevent KEYCODE_BACK; sleep 2
+done
+tocar "Audífonos" && tocar "Mis audífonos" && captura "8b-mis-audifonos"
+for _ in 1 2 3; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
+tocar "Ajustes" && captura "9-ajustes"
+adb shell input swipe 540 1700 540 500 400; sleep 2; captura "10-ajustes-abajo"
+tocar "Inicio" && captura "11-inicio-sonando"
+tocar "Juntos: otros" && captura "12-juntos"; adb shell input keyevent KEYCODE_BACK; sleep 2
+tocar "Buscar en tu música" && captura "13-busqueda"
+abrir_con ninguno true; captura "14-inicio-claro"; tocar "Sonido" && captura "15-sonido-claro"
+abrir_con nepantlabuz false; captura "16-con-tema"
+if [ -z "$(adb shell pidof $PAQUETE)" ] || [ -n "$(adb logcat -d -b crash | grep -E "Process: $PAQUETE|>>> $PAQUETE")" ]; then
+  echo "::error::La app se cerró durante el recorrido"; adb logcat -d -b crash | tail -80; exit 1
+fi

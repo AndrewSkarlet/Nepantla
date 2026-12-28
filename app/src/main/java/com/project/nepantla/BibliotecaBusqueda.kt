@@ -368,7 +368,7 @@ fun ResultadosBusqueda(
             // Tocar abre la lista (tuya o automática); no reproduce
             val mostradas = rListas.take(5)
             itemsIndexed(mostradas, key = { _, l -> "li:" + l.clave }) { i, lista ->
-                // La misma portada que en Playlist: la imagen que le pusiste, o la de su primera canción
+                // La misma portada que en Listas: la imagen que le pusiste, o la de su primera canción
                 val propia = if (lista.automatica) null else rememberPortadaLista(lista.clave)
                 FilaTarjeta(
                     lista.titulo,

@@ -34,6 +34,7 @@ object PreferenciasBiblioteca {
         SeccionBiblioteca.ALBUMES -> ordenAlbumes
         SeccionBiblioteca.CANCIONES -> ordenCanciones
         SeccionBiblioteca.ARTISTAS -> ordenArtistas
+        SeccionBiblioteca.LISTAS -> OrdenBiblioteca() // Siempre por nombre: no se elige
     }
 
     fun fijarOrden(s: SeccionBiblioteca, o: OrdenBiblioteca) {
@@ -41,6 +42,7 @@ object PreferenciasBiblioteca {
             SeccionBiblioteca.ALBUMES -> ordenAlbumes = o
             SeccionBiblioteca.CANCIONES -> ordenCanciones = o
             SeccionBiblioteca.ARTISTAS -> ordenArtistas = o
+            SeccionBiblioteca.LISTAS -> return
         }
         prefs?.edit()?.putString("orden_" + s.name.lowercase(), o.serializar())?.apply()
     }
@@ -49,6 +51,7 @@ object PreferenciasBiblioteca {
         SeccionBiblioteca.ALBUMES -> colAlbumes
         SeccionBiblioteca.CANCIONES -> colCanciones
         SeccionBiblioteca.ARTISTAS -> colArtistas
+        SeccionBiblioteca.LISTAS -> COLUMNAS_MIN
     }
 
     fun fijarColumnas(s: SeccionBiblioteca, n: Int) {
@@ -57,6 +60,7 @@ object PreferenciasBiblioteca {
             SeccionBiblioteca.ALBUMES -> colAlbumes = v
             SeccionBiblioteca.CANCIONES -> colCanciones = v
             SeccionBiblioteca.ARTISTAS -> colArtistas = v
+            SeccionBiblioteca.LISTAS -> return
         }
         prefs?.edit()?.putInt("col_" + s.name.lowercase(), v)?.apply()
     }

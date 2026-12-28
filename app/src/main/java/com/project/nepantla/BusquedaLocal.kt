@@ -95,7 +95,7 @@ internal fun listasBuscables(
         addAll(automaticasBuscables(PlaylistsAutomaticas.listas))
         colecciones.listas.forEach { (nombre, ids) ->
             val presentes = ids.mapNotNull { porId[it] }
-            // La portada es la de la primera canción SEGÚN el orden de la lista, como en Playlist
+            // La portada es la de la primera canción SEGÚN el orden de la lista, como en Listas
             val enOrden = ordenarCanciones(presentes, colecciones.orden(nombre), extrasEnCache(ids), veces, recientes)
             add(ListaBuscable(nombre, nombre, false, presentes.size, enOrden.firstOrNull()?.id))
         }

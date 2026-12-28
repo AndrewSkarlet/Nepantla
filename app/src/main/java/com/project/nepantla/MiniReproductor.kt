@@ -120,6 +120,8 @@ fun MiniReproductor(
     acciones: AccionesReproductor,
     modifier: Modifier = Modifier,
     estadoDesenfoque: HazeState? = null,
+    // Dentro del muelle (BarraDePestanas.kt): sin tarjeta propia, con la barra abajo y más bajo
+    enMuelle: Boolean = false,
     onAbrir: () -> Unit = {}
 ) {
     val titulo = estado.titulo ?: return
@@ -133,7 +135,8 @@ fun MiniReproductor(
         onPaso = { if (it > 0) acciones.siguiente() else acciones.anterior() },
         modifier = modifier,
         estadoDesenfoque = estadoDesenfoque,
-        barraDelTema = TemasUsuario.elegido?.mini?.barra ?: BarraMiniTema.ARRIBA,
+        enMuelle = enMuelle,
+        barraDelTema = TemasUsuario.elegido?.mini?.barra ?: if (enMuelle) BarraMiniTema.ABAJO else BarraMiniTema.ARRIBA,
         barra = {
             // ----- Barra para moverse en la canción (componente compartido) -----
             BarraProgreso(
@@ -142,8 +145,8 @@ fun MiniReproductor(
                 onArrastre = { progresoArrastre = it },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 10.dp, top = 6.dp)
-                    .height(30.dp)
+                    .padding(start = 10.dp, end = 10.dp, top = if (enMuelle) 0.dp else 6.dp)
+                    .height(if (enMuelle) 24.dp else 30.dp)
             )
         },
         caratula = { Caratula(titulo, tamano = 56.dp, esquinas = 16.dp, id = estado.idPortada ?: estado.idActual) },
@@ -174,7 +177,7 @@ fun MiniReproductor(
 // La radio en el mismo lugar y con los mismos gestos. Sin barra ni tiempos: una emisión en vivo no tiene principio ni final.
 // El texto deslizado cambia de estación.
 @Composable
-fun MiniReproductorRadio(ahora: RadioAhora, modifier: Modifier = Modifier, estadoDesenfoque: HazeState? = null, onAbrir: (Estacion) -> Unit) {
+fun MiniReproductorRadio(ahora: RadioAhora, modifier: Modifier = Modifier, estadoDesenfoque: HazeState? = null, enMuelle: Boolean = false, onAbrir: (Estacion) -> Unit) {
     val puesta = ahora.estacion ?: return
     // Como está guardada ahora: pudo editarse
     val estacion = Radio.estaciones.find { it.id == puesta.id } ?: puesta
@@ -191,6 +194,7 @@ fun MiniReproductorRadio(ahora: RadioAhora, modifier: Modifier = Modifier, estad
             onPaso = cambiar,
             modifier = modifier,
             estadoDesenfoque = estadoDesenfoque,
+            enMuelle = enMuelle,
             barra = { Spacer(Modifier.height(12.dp)) },
             caratula = {
                 Box(Modifier.size(56.dp).background(estacion.color, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
@@ -291,6 +295,7 @@ private fun TarjetaMini(
     barra: @Composable () -> Unit,
     caratula: @Composable () -> Unit,
     textos: @Composable () -> Unit,
+    enMuelle: Boolean = false,
     // La radio no tiene barra: siempre como viene
     barraDelTema: BarraMiniTema = BarraMiniTema.ARRIBA,
     controles: @Composable RowScope.() -> Unit
@@ -317,7 +322,7 @@ private fun TarjetaMini(
         modifier
             .widthIn(max = 560.dp)
             .fillMaxWidth()
-            .padding(horizontal = if (pegado) 0.dp else 12.dp, vertical = if (pegado) 0.dp else 8.dp)
+            .padding(horizontal = if (pegado || enMuelle) 0.dp else 12.dp, vertical = if (pegado || enMuelle) 0.dp else 8.dp)
             .onGloballyPositioned {
                 coordsRaiz = it
                 ancho = it.size.width.coerceAtLeast(1)
@@ -383,7 +388,8 @@ private fun TarjetaMini(
     ) {
         Surface(
             color = Color.Transparent,
-            shadowElevation = 12.dp,
+            // En el muelle, la sombra y el vidrio son del muelle
+            shadowElevation = if (enMuelle) 0.dp else 12.dp,
             shape = RoundedCornerShape((delTema.esquinas ?: if (pegado) 0 else 28).dp),
             modifier = Modifier
                 .pointerInput(Unit) { detectTapGestures { onAbrirActual() } }
@@ -395,7 +401,7 @@ private fun TarjetaMini(
             }
         ) {
             Box {
-                VidrioEsmerilado(estadoDesenfoque, Modifier.matchParentSize())
+                if (!enMuelle) VidrioEsmerilado(estadoDesenfoque, Modifier.matchParentSize())
 
                 Column {
                     if (barraDelTema == BarraMiniTema.ARRIBA) barra() else Spacer(Modifier.height(if (barraDelTema == BarraMiniTema.ABAJO) 8.dp else 12.dp))

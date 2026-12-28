@@ -68,4 +68,7 @@ object EstadoUI {
 
     // Identidad del álbum que Biblioteca debe abrir (lo pide "Ir al álbum" del reproductor)
     var albumPorAbrir by mutableStateOf<String?>(null)
+
+    // La lupa de Inicio: Biblioteca abre su búsqueda al aparecer
+    var buscarPedido by mutableStateOf(false)
 }

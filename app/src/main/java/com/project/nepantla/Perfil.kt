@@ -259,8 +259,9 @@ private fun ResumenDeEscucha(canciones: List<Cancion>, periodo: Int, onPeriodo: 
     }
 }
 
+// También en Sonido › Mis dispositivos
 @Composable
-private fun MisDispositivos() {
+internal fun MisDispositivos() {
     val context = LocalContext.current
     var ayuda by remember { mutableStateOf(false) }
     var abierto by remember { mutableStateOf<String?>(null) }

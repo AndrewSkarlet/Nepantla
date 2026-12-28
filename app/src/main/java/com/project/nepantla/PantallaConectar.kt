@@ -66,7 +66,7 @@ import com.project.nepantla.red.CuadrosQr
 import com.project.nepantla.red.EstadoEnvio
 import com.project.nepantla.red.Permiso
 
-// ---------- Conectar teléfonos: la pantalla (Interfaz 1.2.0 #12) ----------
+// ---------- Juntos (antes, «Conectar teléfonos»): la pantalla (Interfaz 1.2.0 #12) ----------
 //
 // Página de Ajustes. Todo pasa por Telefonos.conexion (ConectarTelefonos.kt); mientras no esté disponible, los controles se
 // pueden probar pero solo avisan «Próximamente», y nada se inventa: ni teléfonos, ni códigos, ni cifras.

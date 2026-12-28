@@ -15,7 +15,7 @@ import kotlin.math.abs
 
 // ---------- Efectos de sonido (app 0.23.0) ----------
 //
-// Los hace Core (motor/src/efectos.rs). Fundido, balance y mono van en Audio y salida; el compresor, el sonido más abierto y la
+// Los hace Core (motor/src/efectos.rs). Fundido, balance y mono van en Sonido (Cambio de canción y Audífonos); el compresor, el sonido más abierto y la
 // reverberación, debajo del ecualizador. Con bit perfect no rige ninguno, y lo elegido se queda guardado.
 
 // Cuánto tarda en bajar al pausar y en volver al seguir. De fábrica, corto (Andrew, 27 dic 2026)
@@ -78,7 +78,7 @@ private const val SIN_EFECTOS = "No se usa mientras esté encendido bit perfect.
 
 private fun ayudaConBitPerfect(ayuda: String) = if (AjustesAudio.bitPerfect) "$SIN_EFECTOS $ayuda" else ayuda
 
-// ---------- En Audio y salida ----------
+// ---------- En las páginas de Sonido ----------
 
 @Composable
 fun FundidoAlPausar() {

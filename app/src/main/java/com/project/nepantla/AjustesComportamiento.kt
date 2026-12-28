@@ -14,7 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-// ---------- Ajustes › Comportamiento ----------
+// ---------- Ajustes › Mientras suena ----------
 
 @Composable
 internal fun AjustesComportamiento() {

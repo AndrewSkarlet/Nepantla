@@ -27,7 +27,7 @@ enum class CriterioBiblioteca(
     fun detalle(ascendente: Boolean, plural: String) = concordar(if (ascendente) asc else desc, plural)
 
     private fun concordar(texto: String, plural: String): String {
-        val genero = if (plural == pluralDe(SeccionBiblioteca.CANCIONES)) "a" else "o"
+        val genero = if (plural == pluralDe(SeccionBiblioteca.CANCIONES) || plural == pluralDe(SeccionBiblioteca.LISTAS)) "a" else "o"
         // «Los» es la excepción: su femenino es «Las»
         return texto
             .replace("L{o}s", if (genero == "a") "Las" else "Los")
@@ -65,12 +65,14 @@ fun criteriosDe(seccion: SeccionBiblioteca): List<CriterioBiblioteca> = when (se
         CriterioBiblioteca.TITULO, CriterioBiblioteca.AGREGADO, CriterioBiblioteca.CANCIONES,
         CriterioBiblioteca.DURACION, CriterioBiblioteca.ULTIMA, CriterioBiblioteca.REPRODUCCIONES
     )
+    SeccionBiblioteca.LISTAS -> emptyList()
 }
 
 fun pluralDe(seccion: SeccionBiblioteca) = when (seccion) {
     SeccionBiblioteca.ALBUMES -> "álbumes"
     SeccionBiblioteca.CANCIONES -> "canciones"
     SeccionBiblioteca.ARTISTAS -> "artistas"
+    SeccionBiblioteca.LISTAS -> "listas"
 }
 
 // Lo que se sabe de un elemento para ordenarlo

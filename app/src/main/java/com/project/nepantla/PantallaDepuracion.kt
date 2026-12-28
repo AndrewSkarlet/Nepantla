@@ -251,10 +251,10 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
             )
         }
         if (UsbDac.informe.isNotEmpty()) fila("dac") { FilaAjuste(UsbDac.informe.first(), UsbDac.informe.drop(1).joinToString("\n")) }
-        // Se enciende en un solo sitio: Audio y salida
+        // Se enciende en un solo sitio: Sonido
         fila("exclusivo") {
             FilaAjuste(
-                "Directo al DAC", UsbDac.exclusivo?.let { "$it, a ${UsbDac.resumenFormato() ?: "su formato"}" } ?: "Apagado. Se enciende en Audio y salida, con Bit perfect o BitperfectXMixed",
+                "Directo al DAC", UsbDac.exclusivo?.let { "$it, a ${UsbDac.resumenFormato() ?: "su formato"}" } ?: "Apagado. Se enciende en Sonido, con BitPerfect o BitperfectXMixed",
                 icono = R.drawable.ic_waveform
             )
         }

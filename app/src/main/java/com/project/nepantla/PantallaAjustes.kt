@@ -105,26 +105,26 @@ import kotlin.math.sin
 // ---------- Ajustes ----------
 //
 // Inicio con las secciones del diseño y una página por función; «atrás» regresa a la de la que salió. Simple esconde lo
-// que casi nadie necesita (Motor y mezcla, Temas); Avanzado lo muestra todo.
+// que casi nadie necesita (Temas, y los detalles técnicos de Sonido); «Opciones avanzadas» lo muestra todo.
+// Lo del audio vive en la pestaña Sonido (PantallaSonido.kt) desde la interfaz 0.29.0.
+
+private const val GRUPO_NEPANTLA = "Nepantla"
 
 internal enum class SeccionAjustes(
     val titulo: String, val subtitulo: String, @param:DrawableRes val icono: Int, val grupo: String?,
     val soloAvanzado: Boolean = false, val padre: SeccionAjustes? = null
 ) {
-    PERFIL("Perfil", "Tu nombre, foto y dispositivos", R.drawable.ic_artist, "Tú"),
-    AUDIO("Audio y salida", "Cómo suena y por dónde", R.drawable.ic_speaker, "Sonido"),
-    ECUALIZADOR("Ecualizador", "Ajusta el tono de tu música", R.drawable.ic_equalizer, "Sonido"),
-    MOTOR("Motor y mezcla", "Crossfade, ReplayGain, margen, DSD", R.drawable.ic_tune, "Sonido", soloAvanzado = true),
-    CONECTAR("Conectar teléfonos", "Comparte música o úsalo de control", R.drawable.ic_conectar, "Entre teléfonos"),
-    BIBLIOTECA("Biblioteca", "Carpetas y artistas", R.drawable.ic_album, "Tu app"),
+    PERFIL("Perfil", "Tu nombre, foto y dispositivos", R.drawable.ic_artist, ""),
     APARIENCIA("Apariencia", "Color, tema y portada", R.drawable.ic_grid, "Tu app"),
-    COMPORTAMIENTO("Comportamiento", "Vibrar con la música", R.drawable.ic_vibration, "Tu app"),
+    COMPORTAMIENTO("Mientras suena", "Vibrar con la música", R.drawable.ic_vibration, "Tu app"),
+    BIBLIOTECA("Biblioteca", "Carpetas y artistas", R.drawable.ic_album, "Tu app"),
+    CONECTAR("Juntos", "Otros teléfonos y modo fiesta", R.drawable.ic_conectar, "Tu app"),
     RESPALDO("Respaldo", "Guarda y restaura lo tuyo", R.drawable.ic_file_download, "Tu app"),
-    TEMAS("Temas", "Hechos por ti o por otros", R.drawable.ic_palette, "Tu app", soloAvanzado = true),
     EXTENSIONES("Extensiones", "Visualizadores y otras apps", R.drawable.ic_sparkle, "Tu app"),
-    ACERCA("Acerca de", "Versiones, ayuda y créditos", R.drawable.ic_info, "Información"),
+    TEMAS("Temas", "Hechos por ti o por otros", R.drawable.ic_palette, "Tu app", soloAvanzado = true),
+    ACERCA("Acerca de", "Versiones, ayuda y créditos", R.drawable.ic_info, GRUPO_NEPANTLA),
     // Solo se ve si se activó (Depuracion.kt)
-    DEPURACION("Nepantla Depuración", "El motor en vivo, consola y grabación", R.drawable.ic_stats, "Información"),
+    DEPURACION("Nepantla Depuración", "El motor en vivo, consola y grabación", R.drawable.ic_stats, GRUPO_NEPANTLA),
 
     // Páginas dentro de otra
     ANALIZADOR("Analizar mi música", "Archivos dañados, ritmo y tono", R.drawable.ic_analyze, null, padre = BIBLIOTECA),
@@ -139,7 +139,7 @@ internal enum class SeccionAjustes(
     val nivel: Int get() = if (padre == null) 1 else 1 + padre.nivel
 }
 
-// Lo que se ve en el inicio, en orden: título del grupo y sus filas
+// Lo que se ve en el inicio, en orden: título del grupo (vacío: sin título) y sus filas
 internal fun gruposDeAjustes(avanzado: Boolean, depuracion: Boolean): List<Pair<String, List<SeccionAjustes>>> =
     SeccionAjustes.entries
         .filter { it.grupo != null && (avanzado || !it.soloAvanzado) && (depuracion || it != SeccionAjustes.DEPURACION) }
@@ -171,8 +171,6 @@ fun PantallaAjustes(
             Box(Modifier.fillMaxSize()) { PantallaPerfil(canciones, colecciones, onAtras = { abierta = null }) }
             return@AnimatedContent
         }
-        // Lleva su interruptor en el encabezado
-        if (seccion == SeccionAjustes.ECUALIZADOR) { PantallaEcualizador(null, onAtras = { abierta = null }, espacioFinal = EspacioFinal); return@AnimatedContent }
         // Con scroll: el mini reproductor y la barra de pestañas ya no tapan las últimas opciones
         Column(
             Modifier
@@ -197,8 +195,6 @@ fun PantallaAjustes(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 when (seccion) {
                     null -> InicioDeAjustes { abierta = it }
-                    SeccionAjustes.AUDIO -> AjustesAudioPestana()
-                    SeccionAjustes.MOTOR -> AjustesMotor()
                     SeccionAjustes.CONECTAR -> AjustesConectar()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia { abierta = SeccionAjustes.TEMAS }
                     SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones) { abierta = SeccionAjustes.ANALIZADOR }
@@ -215,7 +211,7 @@ fun PantallaAjustes(
                     SeccionAjustes.TEMAS -> AjustesTemas()
                     SeccionAjustes.EXTENSIONES -> AjustesExtensiones()
                     SeccionAjustes.DEPURACION -> AjustesDepuracion { abierta = null }
-                    SeccionAjustes.PERFIL, SeccionAjustes.ECUALIZADOR -> {}
+                    SeccionAjustes.PERFIL -> {}
                 }
             }
         }
@@ -227,38 +223,26 @@ private fun InicioDeAjustes(onAbrir: (SeccionAjustes) -> Unit) {
     val context = LocalContext.current
     val avanzado = AjustesAudio.modoAudio == ModoAudio.AVANZADO
     var preguntando by remember { mutableStateOf(false) }
-    // Avanzado es también el modo de salida Avanzado. Al volver a Simple se conserva lo elegido
-    GrupoConectado(
-        opciones = listOf("Simple", "Avanzado"),
-        seleccion = if (avanzado) 1 else 0,
-        onSeleccion = {
-            if (it == 0) { if (avanzado) AjustesAudio.cambiarModoAudio(AjustesAudio.modoAlSalirDeAvanzado()) }
-            else if (!avanzado) { if (PreferenciasVisuales.aceptoAvanzado) AjustesAudio.cambiarModoAudio(ModoAudio.AVANZADO) else preguntando = true }
-        },
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
-    )
-    TarjetaAjolote(
-        if (avanzado) AJOLOTE_FELIZ else AJOLOTE_TRABAJA,
-        if (avanzado) "Ahora ves todo" else "Yo me encargo de lo difícil",
-        if (avanzado) "Cambia con calma; se puede restaurar." else "Tú solo pon tu música.", enFila = true, anchoDibujo = 112.dp
-    )
     gruposDeAjustes(avanzado, Depuracion.activa).forEach { (grupo, secciones) ->
-        TituloSeccion(grupo)
+        if (grupo.isNotEmpty()) TituloSeccion(grupo)
+        if (grupo == GRUPO_NEPANTLA) GrupoDeFilas {
+            fila("avanzadas") {
+                // Avanzado es también el modo de salida Avanzado. Al apagarlo se conserva lo elegido
+                FilaInterruptor("Opciones avanzadas", "Una vez, para toda la app. Muestra los detalles técnicos y los temas", avanzado, icono = R.drawable.ic_tune) {
+                    if (!it) AjustesAudio.cambiarModoAudio(AjustesAudio.modoAlSalirDeAvanzado())
+                    else if (PreferenciasVisuales.aceptoAvanzado) AjustesAudio.cambiarModoAudio(ModoAudio.AVANZADO)
+                    else preguntando = true
+                }
+            }
+        }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             secciones.forEachIndexed { i, s ->
-                key(s) {
-                    val subtitulo = when {
-                        s == SeccionAjustes.PERFIL -> PerfilUsuario.nombre
-                        s == SeccionAjustes.AUDIO && avanzado -> "Remuestreo, formato y ruta"
-                        else -> s.subtitulo
-                    }
-                    TarjetaSeccion(s, subtitulo, i, secciones.size) { onAbrir(s) }
-                }
+                key(s) { TarjetaSeccion(s, if (s == SeccionAjustes.PERFIL) PerfilUsuario.nombre else s.subtitulo, i, secciones.size) { onAbrir(s) } }
             }
         }
     }
     if (preguntando) DialogoPregunta(
-        "¿Activar modo Avanzado?", "Vas a modificar parámetros de la reproducción y el comportamiento del motor, bajo tu propio riesgo.",
+        "¿Activar las opciones avanzadas?", "Vas a modificar parámetros de la reproducción y el comportamiento del motor, bajo tu propio riesgo.",
         "Entiendo, continuar", "Mejor no", onRechazar = { preguntando = false }
     ) {
         preguntando = false

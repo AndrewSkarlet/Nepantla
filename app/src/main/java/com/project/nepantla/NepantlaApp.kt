@@ -98,15 +98,15 @@ import kotlin.math.sin
 import androidx.lifecycle.compose.LifecycleStartEffect
 
 
-// Estructura de la app: pestañas (Inicio, Biblioteca, Radio, Playlist, Ajustes) que se eligen
-// en la barra de navegación (con íconos animados), y el mini reproductor flotante.
+// Estructura de la app: pestañas (Inicio, Biblioteca, Radio, Sonido, Ajustes) que se eligen en la barra de
+// navegación (con íconos animados), y el mini reproductor, los dos en una sola pieza (BarraDePestanas.kt).
 // Solo la pestaña elegida está compuesta; el estado de las demás se guarda (NavegacionPestanas.kt).
 
 enum class Pestana(val titulo: String) {
     INICIO("Inicio"),
     BIBLIOTECA("Biblioteca"),
     RADIO("Radio"),
-    PLAYLIST("Playlist"),
+    SONIDO("Sonido"),
     AJUSTES("Ajustes")
 }
 
@@ -139,6 +139,9 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     // La radio ocupa el lugar de la música en el mini reproductor hasta que se quita
     val radio by Radio.fuente.ahora.collectAsState()
     val hayMini = estado.titulo != null || radio.enMini
+    // Una sola pieza abajo, salvo que un tema quiera las dos aparte. En el muelle, `altoBarra` ya cuenta el mini
+    val enMuelle = usaMuelle(TemasUsuario.elegido)
+    val altoAbajo = altoBarra + if (hayMini && !enMuelle) altoMini else 0
     // «Establecer EQ para esta canción», desde cualquier menú
     var eqDeCancion by remember { mutableStateOf<Cancion?>(null) }
     // Desde la notificación: abre el reproductor principal (si hay algo sonando)
@@ -250,9 +253,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         // El contenido ocupa TODA la pantalla: las listas pasan por detrás del mini
         // reproductor y de la barra de pestañas (y dejan espacio al final para verse completas).
         val densidad = LocalDensity.current
-        val espacioInferior = with(densidad) {
-            (altoBarra + if (hayMini) altoMini else 0).toDp()
-        } + 12.dp
+        val espacioInferior = with(densidad) { altoAbajo.toDp() } + 12.dp
         Box(
             Modifier
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
@@ -287,11 +288,15 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                             porId = datosBiblioteca.porId,
                             audiolibros = datosBiblioteca.audiolibros,
                             acciones = acciones,
-                            colecciones = colecciones
+                            colecciones = colecciones,
+                            onBuscar = {
+                                EstadoUI.buscarPedido = true
+                                pestana = Pestana.BIBLIOTECA
+                            }
                         )
                         Pestana.BIBLIOTECA -> PantallaBiblioteca(datosBiblioteca, acciones, colecciones)
                         Pestana.RADIO -> PantallaRadio()
-                        Pestana.PLAYLIST -> PantallaPlaylist(datosBiblioteca.porId, acciones, colecciones)
+                        Pestana.SONIDO -> PantallaSonido()
                         Pestana.AJUSTES -> PantallaAjustes(acciones, canciones, colecciones)
                     }
                 }
@@ -304,142 +309,35 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             // También con el reproductor principal abierto: queda tapado por completo y
             // así no se calcula el blur del vidrio (Haze) detrás de él
             val ocultarBarras = EstadoUI.seleccionActiva || (reproductorAbierto && estado.titulo != null) || EstadoUI.estacionAbierta != null
+            val elMini: @Composable (Modifier) -> Unit = { m ->
+                if (radio.enMini) MiniReproductorRadio(radio, m, estadoDesenfoque, enMuelle) { EstadoUI.estacionAbierta = it }
+                else MiniReproductor(
+                    estado = estado, acciones = acciones, estadoDesenfoque = estadoDesenfoque, modifier = m, enMuelle = enMuelle, onAbrir = { reproductorAbierto = true }
+                )
+            }
             AnimatedVisibility(
                 visible = !ocultarBarras,
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
-                val lugar = Modifier
-                    .padding(bottom = with(densidad) { altoBarra.toDp() })
-                    .onSizeChanged { altoMini = it.height }
-                if (radio.enMini) MiniReproductorRadio(radio, lugar, estadoDesenfoque) { EstadoUI.estacionAbierta = it }
-                else MiniReproductor(
-                    estado = estado,
-                    acciones = acciones,
-                    estadoDesenfoque = estadoDesenfoque,
-                    modifier = lugar,
-                    onAbrir = { reproductorAbierto = true }
-                )
+                // `altoBarra` cuenta también los bordes de abajo
+                val medida = Modifier.onSizeChanged { altoBarra = it.height }
+                if (enMuelle) Muelle(pestana, { pestana = it }, estadoDesenfoque, hayMini, medida) { elMini(Modifier) }
+                else Box(contentAlignment = Alignment.BottomCenter) {
+                    elMini(Modifier.padding(bottom = with(densidad) { altoBarra.toDp() }).onSizeChanged { altoMini = it.height })
+                    BarraDePestanas(pestana, { pestana = it }, estadoDesenfoque, medida)
+                }
             }
 
             // Mientras llega la música de otro teléfono, o se le maneja (ConectarTelefonos.kt)
             if (!ocultarBarras) Column(
                 Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp)
-                    .padding(bottom = with(densidad) { (altoBarra + if (hayMini) altoMini else 0).toDp() } + 6.dp),
+                    .padding(bottom = with(densidad) { altoAbajo.toDp() } + 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 AvisoSincronizando(telefonos.sincronizacion)
                 telefonos.controlando?.let { t -> AvisoControlando(t.nombre) { Telefonos.conexion.dejarDeControlar() } }
-            }
-
-            // Barra de pestañas de vidrio: desenfoca en tiempo real lo que pasa por
-            // detrás (mismo efecto que el mini reproductor). Su padding interno de
-            // navigationBars evita que los íconos choquen con la barra de gestos.
-            AnimatedVisibility(
-                visible = !ocultarBarras,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-            val delTema = TemasUsuario.elegido?.navegacion ?: NavegacionTema()
-            val flotante = delTema.estilo == EstiloNavegacionTema.FLOTANTE
-            val conEtiquetas = delTema.etiquetas != false
-            NavigationBar(
-                containerColor = Color.Transparent,
-                tonalElevation = 0.dp,
-                windowInsets = if (flotante) WindowInsets(0) else WindowInsets.navigationBars,
-                modifier = Modifier
-                    .onSizeChanged { altoBarra = it.height }
-                    .then(
-                        if (flotante) Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).widthIn(max = 560.dp).height(68.dp).clip(CircleShape)
-                        else Modifier
-                    )
-                    .vidrioEsmerilado(estadoDesenfoque)
-            ) {
-                Pestana.entries.forEach { p ->
-                    val seleccionado = pestana == p
-
-                    val escalaTexto by animateFloatAsState(
-                        targetValue = if (seleccionado) 1.08f else 1.0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        ),
-                        label = "escalaTexto"
-                    )
-
-                    val colorTexto by animateColorAsState(
-                        targetValue = if (seleccionado) {
-                            tintaDelTema(delTema.color)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        animationSpec = tween(durationMillis = 220),
-                        label = "colorTexto"
-                    )
-
-                    val colorIcono by animateColorAsState(
-                        targetValue = if (seleccionado) {
-                            tintaDelTema(delTema.color)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        animationSpec = tween(durationMillis = 220),
-                        label = "colorIcono"
-                    )
-
-                    NavigationBarItem(
-                        selected = seleccionado,
-                        onClick = { if (pestana == p) EstadoUI.reseleccion++ else pestana = p },
-                        colors = NavigationBarItemDefaults.colors(
-                            // Tono neutro translúcido: no choca con el color de ningún álbum
-                            indicatorColor = if (delTema.indicador == false) Color.Transparent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-                        ),
-                        // Sin su nombre a la vista, TalkBack lo sigue diciendo
-                        modifier = if (conEtiquetas) Modifier else Modifier.semantics { contentDescription = p.titulo },
-                        icon = {
-                            when (p) {
-                                Pestana.INICIO -> IconoInicioAnimado(
-                                    seleccionado = seleccionado,
-                                    color = colorIcono,
-                                    colorPuerta = MaterialTheme.colorScheme.secondaryContainer
-                                )
-                                Pestana.BIBLIOTECA -> IconoBibliotecaAnimado(
-                                    seleccionado = seleccionado,
-                                    color = colorIcono
-                                )
-                                Pestana.RADIO -> IconoRadioAnimado(
-                                    seleccionado = seleccionado,
-                                    color = colorIcono
-                                )
-                                Pestana.PLAYLIST -> IconoPlaylistAnimado(
-                                    seleccionado = seleccionado,
-                                    color = colorIcono
-                                )
-                                Pestana.AJUSTES -> IconoAjustesAnimado(
-                                    seleccionado = seleccionado,
-                                    color = colorIcono
-                                )
-                            }
-                        },
-                        label = if (!conEtiquetas) null else {
-                            {
-                            Text(
-                                text = p.titulo,
-                                color = colorTexto,
-                                fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                modifier = Modifier.graphicsLayer(
-                                    scaleX = escalaTexto,
-                                    scaleY = escalaTexto
-                                )
-                            )
-                            }
-                        }
-                    )
-                }
-            }
             }
 
             CapaFiesta()

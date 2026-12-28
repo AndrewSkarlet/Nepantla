@@ -20,7 +20,7 @@ if [ "${ANIMADA:-no}" != si ]; then
 fi
 abrir_con ninguno false
 tocar "Biblioteca" && tocar "Canciones" && tocar "Canción número 1"
-tocar "Ajustes" && tocar "Conectar teléfonos" && tocar "Modo fiesta" && captura "fiesta-1-pestana"
+tocar "Ajustes" && tocar "Juntos" && tocar "Modo fiesta" && captura "fiesta-1-pestana"
 tocar "Empezar una fiesta"; sleep 4; captura "fiesta-2-empieza"
 CODIGO=""
 for _ in 1 2 3 4 5 6 7 8; do ver && CODIGO=$(grep -oE 'Código [0-9]( [0-9]){5}' "$SALIDA/v.xml" | tr -cd '0-9'); [ -n "$CODIGO" ] && break; sleep 1; done

@@ -95,6 +95,17 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.24.0 Beta" to listOf(
+        "Pestaña Sonido: arriba ves cómo suena de verdad la canción de ahora, y abajo eliges BitperfectXMixed, BitPerfect o Automática. Ahí están también el ecualizador, el volumen parejo y todo lo que estaba en Audio y salida y en Motor y mezcla.",
+        "Tus listas están ahora en Biblioteca, junto a álbumes, canciones y artistas.",
+        "«Conectar teléfonos» se llama «Juntos», y se abre desde Inicio y desde Ajustes.",
+        "La lupa de Inicio busca en toda tu música."
+    ),
+    "Interfaz 0.29.0" to listOf(
+        "El mini reproductor y las pestañas son una sola pieza. Un tema que pide los suyos los conserva aparte.",
+        "Ajustes más corto, y un solo interruptor de «Opciones avanzadas» para toda la app.",
+        "El ajolote y su familia, con las branquias más definidas."
+    ),
     "Interfaz 0.28.1" to listOf("«Tu imagen»: vuelven las chispas de antes, con menos en pantalla, y la letra va al centro."),
     "Nepantla 0.23.0 Beta" to listOf(
         "Al pausar, la música baja suave y al seguir vuelve igual. Se cambia o se apaga en Ajustes › Audio y salida. La radio todavía se corta de golpe.",

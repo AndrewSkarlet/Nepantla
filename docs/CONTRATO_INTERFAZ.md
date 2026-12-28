@@ -361,7 +361,7 @@ Qué muestra hoy, en Sonido → Remuestreo:
 
 ## #5 · Modos de salida y pestaña «Audio»
 
-Pestaña nueva **Ajustes → Audio** (`PestanaAudio.kt`), funcional y **temporal, sin diseño**. El
+Desde la interfaz 0.29.0 está en la pestaña **Sonido** (`PantallaSonido.kt` y `PaginasDeSonido.kt`). El
 remuestreo sale de Ajustes → Sonido y la fila temporal de #2 desaparece.
 
 ### Modo de salida
@@ -798,7 +798,7 @@ D (conexión en la app).
   la vista (`acciones.playlist`; null = no es una playlist).
 - `acciones.desdePlaylist(clave)` → las mismas acciones con lo que se reproduzca **o encole**
   marcado como venido de esa playlist (agregar a la fila desde una playlist cuenta).
-- Ya lo usan: la vista de una playlist (`VistaDeLista`, en Biblioteca y en la pestaña Playlist),
+- Ya lo usan: la vista de una playlist (`VistaDeLista`, en Biblioteca y en Inicio),
   el menú de una canción abierto desde ella, y reproducir / encolar **una** lista seleccionada en
   la cuadrícula de listas (con varias seleccionadas: sin origen).
 - La clave es la de la playlist: su nombre, o la de Favoritas / Más escuchadas.

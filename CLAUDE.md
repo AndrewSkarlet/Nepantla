@@ -8,6 +8,7 @@ Aquí van solo las reglas que no cambian. **Lo que está en marcha se dice en lo
 - Candado, ∞, playlists automáticas y hojas `.cue`: [docs/ESTADO-funciones.md](docs/ESTADO-funciones.md)
 - PlaylistDJ, la consola de DJ (experimento): [docs/ESTADO-dj.md](docs/ESTADO-dj.md)
 - Extensiones (visualizadores y apps aparte): [docs/ESTADO-extensiones.md](docs/ESTADO-extensiones.md)
+- Rediseño de la app, por partes: [docs/ESTADO-rediseno.md](docs/ESTADO-rediseno.md)
 - Temas hechos por la gente (`.neptema`): [docs/ESTADO-temas.md](docs/ESTADO-temas.md)
 - Versiones: qué número sube con cada cambio: [docs/ESTADO-versiones.md](docs/ESTADO-versiones.md)
 - DSP en 64 bits, EQ de 12 bandas, crossfeed y dither: [docs/ESTADO-dsp.md](docs/ESTADO-dsp.md)

@@ -1,6 +1,6 @@
 package com.project.nepantla
 
-// ---------- Ajustes › Audio › Simple: cómo suena, sin tecnicismos (Interfaz 1.2.0 #17) ----------
+// ---------- Sonido › Estilo: cómo suena, sin tecnicismos (Interfaz 1.2.0 #17) ----------
 //
 // Cada estilo es una forma de remuestrear. Exacto es el modo Automático; los otros dos, el Manual con lo suyo puesto.
 // Si la canción ya viene a la frecuencia de la salida, no se remuestrea y los tres suenan igual.
