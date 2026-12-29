@@ -42,7 +42,9 @@ object RespaldosNep {
     private fun imagenesDeAqui(c: Context): Map<String, () -> InputStream> = buildMap {
         PerfilUsuario.archivoFoto(c).let { f -> if (f.isFile) put("imagenes/perfil.jpg") { f.inputStream() } }
         for ((nombre, dir) in carpetasDeImagenes(c)) for (f in dir.listFiles().orEmpty()) if (f.isFile) put("imagenes/$nombre/${f.name}") { f.inputStream() }
-        for (h in TemasUsuario.guardados.mapNotNullTo(HashSet()) { it.fuente }) FuentesTema.archivo(h)?.let { f -> put("fuentes/${f.name}") { f.inputStream() } }
+        // Leídos de lo guardado y no de TemasUsuario: el respaldo automático corre también con la app sin abrir
+        val temas = TemasUsuario.leerGuardados(c.getSharedPreferences("nepantla_temas", Context.MODE_PRIVATE).getString("guardados", null))
+        for (h in temas.mapNotNullTo(HashSet()) { it.fuente }) File(FuentesTema.carpeta(c), "$h.ttf").let { f -> if (f.isFile) put("fuentes/${f.name}") { f.inputStream() } }
     }
 
     // La biblioteca de aquí: sus canciones y las pistas de sus discos

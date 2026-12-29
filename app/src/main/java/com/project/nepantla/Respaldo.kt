@@ -59,7 +59,7 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
     "nepantla_biblioteca" to deTipo(TipoAjuste.TEXTO, "orden_albumes", "orden_canciones", "orden_artistas") +
         deTipo(TipoAjuste.ENTERO, "col_albumes", "col_canciones", "col_artistas"),
     "nepantla_artistas" to deTipo(TipoAjuste.SI_NO, "portadasDeAlbum"),
-    "nepantla_carpetas" to deTipo(TipoAjuste.SI_NO, "omitir_grabaciones"),
+    "nepantla_carpetas" to deTipo(TipoAjuste.SI_NO, "omitir_grabaciones", "portada_de_carpeta"),
     "nepantla_analisis" to deTipo(TipoAjuste.SI_NO, "solo_cargando"),
     "nepantla_radio" to deTipo(TipoAjuste.TEXTO, "estaciones", "escuchadas"),
     COLECCIONES_NEP to deTipo(TipoAjuste.CONJUNTO, "favoritos", "no_gustan", "listas_avanzadas") +
@@ -84,6 +84,7 @@ val AJUSTES_FUERA: Map<String, String> = mapOf(
     "nepantla_carpetas/solo_estas" to "sin sus carpetas, la biblioteca saldría vacía",
     "nepantla_analisis/activo" to "analizar gasta batería: se empieza a mano",
     "nepantla_temas/fuente_pruebas" to "cuántas veces no abrió la app con una fuente, en este teléfono",
+    "nepantla_respaldo/*" to "la carpeta del respaldo automático es de este teléfono",
     "nepantla_red/*" to "la llave de los teléfonos emparejados no sale del teléfono",
     "nepantla_depuracion/*" to "diagnóstico",
     "nepantla_consumo/*" to "diagnóstico",

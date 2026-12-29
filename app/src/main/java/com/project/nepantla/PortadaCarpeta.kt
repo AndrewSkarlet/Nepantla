@@ -29,6 +29,10 @@ fun elegirPortadaDeCarpeta(nombres: List<String>): String? {
     return nombres.filter { !it.startsWith(".") }.mapNotNull { n -> rango(n)?.let { n to it } }.minByOrNull { it.second }?.first
 }
 
+// Cuál se busca primero, si la de la carpeta o la que trae la canción. La otra solo se lee si falta esa
+fun <T : Any> primeraPortada(carpetaPrimero: Boolean, deCarpeta: () -> T?, delArchivo: () -> T?): T? =
+    if (carpetaPrimero) deCarpeta() ?: delArchivo() else delArchivo() ?: deCarpeta()
+
 // ----- Un disco en un solo archivo -----
 //
 // La ISO de un SACD nunca trae portada, y la imagen que la acompaña casi nunca se llama «cover»: «Artista - Álbum.jpg», o dentro de

@@ -44,6 +44,7 @@ internal fun AjustesBiblioteca(canciones: List<Cancion>, colecciones: Coleccione
     var carpetas by remember { mutableStateOf(CarpetasMusica.lista(context)) }
     var solo by remember { mutableStateOf(CarpetasMusica.soloEstas(context)) }
     var omitir by remember { mutableStateOf(CarpetasMusica.omitirGrabaciones(context)) }
+    var deCarpeta by remember { mutableStateOf(CarpetasMusica.portadaDeCarpeta(context)) }
     val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { arbol ->
         if (arbol != null) {
             CarpetasMusica.agregar(context, arbol)
@@ -102,6 +103,22 @@ internal fun AjustesBiblioteca(canciones: List<Cancion>, colecciones: Coleccione
                 CarpetasMusica.fijarOmitirGrabaciones(context, it)
                 BibliotecaCompartida.de(context).actualizar()
             }
+        }
+        fila("portada") {
+            FilaInterruptor(
+                "Preferir la imagen de la carpeta",
+                if (deCarpeta) "Primero cover.jpg, folder.jpg o front.jpg de su carpeta; si no hay, la que trae la canción"
+                else "Manda la imagen que trae cada canción. La de su carpeta solo se usa si no trae",
+                deCarpeta, icono = R.drawable.ic_folder
+            ) {
+                deCarpeta = it
+                CarpetasMusica.fijarPortadaDeCarpeta(context, it)
+                Caratulas.olvidarTodo()
+            }
+        }
+        // Con el permiso de audio, Android no enseña las imágenes que hay junto a la música
+        if (deCarpeta && carpetas.isEmpty()) fila("portada-aviso") {
+            FilaAjuste("Falta elegir tu carpeta", "Android solo deja ver las imágenes que están dentro de una carpeta elegida arriba, en «Carpetas de música»", icono = R.drawable.ic_info)
         }
     }
     AjustesDeArtistas(canciones)

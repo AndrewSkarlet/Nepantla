@@ -40,3 +40,5 @@ Andrew aprobó empezarlo el 28 de diciembre de 2026, sobre unas maquetas. Va por
 - Un tema que dice el estilo de su mini reproductor o de su barra los conserva separados, como antes.
 - El cuadro de Inicio lleva «Mezcla de hoy» y hasta cuatro de las que se arman solas, que cada día empiezan por otra. El botón de mezclar toda la biblioteca se quitó de ahí: está en Biblioteca › Canciones.
 - De noche, una opción sin elegir es un velo claro sobre lo que tenga debajo, no otra superficie: así se ve también con la portada detrás y en negro AMOLED (`OpcionesDeNocheTest`).
+- Imagen de la carpeta (`CarpetasMusica.portadaDeCarpeta`): apagado, como hoy: manda la que trae la canción y la de su carpeta es el respaldo. Encendido, al revés. Android solo deja ver las imágenes de las carpetas elegidas en Ajustes, y la app lo dice.
+- Respaldo automático (`RespaldoAutomatico.kt`): apagado de fábrica; cada día, semana o mes; conserva 3, 5 o 10 y solo borra los que hizo él. Sin permiso nuevo: tras reiniciar el teléfono sigue al abrir la app. Escogió Claude los tiempos y los números.

@@ -103,6 +103,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- El respaldo automático, si se enciende -->
+        <service
+            android:name=".TrabajoRespaldo"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Conectar teléfonos: solo mientras está encendido -->
         <service
             android:name=".red.ServicioRed"

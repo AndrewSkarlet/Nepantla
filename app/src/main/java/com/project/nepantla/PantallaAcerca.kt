@@ -103,6 +103,8 @@ val NOVEDADES = listOf(
     ),
     "Nepantla 0.30.0 Beta" to listOf(
         "Si puntúas con estrellas, solo las de 5 son favoritas. Las de 4 tienen su propia lista, Preferentes, debajo de Favoritas.",
+        "Respaldo automático cada día, cada semana o cada mes, en la carpeta que escojas. Conserva los últimos 3, 5 o 10. Viene apagado: está en Ajustes › Respaldo.",
+        "En Ajustes › Biblioteca, «Preferir la imagen de la carpeta» pone cover.jpg o folder.jpg antes que la que trae la canción.",
         "El temporizador ya no se quita ni pausa la música si controlas otro teléfono y escoges otro álbum, y cuenta también los minutos que el teléfono pasó dormido.",
         "En Android 10, borrar varias canciones no se queda a medias si Android cierra la pantalla mientras pregunta."
     ),

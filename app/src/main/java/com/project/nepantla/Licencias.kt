@@ -268,7 +268,8 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
     ),
     "Respaldos .nep" to listOf(
         "Puedes guardar un archivo .nep con tus ajustes, ecualizadores, favoritos, puntuaciones, velocidades por canción, listas, historial, estaciones de radio, perfil e imágenes elegidas.",
-        "Solo se crea cuando tú lo pides, en el lugar que eliges. Nepantla no lo envía a nadie.",
+        "Se crea cuando tú lo pides o, si enciendes el respaldo automático, cada cierto tiempo, y siempre en el lugar que eliges. Nepantla no lo envía a nadie; si escoges una carpeta que otra app sube a internet, esa app sí puede hacerlo.",
+        "El respaldo automático viene apagado. Conserva los últimos que indiques y borra los más antiguos de los que él mismo creó. Los que guardas tú no los toca.",
         "El archivo no va cifrado. Incluye los nombres y las carpetas de las canciones que aparecen en tus listas, favoritos e historial, y los nombres de los dispositivos de audio con ecualizador propio.",
         "No incluye tus archivos de música ni los dispositivos vinculados.",
         "Al restaurar, Nepantla conserva en tu teléfono una copia de lo que tenías, para que puedas deshacerlo."

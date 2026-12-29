@@ -147,6 +147,8 @@ class MainActivity : ComponentActivity() {
         Depuracion.iniciar(this)
         Consumo.iniciar(this) // medidor de consumo de Nepantla Depuración
         Telefonos.iniciar(this)
+        // El automático que esté atrasado. Sin prisa: que primero se vea la app
+        if (savedInstanceState == null) lifecycleScope.launch { kotlinx.coroutines.delay(20_000); RespaldoAutomatico.alAbrir(this@MainActivity) }
         // Si la vez anterior se cerró de golpe con el DAC tomado. El detalle queda en Sonido
         val cierre = UsbDac.revisarCierre(this)
         lifecycleScope.launch {
