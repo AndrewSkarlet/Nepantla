@@ -542,9 +542,8 @@ private fun HojaCodigo(titulo: String, telefono: String?, aviso: String, conDire
     var codigo by rememberSaveable { mutableStateOf("") }
     val foco = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { foco.requestFocus() } }
-    Solapa(onCerrar, completa = true) {
+    Solapa(onCerrar, completa = true, arriba = { Column(Modifier.padding(horizontal = 16.dp)) { TituloHoja(titulo, telefono) } }) {
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
-            TituloHoja(titulo, telefono)
             Text(
                 "Escribe el código de $DIGITOS_CODIGO dígitos que muestra el otro teléfono. $aviso",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 14.dp)

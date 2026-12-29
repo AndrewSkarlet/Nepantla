@@ -151,16 +151,14 @@ fun PantallaPerfil(
     val albumes = remember(canciones) { canciones.map { it.identidadAlbum }.distinct().size }
     val deLaBiblioteca = "${contar(canciones.size, "canción", "canciones")} · ${contar(albumes, "álbum", "álbumes")}"
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(top = 24.dp, bottom = EspacioFinal),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
+    PaginaFija({
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             BotonBurbuja(R.drawable.ic_back, "Atrás", onClick = onAtras)
             Spacer(Modifier.weight(1f))
             BotonBurbuja(R.drawable.ic_share, "Compartir perfil") { compartiendo = true }
             BotonBurbuja(R.drawable.ic_edit, "Editar perfil") { editando = true }
         }
+    }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             FotoConMusica(260.dp, onClick = { editando = true })
             Text(PerfilUsuario.nombre, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -199,9 +197,8 @@ private fun HojaEditarPerfil(onCerrar: () -> Unit) {
         }
     }
     fun guardar() { PerfilUsuario.cambiarNombre(context, nombre); onCerrar() }
-    Solapa(onCerrar, completa = true) {
+    Solapa(onCerrar, completa = true, arriba = { Column(Modifier.padding(horizontal = 16.dp)) { TituloHoja("Editar perfil") } }) {
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.fillMaxWidth()) { TituloHoja("Editar perfil") }
             AvatarPerfil(140.dp, onClick = ::abrirFotos)
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

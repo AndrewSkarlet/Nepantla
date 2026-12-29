@@ -182,16 +182,10 @@ fun PantallaAjustes(
             Box(Modifier.fillMaxSize()) { PantallaPerfil(canciones, colecciones, onAtras = { abierta = null }) }
             return@AnimatedContent
         }
-        // Con scroll: el mini reproductor y la barra de pestañas ya no tapan las últimas opciones
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(if (seccion == null) scrollLista else rememberScrollState())
-                .statusBarsPadding()
-                .padding(top = 24.dp, bottom = EspacioFinal)
-        ) {
-            var juntos by rememberSaveable { mutableStateOf(PaginaJuntos.INICIO) }
-            val pedidoDeTema = remember { mutableStateOf<PedidoDeTema?>(null) }
+        var juntos by rememberSaveable { mutableStateOf(PaginaJuntos.INICIO) }
+        val pedidoDeTema = remember { mutableStateOf<PedidoDeTema?>(null) }
+        // Cada página: secciones de filas agrupadas (FilasAjustes.kt)
+        PaginaFija({
             when {
                 seccion == SeccionAjustes.CONECTAR -> EncabezadoDePagina(juntos.titulo, { if (juntos == PaginaJuntos.INICIO) abierta = null else juntos = PaginaJuntos.INICIO }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 seccion != null -> EncabezadoDePagina(seccion.titulo, { abierta = seccion.padre }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), "Volver a ${seccion.padre?.titulo ?: "Ajustes"}") {
@@ -207,32 +201,29 @@ fun PantallaAjustes(
                     IconoDeEncabezado(R.drawable.ic_search, "Buscar un ajuste") { buscando = true }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            // Cada página: secciones de filas agrupadas (FilasAjustes.kt)
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                when (seccion) {
-                    null -> if (buscando) ResultadosDeAjustes(consulta) { foco.clearFocus(); abierta = it } else InicioDeAjustes { abierta = it }
-                    SeccionAjustes.CONECTAR -> AjustesConectar(juntos) { juntos = it }
-                    SeccionAjustes.APARIENCIA -> AjustesApariencia { abierta = SeccionAjustes.TEMAS }
-                    SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones, colecciones) { abierta = it }
-                    SeccionAjustes.CARPETAS -> AjustesCarpetas()
-                    SeccionAjustes.PUNTUAR -> AjustesPuntuar(colecciones)
-                    SeccionAjustes.COMPORTAMIENTO -> AjustesComportamiento()
-                    SeccionAjustes.RESPALDO -> AjustesRespaldo()
-                    SeccionAjustes.ANALIZADOR -> AjustesAnalizador()
-                    SeccionAjustes.ACERCA -> AjustesAcercaDe { abierta = it }
-                    SeccionAjustes.NOVEDADES -> AjustesNovedades()
-                    SeccionAjustes.DESARROLLO -> AjustesDesarrollo()
-                    SeccionAjustes.REPORTAR -> AjustesReportar()
-                    SeccionAjustes.PRIVACIDAD -> AjustesPrivacidad()
-                    SeccionAjustes.CODIGO -> AjustesCodigoFuente()
-                    SeccionAjustes.LICENCIAS -> AjustesLicencias()
-                    SeccionAjustes.TECNOLOGIAS -> AjustesTecnologias()
-                    SeccionAjustes.TEMAS -> AjustesTemas(pedidoDeTema)
-                    SeccionAjustes.EXTENSIONES -> AjustesExtensiones()
-                    SeccionAjustes.DEPURACION -> AjustesDepuracion { abierta = null }
-                    SeccionAjustes.PERFIL -> {}
-                }
+        }, scroll = if (seccion == null) scrollLista else rememberScrollState()) {
+            when (seccion) {
+                null -> if (buscando) ResultadosDeAjustes(consulta) { foco.clearFocus(); abierta = it } else InicioDeAjustes { abierta = it }
+                SeccionAjustes.CONECTAR -> AjustesConectar(juntos) { juntos = it }
+                SeccionAjustes.APARIENCIA -> AjustesApariencia { abierta = SeccionAjustes.TEMAS }
+                SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones, colecciones) { abierta = it }
+                SeccionAjustes.CARPETAS -> AjustesCarpetas()
+                SeccionAjustes.PUNTUAR -> AjustesPuntuar(colecciones)
+                SeccionAjustes.COMPORTAMIENTO -> AjustesComportamiento()
+                SeccionAjustes.RESPALDO -> AjustesRespaldo()
+                SeccionAjustes.ANALIZADOR -> AjustesAnalizador()
+                SeccionAjustes.ACERCA -> AjustesAcercaDe { abierta = it }
+                SeccionAjustes.NOVEDADES -> AjustesNovedades()
+                SeccionAjustes.DESARROLLO -> AjustesDesarrollo()
+                SeccionAjustes.REPORTAR -> AjustesReportar()
+                SeccionAjustes.PRIVACIDAD -> AjustesPrivacidad()
+                SeccionAjustes.CODIGO -> AjustesCodigoFuente()
+                SeccionAjustes.LICENCIAS -> AjustesLicencias()
+                SeccionAjustes.TECNOLOGIAS -> AjustesTecnologias()
+                SeccionAjustes.TEMAS -> AjustesTemas(pedidoDeTema)
+                SeccionAjustes.EXTENSIONES -> AjustesExtensiones()
+                SeccionAjustes.DEPURACION -> AjustesDepuracion { abierta = null }
+                SeccionAjustes.PERFIL -> {}
             }
         }
     }

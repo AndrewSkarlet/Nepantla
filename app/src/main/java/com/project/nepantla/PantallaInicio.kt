@@ -417,7 +417,7 @@ internal fun FilaDePlaylists(armadas: Map<PlaylistAutomatica, List<Cancion>>, on
                     Text(playlist.titulo, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
                     Text(
                         playlist.detalle, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp)
                     )
                 }
@@ -499,17 +499,13 @@ private fun ListaCompletaInicio(
     val irAlAlbum = LocalIrAlAlbum.current
     // Con una selección abierta, «atrás» la cierra antes que la lista
     AtrasEnPestana(enabled = !seleccion.activa, onBack = onAtras)
+    val filas = androidx.compose.foundation.lazy.rememberLazyListState()
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp)) {
+    EncabezadoDePagina(titulo, onAtras, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     LazyColumn(
-        contentPadding = PaddingValues(
-            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 24.dp,
-            bottom = EspacioFinal
-        ),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.fillMaxSize()
+        state = filas, contentPadding = PaddingValues(top = 8.dp, bottom = EspacioFinal), verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.weight(1f).fillMaxWidth().fundirBajoElTitulo { filas.subido() }
     ) {
-        item {
-            EncabezadoDePagina(titulo, onAtras, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp))
-        }
         itemsIndexed(lista, key = { _, c -> c.id }) { i, c ->
             val clave = claveCancion(c)
             val disco = discos[c.identidadAlbum]?.takeUnless { it.esCancion }
@@ -528,5 +524,6 @@ private fun ListaCompletaInicio(
                 onAlternar = acciones.alternar
             )
         }
+    }
     }
 }

@@ -86,15 +86,16 @@ fun HojaRevisionCalidad(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, o
     val titulo = info?.detalle?.takeIf { it.isNotEmpty() } ?: info?.formato ?: "Calidad del audio"
     val subtitulo = listOfNotNull(listOfNotNull(info?.formato, sinPerdida).joinToString(", ").takeIf { it.isNotEmpty() }, tasaDeBits).joinToString(" · ")
 
-    Solapa(onCerrar, completa = true) {
-        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 16.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(titulo, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(subtitulo, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                info?.categoria?.let { Spacer(Modifier.width(16.dp)); InsigniaCalidad(it) }
+    Solapa(onCerrar, completa = true, arriba = {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 16.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(titulo, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(subtitulo, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            info?.categoria?.let { Spacer(Modifier.width(16.dp)); InsigniaCalidad(it) }
+        }
+    }) {
+        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
             when (val p = paso) {
                 null -> Unit
                 PasoRevision.Revisando -> TarjetaRevisando()

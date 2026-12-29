@@ -156,18 +156,19 @@ fun HojaDetalles(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onAlbum:
     val c = MaterialTheme.colorScheme
     val irAlAlbum = LocalIrAlAlbum.current
     val grupos by produceState(emptyList<GrupoDeDatos>(), cancion?.id, info) { value = cancion?.let { leerDetalles(context, it, info, duracionMs) } ?: emptyList() }
-    Solapa(onCerrar, completa = true) {
-        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, end = 8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("Detalles", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    cancion?.let { Text("${it.titulo}\n${it.artista}", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-                }
-                if (cancion != null) {
-                    Spacer(Modifier.width(16.dp))
-                    Caratula(cancion.titulo, 88.dp, 0.dp, forma = FormaGalleta7, id = cancion.id)
-                }
+    Solapa(onCerrar, completa = true, arriba = {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Detalles", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                cancion?.let { Text("${it.titulo}\n${it.artista}", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis) }
             }
+            if (cancion != null) {
+                Spacer(Modifier.width(16.dp))
+                Caratula(cancion.titulo, 88.dp, 0.dp, forma = FormaGalleta7, id = cancion.id)
+            }
+        }
+    }) {
+        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
             grupos.forEach { g ->
                 Text(g.titulo, Modifier.padding(start = 12.dp, top = 20.dp, bottom = 10.dp), style = MaterialTheme.typography.titleSmall, color = c.primary)
                 FilasDeDatos(g.filas) { d -> if (d.abreAlbum && cancion != null) ({ onCerrar(); (onAlbum ?: irAlAlbum)(cancion.identidadAlbum) }) else null }

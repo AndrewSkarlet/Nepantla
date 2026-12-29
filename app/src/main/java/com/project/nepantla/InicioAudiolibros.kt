@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -102,7 +103,8 @@ internal fun FilaDeAudiolibros(
                         Caratula(texto = primera.titulo, tamano = 132.dp, esquinas = 20.dp, id = primera.id, resolucionMax = 256)
                         MarcaSeleccion(elegido, Modifier.align(Alignment.TopEnd).padding(6.dp))
                     }
-                    if (avance?.terminado == false) BarraDeAvance(avance.fraccion, Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp))
+                    // Sin empezar, su lugar queda vacío: así los nombres van parejos y la fila no cambia de alto
+                    if (avance?.terminado == false) BarraDeAvance(avance.fraccion, Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp)) else Spacer(Modifier.height(12.dp))
                     Spacer(Modifier.height(8.dp))
                     Text(
                         nombreDeLibro(libro),
@@ -149,17 +151,13 @@ internal fun ListaDeAudiolibros(
     // Se quitó el último: no queda nada que mostrar
     LaunchedEffect(audiolibros.isEmpty()) { if (audiolibros.isEmpty()) onAtras() }
 
+    val filas = androidx.compose.foundation.lazy.rememberLazyListState()
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp)) {
+    EncabezadoDePagina("Audiolibros", onAtras, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     LazyColumn(
-        contentPadding = PaddingValues(
-            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 24.dp,
-            bottom = EspacioFinal
-        ),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.fillMaxSize()
+        state = filas, contentPadding = PaddingValues(bottom = EspacioFinal), verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.weight(1f).fillMaxWidth().fundirBajoElTitulo { filas.subido() }
     ) {
-        item(key = "titulo") {
-            EncabezadoDePagina("Audiolibros", onAtras, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
-        }
         item(key = "busqueda") {
             BarraBusqueda(
                 consulta = consulta,
@@ -191,5 +189,6 @@ internal fun ListaDeAudiolibros(
                 onAlternar = acciones.alternar
             )
         }
+    }
     }
 }

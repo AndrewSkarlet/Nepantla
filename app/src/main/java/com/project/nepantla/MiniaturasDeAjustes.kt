@@ -79,7 +79,9 @@ internal fun MiniaturaDeTema(t: TemaPropio?, modifier: Modifier = Modifier, onCl
     fun esquinas(normal: Int) = RoundedCornerShape((normal * (t?.esquinas ?: 24) / 24f).dp)
     val forma = RoundedCornerShape(esquina(22))
     val estado = LocalEstadoReproductor.current
+    // Mide siempre lo mismo: al deslizar la fila, lo de abajo ya no brinca (Andrew, 29 dic 2026)
     Column(modifier.selectable(enUso, role = Role.RadioButton, onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box {
         Column(
             Modifier.fillMaxWidth().aspectRatio(0.87f).clip(forma).background(c.background).then(fondo?.let { Modifier.background(it.fondo) } ?: Modifier)
                 .border(if (enUso) 3.dp else 1.dp, if (enUso) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, forma).padding(12.dp)
@@ -96,8 +98,12 @@ internal fun MiniaturaDeTema(t: TemaPropio?, modifier: Modifier = Modifier, onCl
             }
             Box(Modifier.fillMaxWidth().height(20.dp).background(c.secondaryContainer, esquinas(8)))
         }
-        Text(nombre, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (enUso) Text("En uso", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (enUso) Text(
+            "En uso", Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).background(MaterialTheme.colorScheme.primary, CircleShape).padding(horizontal = 10.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimary, maxLines = 1
+        )
+        }
+        Text(nombre, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
