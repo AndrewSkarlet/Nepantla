@@ -189,8 +189,10 @@ fun PantallaAjustes(
                 .statusBarsPadding()
                 .padding(top = 24.dp, bottom = EspacioFinal)
         ) {
+            var juntos by rememberSaveable { mutableStateOf(PaginaJuntos.INICIO) }
             val pedidoDeTema = remember { mutableStateOf<PedidoDeTema?>(null) }
             when {
+                seccion == SeccionAjustes.CONECTAR -> EncabezadoDePagina(juntos.titulo, { if (juntos == PaginaJuntos.INICIO) abierta = null else juntos = PaginaJuntos.INICIO }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 seccion != null -> EncabezadoDePagina(seccion.titulo, { abierta = seccion.padre }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), "Volver a ${seccion.padre?.titulo ?: "Ajustes"}") {
                     if (seccion == SeccionAjustes.TEMAS) {
                         IconoDeEncabezado(R.drawable.ic_folder, "Abrir un tema") { pedidoDeTema.value = PedidoDeTema.ABRIR }
@@ -209,7 +211,7 @@ fun PantallaAjustes(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 when (seccion) {
                     null -> if (buscando) ResultadosDeAjustes(consulta) { foco.clearFocus(); abierta = it } else InicioDeAjustes { abierta = it }
-                    SeccionAjustes.CONECTAR -> AjustesConectar()
+                    SeccionAjustes.CONECTAR -> AjustesConectar(juntos) { juntos = it }
                     SeccionAjustes.APARIENCIA -> AjustesApariencia { abierta = SeccionAjustes.TEMAS }
                     SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones, colecciones) { abierta = it }
                     SeccionAjustes.CARPETAS -> AjustesCarpetas()
