@@ -131,10 +131,10 @@ object UsbDac {
 
     private fun reproductor() = ReproductorNepantla.activo?.get()
 
-    // Bit perfect tomó el DAC, así que al apagarlo también lo suelta. Si ya lo tenía BitperfectXMixed, se vuelve a él
+    // BitPerfect tomó el DAC, así que al apagarlo también lo suelta. Si ya lo tenía BitperfectXMixed, se vuelve a él
     private var porBitPerfect = false
 
-    // El botón de bit perfect: todo en neutro, y directo al DAC. En el hilo principal
+    // El botón de BitPerfect: todo en neutro, y directo al DAC. En el hilo principal
     suspend fun encenderBitPerfect(c: Context) {
         if (exclusivo == null) { entrar(c, conBitPerfect = true); if (exclusivo != null) AjustesAudio.directoElegido = ModoDirecto.BIT_PERFECT }
         else if (!ocupado) { porBitPerfect = false; AjustesAudio.fijarBitPerfect(true); AjustesAudio.directoElegido = ModoDirecto.BIT_PERFECT; reproductor()?.alCambiarUsb() }
@@ -152,6 +152,9 @@ object UsbDac {
         if (exclusivo == null) { entrar(c); if (exclusivo != null) AjustesAudio.directoElegido = ModoDirecto.MIXED }
         else if (!ocupado) { porBitPerfect = false; AjustesAudio.directoElegido = ModoDirecto.MIXED; AjustesAudio.fijarBitPerfect(false); reproductor()?.alCambiarUsb() }
     }
+
+    // Un ajuste de uno de los dos modos: si es el que está encendido, rige ya
+    fun alCambiarAjuste(deBitPerfect: Boolean) { if (exclusivo != null && AjustesAudio.bitPerfect == deBitPerfect) reproductor()?.alCambiarUsb() }
 
     // Lo apagó quien usa la app: al abrirla otra vez no vuelve
     fun apagarDirecto() { AjustesAudio.directoElegido = null; salir() }
@@ -323,7 +326,11 @@ object UsbDac {
     }
 
     // La salida mientras dure: es la del DAC, y no la que diga Android
-    fun plan(): ReglaSalida.Plan? = exclusivo?.let { nombre -> formato?.let { planDelDac(nombre, it) } }
+    fun plan(): ReglaSalida.Plan? = exclusivo?.let { nombre -> formato?.let {
+        planDelDac(nombre, it, AjustesAudio.bitPerfect, seguir = AjustesAudio.seguirSiNoCabe, fija = AjustesAudio.frecuenciaXMixed)
+    } }
+    // Para escoger la salida fija de BitperfectXMixed. Sin DAC tomado no se sabe
+    fun frecuencias(): List<Int> = formato?.takeIf { exclusivo != null }?.frecuencias.orEmpty()
 
     // Para la pantalla: a qué va ahora y si hubo cortes. Fuera del hilo principal
     fun ahora(): String? = if (exclusivo == null) null else MotorNepantla.usbEstado()?.let(::textoAhoraDac)
@@ -396,25 +403,29 @@ const val PASOS_VOLUMEN = 30
 // −40 dB: el mismo con el que Core deja el DAC al entrar
 const val VOLUMEN_INICIAL = 10
 
-// En cuántos bits recibe la música, y a qué frecuencias
-data class FormatoDac(val bits: Int, val frecuencias: List<Int>)
+// En cuántos bits recibe la música, y a qué frecuencias. `modos`: todo lo que acepta, en (bits, Hz), también con menos bits
+data class FormatoDac(val bits: Int, val frecuencias: List<Int>, val modos: List<Pair<Int, Int>> = frecuencias.map { bits to it })
 
 fun formatoDe(estado: JSONObject): FormatoDac? {
     val f = estado.optJSONArray("frecuencias")?.let { l -> (0 until l.length()).map { l.optInt(it) }.filter { it > 0 } }.orEmpty()
-    return FormatoDac(estado.optInt("bits"), f).takeIf { f.isNotEmpty() && it.bits in setOf(16, 24, 32) }
+    val bits = estado.optInt("bits")
+    val modos = estado.optJSONArray("modos")?.let { l -> (0 until l.length()).mapNotNull { l.optJSONArray(it) }.map { it.optInt(0) to it.optInt(1) } }.orEmpty()
+    return FormatoDac(bits, f, modos.ifEmpty { f.map { bits to it } }).takeIf { f.isNotEmpty() && it.bits in setOf(16, 24, 32) }
 }
 
 fun textoFormatoDac(f: FormatoDac): String = "${f.bits} bits, a ${f.frecuencias.joinToString(", ") { textoKhz(it) }}"
 
-// 48 kHz, o la primera que tenga, para cuando no se sabe la de la canción
-fun planDelDac(nombre: String, f: FormatoDac) = ReglaSalida.Plan(
+// 48 kHz, o la primera que tenga, para cuando no se sabe la de la canción. `fija`: solo en BitperfectXMixed, y si el DAC la tiene
+fun planDelDac(nombre: String, f: FormatoDac, bitPerfect: Boolean = false, seguir: Boolean = true, fija: Int? = null) = ReglaSalida.Plan(
     if (48_000 in f.frecuencias) 48_000 else f.frecuencias.first(), "$nombre (USB exclusivo)", "Directo al DAC por USB, sin el mezclador de Android",
-    bits16 = f.bits == 16, flotante = false, bits24 = f.bits == 24, frecuenciasDac = f.frecuencias
+    bits16 = f.bits == 16, flotante = false, bits24 = f.bits == 24,
+    frecuenciasDac = fija?.takeIf { !bitPerfect && it in f.frecuencias }?.let(::listOf) ?: f.frecuencias,
+    modosDac = if (bitPerfect) f.modos else emptyList(), detenerSiNoCabe = bitPerfect && !seguir
 )
 
 // Lo que mide Core mientras suena
 fun textoAhoraDac(e: JSONObject): String = buildList {
-    add(if (e.isNull("frecuencia")) "Sin frecuencia puesta" else "${e.optInt("bits")} bits a ${textoKhz(e.optInt("frecuencia"))}")
+    add(if (e.isNull("frecuencia")) "Sin frecuencia puesta" else "${e.optInt("bits_puestos", e.optInt("bits"))} bits a ${textoKhz(e.optInt("frecuencia"))}")
     add("búfer de ${e.optInt("bufer_ms")} ms")
     val (vacios, fallidos) = e.optLong("vaciados") to e.optLong("fallidos")
     add(if (vacios == 0L && fallidos == 0L) "sin cortes" else "cortes: $vacios por tardar, $fallidos paquetes perdidos de ${e.optLong("paquetes")}")

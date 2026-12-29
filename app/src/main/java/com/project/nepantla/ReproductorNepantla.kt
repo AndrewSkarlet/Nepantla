@@ -366,6 +366,36 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         Sonoridad.pedirAnalisis(id, uri, el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM))
     }
 
+    // BitPerfect encendido y esta canción se tuvo que convertir para el DAC: se dice una vez por canción
+    private var avisadaPorElDac = 0L
+    private fun avisarSiNoCabe() {
+        if (!AjustesAudio.bitPerfect || UsbDac.exclusivo == null || avisadaPorElDac == tokenActual) return
+        val c = RutaSalidaActual.cadena?.takeIf(::porElDac) ?: return
+        avisadaPorElDac = tokenActual
+        val texto = avisoPorElDac(c)
+        avisar(texto)
+        DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "DAC_NO_ACEPTA", texto, OrigenDiag.AUTOMATICO, pista = lista.getOrNull(indice)?.item?.mediaId)
+    }
+
+    // BitPerfect con «Seguir» apagado: la música se detiene en la que el DAC no acepta. Ni se salta ni se reintenta. true = era eso
+    private fun detenerSiNoCabe(e: org.json.JSONObject): Boolean {
+        val errores = e.optJSONArray("errores_pistas") ?: return false
+        val err = (0 until errores.length()).mapNotNull { errores.optJSONObject(it) }.lastOrNull { it.optString("codigo") == "DAC_NO_ACEPTA" } ?: return false
+        val token = err.optLong("token")
+        val el = tokens[token] ?: return false
+        sesionPropia = -1
+        siguientePedido = null
+        erroresAtendidos += token
+        lista.indexOf(el).takeIf { it >= 0 }?.let { if (it != indice) { indice = it; posicionMs = 0 } }
+        val texto = "${err.optString("mensaje")}. En BitPerfect se detiene aquí; para que siga, enciende «Seguir si el DAC no acepta una canción», en Sonido › Detalles técnicos"
+        DiagnosticoReproduccion.registrar("USB", NivelDiag.ADVERTENCIA, "DAC_NO_ACEPTA", texto, OrigenDiag.AUTOMATICO, pista = el.item.mediaId)
+        avisar(texto)
+        pausarInterno(Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        actualizarWakeLock()
+        invalidateState()
+        return true
+    }
+
     private fun registrarPlan(plan: ReglaSalida.Plan) {
         val datos = org.json.JSONObject(plan.aJson())
         // Nombre crudo de Android y tipo, además del nombre que se muestra
@@ -630,6 +660,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val nombreSalida = UsbDac.exclusivo ?: DetectorSalida.nombreEnCache()
         RutaSalidaActual.actualizar(e.optJSONObject("ruta_salida"), e.optJSONObject("ganancia"), nombreSalida, e.optJSONObject("cadena"))
         registrarDispositivo(nombreSalida)
+        avisarSiNoCabe()
         aprenderSalida(e)
         revisarGanancia(e.optJSONObject("ganancia"))
         revisarAdaptativo(e)
@@ -1167,6 +1198,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // El DAC ya no estaba: no es culpa de la canción, y la siguiente fallaría igual
         if (UsbDac.siSePerdio()) { sesionPropia = -1; siguientePedido = null; return }
         DiagnosticoReproduccion.resumenSesionNepantla(e, "ERROR")
+        if (detenerSiNoCabe(e)) return
         val el = tokens[tokenActual] ?: lista.getOrNull(indice)
         val errores = e.optJSONArray("errores_pistas")
         val err = (0 until (errores?.length() ?: 0)).mapNotNull { errores?.optJSONObject(it) }

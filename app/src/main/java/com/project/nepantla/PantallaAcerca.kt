@@ -95,6 +95,15 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.32.0 Beta" to listOf(
+        "BitPerfect: si tu DAC no acepta la frecuencia o los bits de una canción, solo esa va por BitperfectXMixed y la app te avisa. En Sonido › Detalles técnicos puedes hacer que la música se detenga ahí.",
+        "BitperfectXMixed: puedes elegir una misma frecuencia de salida para todas las canciones."
+    ),
+    "Motor 0.44.0" to listOf(
+        "BitPerfect manda cada canción con los bits y la frecuencia de su archivo, y ya no suaviza el sonido al empezar ni al buscar.",
+        "Compara cada muestra que entrega por USB con la que leyó del archivo."
+    ),
+    "Interfaz 0.37.0" to listOf("BitPerfect dice cuánta música se comprobó y si el USB perdió algo. BitperfectXMixed dice con qué bits y frecuencia sale."),
     "Interfaz 0.36.0" to listOf(
         "Inicio: al deslizar las tarjetas de arriba, una se encoge mientras la otra crece, y el botón se queda en su lugar.",
         "La fila del reproductor sube y baja con la misma portada, sin cambiar de color ni cargarla otra vez.",
@@ -272,7 +281,7 @@ val NOVEDADES = listOf(
         "Los álbumes y las listas cambian con NepantlaFy, NepantlaBuz y NepantlaMusic, y cualquier tema puede cambiarlos.",
         "La canción que suena se ve igual en la fila de reproducción que en las demás listas."
     ),
-    "Nepantla 0.14.0 Beta" to listOf("«Recordar al abrir», en Audio y salida: vuelve a Bit perfect o a BitperfectXMixed si está el DAC. Viene apagado."),
+    "Nepantla 0.14.0 Beta" to listOf("«Recordar al abrir», en Audio y salida: vuelve a BitPerfect o a BitperfectXMixed si está el DAC. Viene apagado."),
     "Interfaz 0.19.1" to listOf("Si la app se cerró de golpe con el DAC en modo directo, avisa al abrir y puede devolverlo como estaba."),
     "Nepantla 0.13.0 Beta" to listOf("La vibración con la música se puede ajustar: con qué vibra (graves, voz o general), qué tan fuerte y cuánto sigue."),
     "Interfaz 0.19.0" to listOf("Los controles de la vibración, en Ajustes › Comportamiento."),
@@ -307,15 +316,15 @@ val NOVEDADES = listOf(
         "Reemplaza a «Modo exclusivo (prototipo)» de Nepantla Depuración.",
         "Página nueva en Ajustes: Comportamiento."
     ),
-    "Nepantla 0.9.0 Beta" to listOf("Botón «Bit perfect»: con un DAC USB, la música le llega directo y sin cambios, y si una canción no llega intacta te dice por qué."),
+    "Nepantla 0.9.0 Beta" to listOf("Botón «BitPerfect»: con un DAC USB, la música le llega directo y sin cambios, y si una canción no llega intacta te dice por qué."),
     "Nepantla 0.8.0 Beta" to listOf(
         "Todo junto en una sola app: el modo USB exclusivo (prototipo, en Nepantla Depuración), los temas, el reporte completo y los arreglos del motor.",
         "Volumen parejo tiene un modo Automático, que viene puesto: por álbum cuando oyes un disco en su orden, y por canción cuando vas mezclando.",
         "El volumen de la canción que suena se mide sin esperar a que termine el análisis de tu música."
     ),
-    "Interfaz 0.13.1" to listOf("«Bit perfect» se pone en dorado al encenderlo.", "«BitperfectXMixed» y «Nativo» salen como «Próximamente», para teléfonos con un DAC interno dedicado."),
+    "Interfaz 0.13.1" to listOf("«BitPerfect» se pone en dorado al encenderlo.", "«BitperfectXMixed» y «Nativo» salen como «Próximamente», para teléfonos con un DAC interno dedicado."),
     "Interfaz 0.13.0" to listOf(
-        "El botón «Bit perfect», en Audio y salida. Al apagarlo, tus ajustes vuelven como los tenías.",
+        "El botón «BitPerfect», en Audio y salida. Al apagarlo, tus ajustes vuelven como los tenías.",
         "Se quita «Regla de BitPerfect (prueba)» de Motor y mezcla: la reemplaza el botón."
     ),
     "Interfaz 0.12.1" to listOf("Con el USB exclusivo encendido, Audio y el reproductor dicen «USB directo», y ya no avisan que Android convierte la música.",

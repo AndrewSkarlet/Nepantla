@@ -60,8 +60,19 @@ data class CadenaCore(
     // Lo que cambia la música antes de llegar al DAC (0.38.0). Vacío = llega intacta; null = no se sabe
     val cambios: List<String>? = null,
     val fuenteCodec: String? = null,
-    val fuenteBits: Int? = null
+    val fuenteBits: Int? = null,
+    // BitPerfect: lo entregado al USB contra lo leído del archivo (0.44.0). null = no se comprueba
+    val comprobado: Comprobado? = null
 )
+
+// `segundos`: música entregada que salió igual a la del archivo. En segundos y no en muestras: así la pantalla no se dibuja de nuevo en cada consulta
+data class Comprobado(val segundos: Int, val paquetesPerdidos: Long)
+
+private fun leerComprobado(j: JSONObject): Comprobado? {
+    val c = j.optJSONObject("comprobado") ?: return null
+    val hz = j.entero("frecuencia_entregada")?.takeIf { it > 0 } ?: return null
+    return Comprobado((c.optLong("iguales") / (hz * 2L)).toInt(), c.optLong("paquetes_perdidos"))
+}
 
 private fun JSONObject.entero(clave: String): Int? = if (has(clave) && !isNull(clave)) optInt(clave) else null
 
@@ -87,7 +98,8 @@ fun leerCadena(j: JSONObject?): CadenaCore? {
         mezcladorHz = j.entero("mezclador_hz"),
         cambios = j.optJSONArray("cambios")?.let { l -> (0 until l.length()).map(l::getString) },
         fuenteCodec = j.optJSONObject("fuente")?.textoONulo("codec"),
-        fuenteBits = j.optJSONObject("fuente")?.entero("bits")
+        fuenteBits = j.optJSONObject("fuente")?.entero("bits"),
+        comprobado = leerComprobado(j)
     )
 }
 

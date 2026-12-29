@@ -56,6 +56,23 @@ class UsbDacTest {
         assertEquals(null, formatoDe(JSONObject("""{"error":{"mensaje":"no"}}""")))
     }
 
+    // Motor 0.44.0: en BitPerfect, todo lo que acepta el DAC; en BitperfectXMixed, la salida fija si la tiene
+    @Test fun `el plan de cada modo directo`() {
+        val f = formatoDe(JSONObject("""{"bits":24,"frecuencias":[44100,48000],"modos":[[24,44100],[24,48000],[16,44100],[16,96000]]}"""))!!
+        val mixed = planDelDac("KT", f)
+        assertTrue(mixed.modosDac.isEmpty() && "modos_dac" !in mixed.aJson() && "detener_si_no_cabe" !in mixed.aJson())
+        val bit = planDelDac("KT", f, bitPerfect = true, fija = 48_000)
+        assertEquals("[[24,44100],[24,48000],[16,44100],[16,96000]]", JSONObject(bit.aJson()).getJSONArray("modos_dac").toString())
+        assertEquals("la fija es solo de BitperfectXMixed", listOf(44_100, 48_000), bit.frecuenciasDac)
+        val detener = planDelDac("KT", f, bitPerfect = true, seguir = false)
+        assertTrue(JSONObject(detener.aJson()).getBoolean("detener_si_no_cabe"))
+        assertTrue(!bit.mismaSalidaQue(mixed) && !bit.mismaSalidaQue(detener))
+        assertEquals(listOf(48_000), planDelDac("KT", f, fija = 48_000).frecuenciasDac)
+        assertEquals("el DAC no la tiene", f.frecuencias, planDelDac("KT", f, fija = 192_000).frecuenciasDac)
+        // Core viejo, sin `modos`: los de siempre
+        assertEquals(listOf(24 to 48_000), formatoDe(JSONObject("""{"bits":24,"frecuencias":[48000]}"""))!!.modos)
+    }
+
     @Test fun `lo guardado del DAC solo vale para la misma conexion`() {
         val a = DacEnUso("/dev/bus/usb/001/005", 0x1234, 0x5678, 40, "[[33,512,512,[0,251]]]")
         assertEquals(a, leerDacEnUso(a.aJson()))

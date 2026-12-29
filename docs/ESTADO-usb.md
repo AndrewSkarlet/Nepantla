@@ -14,7 +14,7 @@ Después: AudioTrack, DoP y UPnP/DLNA, cada uno con su plan.
 
 ## Decisiones de Andrew
 
-- **Botón de bit perfect** (26 dic 2026): enciende el USB exclusivo y deja todo en neutro. Qué hace y qué dice, abajo.
+- **Botón BitPerfect** (26 dic 2026): enciende el USB exclusivo y deja todo en neutro. Qué hace y qué dice, abajo.
 - **Plan en cuatro bloques**, con su OK (24 dic 2026). La rama empezó al unirse `motor/dsp-64` a `main`.
 - **Los formatos se leen del DAC**, no van fijos en el código.
 - **Volumen seguro**: empieza bajo y nunca salta al máximo.
@@ -101,21 +101,36 @@ Motorola con el KT, Nepantla 0.8.0 Beta y motor 0.37.0:
   esperó el hilo un turno de CPU y cuántas veces hubo que traer su memoria del almacenamiento. Si ninguna lo explica, el aviso del USB llegó tarde.
 - Un corte se repetía en el registro de la canción siguiente si se abría otra sesión, como si fuera nuevo. Corregido en la 0.37.1.
 
-## Botón de bit perfect (interfaz 0.13.0)
+## Botón BitPerfect (interfaz 0.13.0)
 
 En Ajustes › Audio y salida. **Sin probar en un teléfono.**
 
 - Los ajustes no se borran ni se guardan cambiados: solo dejan de regir mientras está encendido. Empieza apagado, como el USB exclusivo, y con el volumen bajo.
 - **«Recordar al abrir»** (Andrew, 26 dic 2026; app 0.14.0, sin probar en un teléfono): apagado de fábrica. Encendido, al abrir vuelve al que estaba si hay un DAC conectado. No vuelve si hay música sonando, ni si
   la vez pasada la app se cerró justo al hacerlo. Andrew decidió ese día que el USB directo se queda en la RC, apagado de fábrica y sin ser prioridad.
-- Si BitperfectXMixed ya estaba encendido, al apagar bit perfect se vuelve a él. Si lo encendió el botón, se suelta el DAC, con lo mismo de siempre en los MediaTek.
+- Si BitperfectXMixed ya estaba encendido, al apagar BitPerfect se vuelve a él. Si lo encendió el botón, se suelta el DAC, con lo mismo de siempre en los MediaTek.
 - Core dice por cada canción si llega intacta (`cadena.cambios`). No llega: si el DAC no tiene su frecuencia o sus bits, si es DSD o de un formato con pérdida, si tiene más de dos canales, o si el volumen
   lo tiene que bajar Nepantla.
 - **En dorado mientras está encendido** (Andrew, 26 dic 2026). Creía que ya había una propiedad para eso: no apareció ninguna en el código ni en su historial, y se usa el ámbar de Nepantla (`AMBAR_NEPANTLA`).
 - **«BitperfectXMixed»** (Andrew, 26 dic 2026; interfaz 0.14.0): directo al DAC con todos los ajustes permitidos. Afirma que al audio solo lo procesó Nepantla, no que llegue intacto, y solo lo dice
-  con una canción que va por USB. Es el modo exclusivo que estaba en Depuración: el interruptor de allá se quitó. No se puede tener a la vez que Bit perfect, y pasar de uno a otro no suelta el DAC.
+  con una canción que va por USB. Es el modo exclusivo que estaba en Depuración: el interruptor de allá se quitó. No se puede tener a la vez que BitPerfect, y pasar de uno a otro no suelta el DAC.
 - **«Nativo»** (Andrew, 26 dic 2026): desactivado, con «Próximamente», para teléfonos con un DAC interno dedicado.
 - Reemplaza el interruptor «Regla de BitPerfect (prueba)».
+
+### El archivo tal cual, y comprobado (motor 0.44.0, app 0.32.0; 29 dic 2026)
+
+**Comprobado con un DAC simulado, sin probar en un teléfono.** Lo pidió Andrew: se escribe «BitPerfect», no cambia nada y solo queda el gapless.
+
+- **Bits y frecuencia del archivo.** Un 16/44.1 sale a 16/44.1, aunque el DAC tenga 24. Si no tiene esos bits a esa frecuencia, va en más bits: son las mismas muestras con ceros detrás. Los DAC de Andrew
+  aceptan hasta 24 bits enteros, no 32 flotante; por dentro el motor trabaja a 64.
+- **Sin rampas.** Al empezar no se salta ni se suaviza nada. Al buscar, se corta y se entra en el punto más callado de unos 8 ms. Puede quedar un clic leve: Andrew tiene que oírlo con su KT.
+  Si el volumen lo baja Nepantla y no el DAC, la rampa sigue: esa música ya no llega intacta.
+- **La comprobación.** Las muestras se guardan al salir del decodificador, y se comparan con los bytes que se entregan al USB. Lo que no se compara: el último pedazo de cada sesión (menos de 1024 muestras)
+  y lo que lleva volumen. El USB de audio no confirma lo recibido: solo se cuentan los paquetes que no salieron. Andrew: la garantía llega hasta la entrega al DAC; lo que haga por dentro es cosa suya.
+- **Si el DAC no acepta una canción** (Andrew): de fábrica esa va por BitperfectXMixed, con aviso, y la siguiente vuelve. Solo se convierte: el ecualizador y los efectos siguen apagados. Con
+  «Seguir si el DAC no acepta una canción» apagado, la música se detiene en ella.
+- **Gapless**, solo entre canciones con los mismos bits y frecuencia: el DAC se calla al cambiar de reloj. Andrew lo acepta.
+- **Salida de BitperfectXMixed**: una misma frecuencia para todas, si el DAC la tiene. Los bits, los más que acepte.
 
 ## Cómo suena (bloque 2)
 

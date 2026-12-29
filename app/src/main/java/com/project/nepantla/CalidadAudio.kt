@@ -252,12 +252,31 @@ object AjustesAudio {
         private set
     var crossfadeRespetaAlbumes by mutableStateOf(true)
         private set
-    // ----- Bit perfect (BitPerfect.kt) -----
+    // ----- BitPerfect (BitPerfect.kt) -----
     // Encendido, nada cambia las muestras: ni ecualizador, ni volumen parejo, ni crossfade, crossfeed, efectos, velocidad o tono. Los ajustes
     // no se tocan, solo no rigen: al apagarlo vuelven como estaban. Empieza apagado, salvo con `recordarDirecto`
     var bitPerfect by mutableStateOf(false)
         private set
-    // Volver al abrir a Bit perfect o BitperfectXMixed (pedido por Andrew, 26 dic 2026). Apagado de fábrica
+    // Una canción que el DAC no acepta sigue sonando, convertida (Andrew, 29 dic 2026: así de fábrica). Apagado, se detiene y lo dice
+    var seguirSiNoCabe by mutableStateOf(true)
+        private set
+    fun cambiarSeguirSiNoCabe(valor: Boolean) {
+        if (valor == seguirSiNoCabe) return
+        seguirSiNoCabe = valor
+        prefs?.edit()?.putBoolean(CLAVE_SEGUIR_SI_NO_CABE, valor)?.apply()
+        UsbDac.alCambiarAjuste(deBitPerfect = true)
+    }
+    // BitperfectXMixed: todas las canciones a la misma frecuencia. null = cada una a la suya. Si el DAC no la tiene, no rige
+    var frecuenciaXMixed by mutableStateOf<Int?>(null)
+        private set
+    fun cambiarFrecuenciaXMixed(hz: Int?) {
+        if (hz == frecuenciaXMixed) return
+        frecuenciaXMixed = hz
+        prefs?.edit()?.putInt(CLAVE_FRECUENCIA_XMIXED, hz ?: 0)?.apply()
+        UsbDac.alCambiarAjuste(deBitPerfect = false)
+    }
+
+    // Volver al abrir a BitPerfect o BitperfectXMixed (pedido por Andrew, 26 dic 2026). Apagado de fábrica
     var recordarDirecto by mutableStateOf(false)
         private set
     fun cambiarRecordarDirecto(valor: Boolean) {
@@ -500,6 +519,8 @@ object AjustesAudio {
         cambiarEfectos(efectos.copy(fundidoPausa = FundidoPausa.CORTO, balance = 0, mono = false))
         cambiarPildoraMuestraRuta(false)
         cambiarRecordarDirecto(false)
+        cambiarSeguirSiNoCabe(true)
+        cambiarFrecuenciaXMixed(null)
     }
 
     // Avanzado → Simple: si no se tocó el remuestreo, el automático; si se tocó, sigue lo elegido
@@ -630,6 +651,8 @@ object AjustesAudio {
         limitadorSuave = p.getBoolean("limitador_suave", true)
         ahorro = p.getBoolean(CLAVE_AHORRO, false)
         recordarDirecto = p.getBoolean(CLAVE_DIRECTO_RECORDAR, false)
+        seguirSiNoCabe = p.getBoolean(CLAVE_SEGUIR_SI_NO_CABE, true)
+        frecuenciaXMixed = p.getInt(CLAVE_FRECUENCIA_XMIXED, 0).takeIf { it > 0 }
         Audifonos.iniciar(context)
         crossfeed = NivelCrossfeed.desdeClave(p.getString(CLAVE_CROSSFEED, null))
         efectos = EfectosSonido(
@@ -655,6 +678,8 @@ object AjustesAudio {
     private const val CLAVE_MARGEN = "margen_remuestreo"
     const val CLAVE_AHORRO = "ahorro_modesto"
     const val CLAVE_DIRECTO_RECORDAR = "directo_recordar"
+    const val CLAVE_SEGUIR_SI_NO_CABE = "bitperfect_seguir"
+    const val CLAVE_FRECUENCIA_XMIXED = "xmixed_frecuencia"
     const val CLAVE_DIRECTO_MODO = "directo_modo"
     const val CLAVE_DIRECTO_SIN_TERMINAR = "directo_sin_terminar"
     const val CLAVE_CROSSFEED = "crossfeed"
@@ -693,12 +718,14 @@ object AjustesAudio {
     }
 }
 
-// Cómo va directo al DAC. Lo dice Core de la canción que suena, no el botón: con bit perfect encendido, una que no llega intacta no lleva el nombre. null = ninguno
+// Cómo va directo al DAC. Lo dice Core de la canción que suena, no el botón: con BitPerfect encendido, una que no
+// llega intacta va por BitperfectXMixed: a esa solo la procesó Nepantla. null = no se sabe, o no va directo
 fun modoDirecto(cadena: CadenaCore?, exclusivo: Boolean, bitPerfect: Boolean): String? = when {
     !exclusivo || cadena == null || cadena.backend != BACKEND_USB -> null
     !bitPerfect -> "BitperfectXMixed"
-    cadena.cambios?.isEmpty() == true -> "BitPerfect"
-    else -> null
+    cadena.cambios == null || "ANDROID" in cadena.cambios -> null
+    cadena.cambios.isEmpty() -> "BitPerfect"
+    else -> "BitperfectXMixed"
 }
 
 // Como la pidió Andrew (26 dic 2026): por dónde sale y los números del archivo, sin su formato. Directo al DAC, solo el modo y la calidad

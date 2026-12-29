@@ -76,6 +76,8 @@ internal val AJUSTES_BUSCABLES: List<AjusteBuscable> = listOf(
     s(PaginaSonido.TECNICO, "Remuestreador", "Quién cambia la frecuencia", "soxr rubato resampler calidad"),
     s(PaginaSonido.TECNICO, "Bits del motor", "16, 24 o flotante", "profundidad dither"),
     s(PaginaSonido.TECNICO, "Frecuencia de muestreo", "La de la salida", "khz hz 48 96 192"),
+    s(PaginaSonido.TECNICO, "Seguir si el DAC no acepta una canción", "En BitPerfect", "usb dac bitperfect detener frecuencia"),
+    s(PaginaSonido.TECNICO, "Salida de BitperfectXMixed", "La misma frecuencia para todas", "usb dac bitperfectxmixed fija khz"),
     s(PaginaSonido.TECNICO, "Recordar el modo", "BitPerfect al abrir con el DAC conectado", "usb dac exclusivo bitperfect")
 )
 

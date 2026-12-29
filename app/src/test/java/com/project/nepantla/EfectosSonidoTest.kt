@@ -13,7 +13,7 @@ class EfectosSonidoTest {
         assertEquals(listOf(NivelCompresor.APAGADO, TipoSala.APAGADA), listOf(NivelCompresor.desdeClave("OTRO"), TipoSala.desdeClave(null)))
     }
 
-    @Test fun `con bit perfect no rige ninguno`() {
+    @Test fun `con BitPerfect no rige ninguno`() {
         val e = EfectosSonido(FundidoPausa.LARGO, -40, true, NivelCompresor.FUERTE, 80, TipoSala.SALA, 60)
         assertEquals(e, efectosVigentes(e, bitPerfect = false))
         val v = efectosVigentes(e, bitPerfect = true)

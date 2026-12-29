@@ -155,7 +155,7 @@ private fun HojaParteDeLista(parte: ParteDeLista, sonido: SonidoDeLista, onSonid
                 }
             }
             Text(
-                "Se aplica al guardar la lista." + if (AjustesAudio.bitPerfect) " Con bit perfect encendido no se usa: la música sale sin tocar." else "",
+                "Se aplica al guardar la lista." + if (AjustesAudio.bitPerfect) " Con BitPerfect encendido no se usa: la música sale sin tocar." else "",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp)
             )
         }

@@ -392,7 +392,7 @@ reproductor muestra la ruta de salida en vez del formato del archivo. Misma pref
 (`audioAvanzado`), así que no se pierde lo guardado. En Ajustes → Salidas la fila se llama «Ruta
 de salida en el reproductor».
 
-### Bit perfect (motor 0.38.0, interfaz 0.13.0)
+### BitPerfect (motor 0.38.0, interfaz 0.13.0)
 
 - `UsbDac.encenderBitPerfect(context)` (suspendida) y `UsbDac.apagarBitPerfect()`, en el hilo principal. Encenderlo entra al USB exclusivo; si no se puede, se queda apagado y `UsbDac.aviso` dice por qué.
 - `UsbDac.encenderXMixed(context)` (0.14.0, suspendida): BitperfectXMixed, directo al DAC con todos los ajustes. Está encendido si `UsbDac.exclusivo != null` y `AjustesAudio.bitPerfect` es false; se apaga
@@ -404,9 +404,15 @@ de salida en el reproductor».
 - `AjustesAudio.recordarDirecto` (app 0.14.0; `cambiarRecordarDirecto`): al abrir, `UsbDac.volverAlDirecto` vuelve al modo que quedó encendido. Se apaga a mano con `UsbDac.apagarBitPerfect()` o `apagarDirecto()`, no con `salir()`.
 - `UsbDac.porDevolver` (0.19.1): la app se cerró con el DAC tomado. `UsbDac.devolver(context)` se lo devuelve a Android como estaba.
 - La burbuja del reproductor (0.17.1): `textoPildora(info)`. «EarPods · 24-bit · 48 kHz», sin el formato del archivo. Directo al DAC, `modoDirecto` y la calidad del archivo: «BitPerfect · 24-bit · 48 kHz» solo si
-  `cadena.cambios` está vacía, o «BitperfectXMixed · …». Si la canción no llega intacta, el nombre del DAC.
+  `cadena.cambios` está vacía, o «BitperfectXMixed · …». Con BitPerfect encendido, una
+  que no llega intacta dice «BitperfectXMixed» (0.37.0).
 - `cadena.cambios` (`CadenaCore.cambios`): todo lo que cambia la canción que suena antes de llegar al DAC. `[]` = llega intacta; null = no se sabe. Claves: `REMUESTREO`, `FORMATO` (no cabe exacta
-  en los bits de la salida), `VOLUMEN_PAREJO`, `CANALES`, `ECUALIZADOR`, `CROSSFEED`, `EFECTOS`, `MEZCLA`, `VELOCIDAD_Y_TONO`, `ANDROID` (no va directo por USB) y `VOLUMEN` (lo baja Nepantla y no el DAC).
+  en los bits de la salida), `VOLUMEN_PAREJO`, `CANALES`, `ECUALIZADOR`, `CROSSFEED`, `EFECTOS`, `MEZCLA`, `VELOCIDAD_Y_TONO`, `ANDROID` (no va directo por USB), `VOLUMEN` (lo baja Nepantla y no el DAC)
+  y `MUESTRAS` (0.44.0: lo entregado no salió igual al archivo; sería una falla nuestra).
+- `cadena.comprobado` (0.44.0; `CadenaCore.comprobado`): `{iguales, distintas, paquetes_perdidos}` de la canción que suena, en muestras, o null si no se comprueba. La app lo guarda en segundos.
+- `AjustesAudio.seguirSiNoCabe` (app 0.32.0, encendido de fábrica): una que el DAC no acepta sigue, convertida, y se avisa. Apagado, el motor termina con `DAC_NO_ACEPTA` y el reproductor se pausa en ella.
+- `AjustesAudio.frecuenciaXMixed` (app 0.32.0; null = la de cada canción): la misma para todas en BitperfectXMixed, si está en `UsbDac.frecuencias()`.
+- El plan de salida lleva en BitPerfect `modos_dac` (`[[bits, hz], …]`) y `detener_si_no_cabe`.
 - `estadoBitPerfect(cadena, dac)` lo pone en palabras. Es lo que Core entrega: que el DAC no le haga nada después no se puede saber.
 
 ### La cadena real: `RutaSalidaActual.cadena`
@@ -1563,7 +1569,7 @@ Velocidad y tono, cambio de canción y volumen parejo propios: `Colecciones.soni
 general). Se guardan al guardar la lista, y como Simple se quitan.
 
 - **Rigen** mientras suena una canción elegida desde esa lista (`playlistOrigen`). `AjustesAudio.sonidoDeLista` y `listaQueSuena` dicen lo que rige ahora;
-  `tempoPedido`, `crossfadeS` y `modoRg` siguen siendo los generales. Con bit perfect no se aplica nada.
+  `tempoPedido`, `crossfadeS` y `modoRg` siguen siendo los generales. Con BitPerfect no se aplica nada.
 - **Velocidad y tono** en el reproductor muestra `tempoElegido`: si la lista tiene los suyos, `cambiarTempo` cambia los de la lista.
 - **Mezcla:** manda la de la canción que termina. «No mezclar dentro de un álbum» y la curva son siempre los generales.
 - **De una velocidad a otra no se encadena:** si la siguiente de la fila lleva otra velocidad u otro tono, abre su propia sesión, con un silencio breve.
@@ -1666,7 +1672,7 @@ canción (`DestinoEq`), o el de un dispositivo. Solo arma el perfil v1 de `Perfi
 ## Crossfeed para audífonos (0.32.0)
 
 - `AjustesAudio.crossfeed` y `cambiarCrossfeed(nivel)` (`NivelCrossfeed`: `APAGADO`, `SUAVE`, `MEDIO`, `FUERTE`); clave `crossfeed`, apagado de fábrica.
-- Solo se manda a Core si la salida son audífonos (`crossfeedVigente`) y sin bit perfect. Se revisa cada vez que se detecta la salida.
+- Solo se manda a Core si la salida son audífonos (`crossfeedVigente`) y sin BitPerfect. Se revisa cada vez que se detecta la salida.
 - `Audifonos.fijar(clave, si)` marca una salida; `esAudifonos(clave, marca)` dice qué cuenta. Las marcas no entran en la copia de seguridad.
 - Un cambio se oye cuando termina lo que ya estaba en el búfer: 1 s o menos.
 
