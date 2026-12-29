@@ -37,6 +37,8 @@ Hechas en la app 0.31.0, interfaz 0.36.0. Falta que las vea en su teléfono.
 - «Disco 1» en una burbuja unida a la lista, con el mismo aire arriba y abajo.
 - Los ajustes rápidos del ecualizador, como los demás grupos: Plano va abajo en grande, porque quita lo demás.
 - Compartir perfil y letra: una etiqueta por opción, y el fondo sin cuadros.
+- «Diagnóstico de reproducción» pasa a ser «Cadena de audio» (`CadenaDeAudio.kt`), aprobada a las 13:17: un renglón por paso, lleno si cambia o lleva la música y vacío si está apagado; lo
+  técnico, al tocarlo. El orden es el de Core. Elección de Claude: canales, velocidad, crossfeed, efectos y limitador solo salen si hacen algo, y el motor y la transición van en un renglón aparte.
 - Radio: HLS, estaciones de México y Japón integradas, buscar por nombre y consultar un directorio de internet con aviso (`docs/ESTADO-funciones.md`).
 
 ## Elecciones de Claude, por confirmar

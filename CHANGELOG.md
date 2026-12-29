@@ -13,6 +13,7 @@ Todas son betas de diciembre de 2026.
 - Menús con el título fijo y sin saltos de alto.
 - «Disco 1» en una burbuja unida a sus canciones.
 - Ajustes rápidos del ecualizador en botones unidos.
+- «Cadena de audio» en lugar de la lista larga de diagnóstico: del archivo a la salida, un dato por paso.
 - Compartir perfil y letra: opciones con su nombre y fondo sin cuadros.
 
 ## 0.30.0

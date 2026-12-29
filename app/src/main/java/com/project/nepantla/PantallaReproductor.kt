@@ -984,8 +984,8 @@ private fun PildoraFormato(texto: String, grabando: Boolean = false, onClick: ()
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(CircleShape)
-            // Toque: abre el diagnóstico de reproducción
-            .clickable(onClickLabel = "Diagnóstico de reproducción", onClick = onClick)
+            // Toque: abre la cadena de audio
+            .clickable(onClickLabel = "Cadena de audio", onClick = onClick)
             .background(
                 if (oscuro) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
                 else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),

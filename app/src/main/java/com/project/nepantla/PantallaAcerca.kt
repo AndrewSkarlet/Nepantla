@@ -102,6 +102,7 @@ val NOVEDADES = listOf(
         "En los menús, el título se queda arriba y solo se mueve lo de abajo. Al deslizar los temas, lo demás ya no cambia de lugar.",
         "En un álbum de varios discos, «Disco 1» va en una burbuja unida a sus canciones.",
         "Los ajustes rápidos del ecualizador son botones unidos, como las demás opciones.",
+        "Al tocar el formato en el reproductor se abre «Cadena de audio»: por dónde pasa la canción, del archivo a la salida, con un dato por paso. Lo técnico sale al tocar cada uno.",
         "Compartir el perfil o la letra: cada opción dice qué cambia, y el fondo con la portada ya no se ve con cuadros."
     ),
     "Nepantla 0.31.0 Beta" to listOf(

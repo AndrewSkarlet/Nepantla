@@ -30,6 +30,7 @@ arrastrar() { # nombre, desde, y las alturas donde se mira
   for y in "${@:3}"; do adb shell input motionevent MOVE 540 "$y"; sleep 1; k=$((k + 1)); captura "$1-$k"; done
   adb shell input motionevent UP 540 "$y"; sleep 3
 }
+tocar "Altavoz" && { captura "k1-cadena"; tocar "Remuestreador" && captura "k2-cadena-abierta"; bajar 900; captura "k3-cadena-abajo"; }; atras
 arrastrar "e1-fila-sube" 1450 1350 1100 800 500; captura "e2-fila"
 arrastrar "e3-fila-baja" 480 600 850 1150 1500; captura "e4-de-vuelta"
 abrir_con ninguno false
