@@ -20,6 +20,7 @@ Andrew aprobó empezarlo el 28 de diciembre de 2026, sobre unas maquetas. Va por
 - El reproductor grande se queda como está, y el ecualizador conserva su diseño. La onda es la que la app ya genera del audio.
 - Los artistas van en forma de galleta, y las listas en cuadrado con cuatro portadas.
 - El ecualizador de Sonido es solo el global. El de una lista sale al mantenerla presionada o en sus opciones; el de una canción, en su menú; el de un álbum, en el suyo.
+- De su revisión de la 0.29.0 (28 dic 2026, 20:00): en oscuro no se veían las opciones sin elegir; Sonido va en medio de la barra; el cuadro de Inicio lleva varias mezclas; la foto del perfil, la forma de los artistas; una opción para preferir la imagen de la carpeta, y un respaldo automático. Pidió revisar pantalla por pantalla contra la propuesta, porque varias quedaron con el diseño de antes.
 - El ajolote, con las branquias más definidas: aprobado ese día.
 - Puntuar se cambia entre «Me gusta» y estrellas, y en el reproductor van más pequeños que en la maqueta.
 - Solo las de 5 estrellas son favoritas; las de 4 son las preferentes, un poco más abajo (28 dic 2026, 19:42). Que sea una lista propia es lectura de Claude.
@@ -37,3 +38,5 @@ Andrew aprobó empezarlo el 28 de diciembre de 2026, sobre unas maquetas. Va por
 - Mover el dial cambia de estación solo si la radio ya sonaba; en silencio, nada más la enseña. Las estaciones favoritas van primero.
 - En Radio no aparece «Podcasts» mientras no existan. Una carpeta de audiolibros queda también entre las de música: al quitarla, sus archivos vuelven a la música.
 - Un tema que dice el estilo de su mini reproductor o de su barra los conserva separados, como antes.
+- El cuadro de Inicio lleva «Mezcla de hoy» y hasta cuatro de las que se arman solas, que cada día empiezan por otra. El botón de mezclar toda la biblioteca se quitó de ahí: está en Biblioteca › Canciones.
+- De noche, una opción sin elegir es un velo claro sobre lo que tenga debajo, no otra superficie: así se ve también con la portada detrás y en negro AMOLED (`OpcionesDeNocheTest`).

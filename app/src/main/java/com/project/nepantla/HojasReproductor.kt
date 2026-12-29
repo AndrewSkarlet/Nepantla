@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -58,10 +59,16 @@ fun colorTarjeta(): Color {
 
 // Lo que va encima de una tarjeta (p. ej. las opciones sin elegir de un selector)
 @Composable
-fun colorSobreTarjeta(): Color {
-    val c = MaterialTheme.colorScheme
-    return if (c.onSurface.luminance() > 0.5f) c.surfaceContainerHigh else c.surfaceContainerLowest
-}
+fun colorSobreTarjeta(): Color = sobreTarjeta(MaterialTheme.colorScheme)
+
+// De noche es un velo claro, no otra superficie: la siguiente a la de la tarjeta se confundía con ella, y más con la portada detrás o en
+// negro AMOLED (Andrew, 28 dic 2026: «hay botones que no se ven»). Un velo siempre queda más claro que lo que tenga debajo
+internal fun sobreTarjeta(c: ColorScheme): Color = if (c.onSurface.luminance() > 0.5f) c.onSurface.copy(alpha = VELO_DE_NOCHE) else c.surfaceContainerLowest
+
+// Una opción sin elegir que no va en una tarjeta, sino en el fondo de la pantalla
+internal fun sobreFondo(c: ColorScheme): Color = if (c.onSurface.luminance() > 0.5f) c.onSurface.copy(alpha = VELO_DE_NOCHE) else c.surfaceContainerHigh
+
+private const val VELO_DE_NOCHE = 0.13f
 
 // Forma de una tarjeta dentro de un grupo: exteriores 24 dp, interiores 4 dp, o lo que diga el tema
 fun formaEnGrupo(i: Int, total: Int, exterior: Dp = esquina(24), interior: Dp = esquina(4)): RoundedCornerShape {

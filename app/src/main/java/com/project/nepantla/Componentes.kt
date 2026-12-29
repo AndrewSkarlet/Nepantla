@@ -341,7 +341,9 @@ fun GrupoConectado(
                 label = "ancho$i"
             )
             val fondo by animateColorAsState(
-                if (seleccionado) colores.primary else fondoSinElegir ?: colores.surfaceContainerHigh,
+                if (seleccionado) colores.primary else fondoSinElegir
+                    // Lo flotante pasa por encima de la lista: ahí un velo dejaría ver las letras
+                    ?: if (flotante) colores.surfaceContainerHigh else sobreFondo(colores),
                 label = "fondo$i"
             )
             val colorTexto by animateColorAsState(

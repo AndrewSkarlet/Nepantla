@@ -105,7 +105,7 @@ internal val FormaGalleta6: Shape by lazy {
     )
 }
 
-// Foto de perfil con forma de galleta; sin foto, la inicial del nombre
+// Foto de perfil con la forma de los artistas (Andrew, 28 dic 2026); sin foto, la inicial del nombre
 @Composable
 fun AvatarPerfil(tamano: Dp, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val context = LocalContext.current
@@ -119,7 +119,7 @@ fun AvatarPerfil(tamano: Dp, modifier: Modifier = Modifier, onClick: (() -> Unit
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(tamano)
-            .clip(FormaGalleta6)
+            .clip(FormaArtista)
             .background(MaterialTheme.colorScheme.primaryContainer)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {

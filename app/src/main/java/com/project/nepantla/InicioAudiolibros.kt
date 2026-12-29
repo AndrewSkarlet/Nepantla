@@ -69,19 +69,7 @@ internal fun FilaDeAudiolibros(
 ) {
     val libros = remember(audiolibros) { agruparAlbumes(audiolibros) }
     Column {
-        // Mismo encabezado que las demás filas de Inicio
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .padding(horizontal = 12.dp)
-                .clip(CircleShape)
-                .clickable(onClickLabel = "Ver todo", onClick = onVerTodo)
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            Text("Audiolibros", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Icon(painterResource(R.drawable.ic_chevron_right), null)
-        }
-        Spacer(Modifier.height(8.dp))
+        TituloDeInicio("Audiolibros", onVerTodo)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)

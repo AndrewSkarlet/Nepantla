@@ -244,7 +244,7 @@ internal fun PantallaCompartirPerfil(p: PerfilParaImagen, onCerrar: () -> Unit) 
     val letra = LocalTextStyle.current
     val acento = c.primary
     val ajolote = remember { trazosDe(AJOLOTE) }
-    val galleta = remember { Path().apply { addOutline(FormaGalleta6.createOutline(Size(FOTO * 0.58f, FOTO * 0.58f), LayoutDirection.Ltr, UNO_A_UNO)) } }
+    val galleta = remember { Path().apply { addOutline(FormaArtista.createOutline(Size(FOTO * 0.58f, FOTO * 0.58f), LayoutDirection.Ltr, UNO_A_UNO)) } }
 
     val margen = if (forma == FormaDeImagen.HISTORIA) 90f else 64f
     val (tinta, tenue) = tintasDe(fondo, sobreElAcento(acento))

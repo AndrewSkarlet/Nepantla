@@ -98,15 +98,15 @@ import kotlin.math.sin
 import androidx.lifecycle.compose.LifecycleStartEffect
 
 
-// Estructura de la app: pestañas (Inicio, Biblioteca, Radio, Sonido, Ajustes) que se eligen en la barra de
+// Estructura de la app: pestañas (Inicio, Biblioteca, Sonido, Radio, Ajustes) que se eligen en la barra de
 // navegación (con íconos animados), y el mini reproductor, los dos en una sola pieza (BarraDePestanas.kt).
 // Solo la pestaña elegida está compuesta; el estado de las demás se guarda (NavegacionPestanas.kt).
 
 enum class Pestana(val titulo: String) {
     INICIO("Inicio"),
     BIBLIOTECA("Biblioteca"),
+    SONIDO("Sonido"), // en medio (Andrew, 28 dic 2026)
     RADIO("Radio"),
-    SONIDO("Sonido"),
     AJUSTES("Ajustes")
 }
 

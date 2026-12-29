@@ -328,6 +328,7 @@ internal const val PREFIJO_AUTO = "auto:"
 internal const val LISTA_FAVORITAS = "auto:favoritas"
 internal const val LISTA_PREFERENTES = "auto:preferentes"
 internal const val LISTA_MAS_ESCUCHADAS = "auto:escuchadas"
+internal const val LISTA_DE_HOY = "auto:hoy" // la primera del cuadro de Inicio: cambia cada día y no sale en Biblioteca
 
 // Las que siempre están, antes de las tuyas. Preferentes son las de 4 estrellas: sin estrellas no hay de dónde sacarlas
 internal fun listasFijas(forma: FormaDePuntuar): List<String> =
@@ -337,6 +338,7 @@ internal fun tituloDeLista(clave: String) = when (clave) {
     LISTA_FAVORITAS -> "Favoritas"
     LISTA_PREFERENTES -> "Preferentes"
     LISTA_MAS_ESCUCHADAS -> "Más escuchadas"
+    LISTA_DE_HOY -> "Mezcla de hoy"
     else -> PlaylistAutomatica.deClave(clave)?.titulo ?: clave
 }
 
@@ -355,7 +357,7 @@ internal fun iconoDeAutomatica(playlist: PlaylistAutomatica): Int = when (playli
 // por título lo perdería
 internal fun ordenInicialDeAutomatica(clave: String): CriterioOrden = when {
     clave == LISTA_MAS_ESCUCHADAS -> CriterioOrden.MAS_REPRODUCIDAS
-    PlaylistAutomatica.deClave(clave) != null -> CriterioOrden.PERSONALIZADO
+    clave == LISTA_DE_HOY || PlaylistAutomatica.deClave(clave) != null -> CriterioOrden.PERSONALIZADO
     else -> CriterioOrden.TITULO
 }
 
@@ -492,7 +494,7 @@ fun VistaDeLista(
     // Si Android cerró la app con una de estas abierta, al volver aún no está armada
     val armada = PlaylistAutomatica.deClave(clave)
     LaunchedEffect(clave) { if (armada != null && PlaylistsAutomaticas.listas.isEmpty()) PlaylistsAutomaticas.actualizar(context) }
-    val armadas = if (armada != null) PlaylistsAutomaticas.listas else null
+    val armadas = if (armada != null) PlaylistsAutomaticas.listas else if (clave == LISTA_DE_HOY) PlaylistsAutomaticas.deHoy else null
     val basePistas = remember(clave, colecciones.listas, colecciones.favoritos, colecciones.estrellas, porId, armadas) {
         cancionesDeLista(clave, porId, colecciones, Historial.veces(context))
     }
@@ -528,7 +530,7 @@ fun VistaDeLista(
             onAnadirALista = onAnadirALista,
             colecciones = colecciones,
             sonidoDeLista = if (automatica) null else resumenDeSonido(rememberEqDeListas()?.de(clave)?.nombre, colecciones.sonido(clave)),
-            subtituloLista = armada?.detalle ?: if (automatica) "Lista automática" else "Lista",
+            subtituloLista = armada?.detalle ?: if (clave == LISTA_DE_HOY) "Con lo que más escuchas. Mañana hay otra" else if (automatica) "Lista automática" else "Lista",
             listaPropia = clave.takeUnless { automatica },
             onPedirOrden = { eligiendoOrden = true },
             onQuitarDeLista = if (automatica) null else ({ quitadas -> quitarConAviso(colecciones, clave, quitadas.map { it.id }) }),

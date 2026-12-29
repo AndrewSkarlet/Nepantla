@@ -95,6 +95,12 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Interfaz 0.35.0" to listOf(
+        "En el modo oscuro ya se ven las opciones que no están elegidas.",
+        "Sonido queda en medio de la barra.",
+        "Inicio: el cuadro de arriba tiene varias mezclas que se deslizan, y tocarlas las abre. Las de «Hechas para ti» llevan cuatro portadas.",
+        "Tu foto lleva la misma forma que los artistas."
+    ),
     "Nepantla 0.30.0 Beta" to listOf(
         "Si puntúas con estrellas, solo las de 5 son favoritas. Las de 4 tienen su propia lista, Preferentes, debajo de Favoritas."
     ),

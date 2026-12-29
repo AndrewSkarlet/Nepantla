@@ -379,7 +379,7 @@ private fun BotonDeModo(m: ModoDeSalida, puesto: ModoDeSalida, alto: Dp, izquier
     val abajo by animateDpAsState(if (elegido || izquierda == null) redonda else chica, resorte, label = "abajo")
     // El rebote pasa de 0 con un tema sin esquinas
     val forma = RoundedCornerShape(arribaIzq.coerceAtLeast(0.dp), arribaDer.coerceAtLeast(0.dp), abajo.coerceAtLeast(0.dp), abajo.coerceAtLeast(0.dp))
-    val fondo by animateColorAsState(if (elegido) c.primary else c.surfaceContainerHigh, label = "fondoModo")
+    val fondo by animateColorAsState(if (elegido) c.primary else sobreFondo(c), label = "fondoModo")
     Box(
         modifier.height(alto).presionable(onClick = { onElegir(m) }, escalaPresion = 0.96f, forma = forma)
             .then(if (elegido && m != ModoDeSalida.AUTOMATICA) Modifier.fondoDeModo(m, forma) else Modifier.background(fondo, forma))

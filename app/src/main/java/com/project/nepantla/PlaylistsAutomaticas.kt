@@ -116,7 +116,10 @@ object PlaylistsAutomaticas {
     var listas by mutableStateOf<Map<PlaylistAutomatica, List<Cancion>>>(emptyMap())
         private set
 
-    fun canciones(clave: String): List<Cancion>? = PlaylistAutomatica.deClave(clave)?.let { listas[it].orEmpty() }
+    // La «Mezcla de hoy»: la arma Inicio, que es donde está
+    var deHoy by mutableStateOf<List<Cancion>>(emptyList())
+
+    fun canciones(clave: String): List<Cancion>? = if (clave == LISTA_DE_HOY) deHoy else PlaylistAutomatica.deClave(clave)?.let { listas[it].orEmpty() }
 
     // Lee la base y el historial y las vuelve a armar (fuera del hilo principal)
     suspend fun actualizar(context: Context) {

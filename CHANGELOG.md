@@ -7,6 +7,8 @@ Todas son betas de diciembre de 2026.
 ## 0.30.0
 
 - Con estrellas, solo las de 5 son favoritas. Las de 4 van en una lista nueva, Preferentes.
+- En el modo oscuro ya se ven las opciones sin elegir.
+- Inicio: varias mezclas que se deslizan. Sonido pasa al medio de la barra.
 
 ## 0.29.0
 
