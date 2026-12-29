@@ -8,12 +8,16 @@ Todas son betas de diciembre de 2026.
 
 - Con estrellas, solo las de 5 son favoritas. Las de 4 van en una lista nueva, Preferentes.
 - Revisión de calidad con espectro, al tocar la insignia del reproductor.
+- Audiolibros: siguen donde te quedaste y se les pueden poner marcas.
+- Los bits y la frecuencia de la salida están siempre a la vista en Sonido, y valen sin encender las opciones avanzadas.
+- Los géneros tienen su lugar en «Ordenar y filtrar».
 - Respaldo automático cada día, semana o mes.
 - Widget para la pantalla de inicio, que sigue al tema. Un `.neptema` puede traer el suyo.
 - Preferir la imagen de la carpeta antes que la que trae la canción.
 - Temporizador: «Fin de la canción» sigue a la que escojas al controlar otro teléfono, y los minutos cuentan aunque el teléfono duerma.
 - Android 10: borrar varias canciones ya no se queda a medias.
 - En el modo oscuro ya se ven las opciones sin elegir.
+- Biblioteca, Ajustes, Apariencia, Temas, Perfil, Juntos y Modo fiesta, con el diseño de la propuesta.
 - Inicio: varias mezclas que se deslizan. Sonido pasa al medio de la barra.
 
 ## 0.29.0

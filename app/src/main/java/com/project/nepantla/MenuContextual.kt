@@ -49,7 +49,7 @@ const val ASIGNAR_EQ = "Asignar EQ a esta canción"
 enum class OpcionPista {
     REPRODUCIR_SIGUIENTE, AGREGAR_A_FILA, FAVORITA, ANADIR_A_LISTA, QUITAR_DE_LISTA,
     IR_AL_ALBUM, DETALLES, COMPARTIR, COMPARTIR_LETRA, AUDIOLIBRO, BORRAR,
-    TEMPORIZADOR, VELOCIDAD, VISUALIZADOR, VOLUMEN,
+    TEMPORIZADOR, VELOCIDAD, VISUALIZADOR, VOLUMEN, MARCAS_DE_LIBRO,
     EQ_DE_CANCION
 }
 
@@ -96,6 +96,8 @@ fun HojaOpcionesPista(
     val suEq = tarjeta("Asignar EQ", R.drawable.ic_equalizer, OpcionPista.EQ_DE_CANCION, valor = eq ?: "El global")
     val grupos = buildList {
         if (enReproductor) add(GrupoDeMenu("Mientras suena", buildList {
+            if (cancion != null && cancion.id in MarcasAudiolibro.ids)
+                add(tarjeta("Marcas del audiolibro", R.drawable.ic_flag, OpcionPista.MARCAS_DE_LIBRO, valor = LibrosEnCurso.marcas[cancion.id]?.size?.toString()))
             if (cancion != null) add(suEq)
             // Lo que rige: con BitPerfect, nada
             add(tarjeta("Velocidad y tono", R.drawable.ic_speed, OpcionPista.VELOCIDAD, valor = textoResumenTempo(AjustesAudio.tempo) ?: "1x"))
@@ -233,7 +235,7 @@ fun MenuCancion(
                     // El menú se queda hasta que Android conteste: sin él se perdería su respuesta
                     OpcionPista.BORRAR -> eliminar(listOf(cancion))
                     // Solo están en el reproductor
-                    OpcionPista.TEMPORIZADOR, OpcionPista.VELOCIDAD, OpcionPista.VISUALIZADOR, OpcionPista.VOLUMEN -> Unit
+                    OpcionPista.TEMPORIZADOR, OpcionPista.VELOCIDAD, OpcionPista.VISUALIZADOR, OpcionPista.VOLUMEN, OpcionPista.MARCAS_DE_LIBRO -> Unit
                 }
             }
         )

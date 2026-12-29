@@ -157,7 +157,10 @@ fun PantallaInicio(
         },
         label = "inicioPerfil"
     ) { (perfil, juntos, abierta) ->
-        if (juntos) PaginaConTitulo("Juntos", onAtras = { enJuntos = false }) { AjustesConectar() }
+        if (juntos) {
+            var pagina by rememberSaveable { mutableStateOf(PaginaJuntos.INICIO) }
+            PaginaConTitulo(pagina.titulo, onAtras = { if (pagina == PaginaJuntos.INICIO) enJuntos = false else pagina = PaginaJuntos.INICIO }) { AjustesConectar(pagina) { pagina = it } }
+        }
         else if (perfil) {
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
                 PantallaPerfil(canciones, colecciones, onAtras = { enPerfil = false })

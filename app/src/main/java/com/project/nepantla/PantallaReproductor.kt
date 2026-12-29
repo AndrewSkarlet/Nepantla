@@ -710,6 +710,7 @@ fun PantallaReproductor(
                     OpcionPista.TEMPORIZADOR -> dialogo = DialogoReproductor.TEMPORIZADOR
                     OpcionPista.EQ_DE_CANCION -> asignandoEq = cancionActual
                     OpcionPista.VELOCIDAD -> dialogo = DialogoReproductor.VELOCIDAD
+                    OpcionPista.MARCAS_DE_LIBRO -> dialogo = DialogoReproductor.MARCAS_DE_LIBRO
                     OpcionPista.VISUALIZADOR -> dialogo = DialogoReproductor.VISUALIZADOR
                     OpcionPista.VOLUMEN -> AjustesAudio.cambiarVolumenVisible(!AjustesAudio.volumenVisible)
                     OpcionPista.FAVORITA -> cancionActual?.let { colecciones.alternarFavorito(it.id) }
@@ -736,6 +737,12 @@ fun PantallaReproductor(
         DialogoReproductor.TEMPORIZADOR -> HojaTemporizador(estado.idActual) { dialogo = null }
         DialogoReproductor.VELOCIDAD -> HojaVelocidadTono(cancionActual?.takeUnless { com.project.nepantla.red.esUriRemota(it.uri) }?.id) { dialogo = null }
         DialogoReproductor.VISUALIZADOR -> PantallaVisualizador(estado, acciones, cancionActual) { dialogo = null }
+        DialogoReproductor.MARCAS_DE_LIBRO -> cancionActual?.let { c ->
+            val libro = remember(c.id) {
+                librosDe(MarcasAudiolibro.ids.mapNotNull { porId[it] }, MarcasAudiolibro.carpetas(context)).firstOrNull { l -> l.pistas.any { it.id == c.id } }
+            }
+            libro?.let { HojaMarcasDeLibro(it, PuntoSonando(c.id, tiempoTranscurrido(estado.duracionMs, estado.progreso, estado.posicionMs)), acciones) { dialogo = null } }
+        }
         null -> {}
     }
     // Guardar la fila (o la canción actual) en una lista

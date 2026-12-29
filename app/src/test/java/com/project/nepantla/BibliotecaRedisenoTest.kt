@@ -43,4 +43,12 @@ class BibliotecaRedisenoTest {
         assertNull(mejorResultado("barro", artistas, albumes, canciones))
         assertNull(mejorResultado("  ", artistas, albumes, canciones))
     }
+
+    @Test
+    fun el_genero_elegido_nunca_se_esconde() {
+        val generos = (1..12).map { "Género $it" to 13 - it }
+        assertEquals((1..8).map { "Género $it" }, generosALaVista(generos, emptySet(), false).map { it.first })
+        assertEquals("Género 11", generosALaVista(generos, setOf("género 11"), false).last().first)
+        assertEquals(generos, generosALaVista(generos, emptySet(), true))
+    }
 }

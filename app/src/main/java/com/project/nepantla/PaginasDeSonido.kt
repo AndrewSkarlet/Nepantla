@@ -107,8 +107,8 @@ internal fun PaginaTecnica() {
     var reiniciando by remember { mutableStateOf(false) }
     Ajolote(salida)
     FormatoYFrecuencia(salida)
+    BitsYFrecuencia(perfil, salida.formato)
     Remuestreador(avanzado)
-    if (avanzado) BitsYFrecuencia(perfil, salida.formato)
     SalidaDelMotor()
     if (avanzado) { FilasDelMotor(); MargenAntesDeSaturar() }
     SeccionDeFilas("Al abrir Nepantla") {
@@ -122,7 +122,7 @@ internal fun PaginaTecnica() {
         fila("nativo") { FilaAjuste("Nativo", "Próximamente. Para teléfonos con un DAC interno dedicado", icono = R.drawable.ic_waveform, habilitada = false) }
     }
     CadenaReal(salida)
-    BotonTonal(if (avanzado) "Restaurar todo a automático" else "Volver a lo recomendado", Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE)) { AjustesAudio.reiniciarSalida() }
+    BotonTonal("Volver a lo recomendado", Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE)) { AjustesAudio.reiniciarSalida() }
     BotonReiniciar("Reiniciar todo lo de Sonido") { reiniciando = true }
     if (reiniciando) DialogoPregunta(
         "¿Reiniciar los valores de sonido?",
@@ -135,7 +135,7 @@ internal fun PaginaTecnica() {
 private fun Ajolote(salida: SalidaDetectada) {
     val nombre = salida.nombre ?: RutaSalidaActual.dispositivo
     val pedida = AjustesAudio.frecuenciaSalida
-    val doble = avanzado && UsbDac.exclusivo == null && conversionDoble(pedida, RutaSalidaActual.cadena?.frecuenciaEntregada, salida.mezcladorHz)
+    val doble = UsbDac.exclusivo == null && conversionDoble(pedida, RutaSalidaActual.cadena?.frecuenciaEntregada, salida.mezcladorHz)
     when {
         LocalEstadoReproductor.current?.reproduciendo != true -> TarjetaAjolote(AJOLOTE_DORMIDO, "Zzz… pon una canción", "Así veo qué está sonando.", enFila = true, anchoDibujo = 84.dp)
         doble -> TarjetaAjolote(

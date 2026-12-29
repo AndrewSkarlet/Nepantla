@@ -172,6 +172,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "Nepantla almacena localmente información necesaria para ofrecerte una experiencia musical personalizada:",
         "- Los datos de tu biblioteca: títulos, artistas, álbumes y letras disponibles.",
         "- El historial de reproducción, favoritos, lo que puntúas y listas de reproducción.",
+        "- Por dónde vas en cada audiolibro, y las marcas que les pones.",
         "- Tus ecualizadores, ajustes de audio y preferencias.",
         "- Las estaciones de radio y sus enlaces, y cuáles escuchaste hace poco.",
         "- Los temas que creas o abres, con el nombre de autor que les pongas y su fuente, si le agregas una. Solo salen de tu teléfono si los compartes.",
@@ -267,7 +268,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "Puedes administrar o desactivar los respaldos desde los ajustes de Android."
     ),
     "Respaldos .nep" to listOf(
-        "Puedes guardar un archivo .nep con tus ajustes, ecualizadores, favoritos, puntuaciones, velocidades por canción, listas, historial, estaciones de radio, perfil e imágenes elegidas.",
+        "Puedes guardar un archivo .nep con tus ajustes, ecualizadores, favoritos, puntuaciones, velocidades por canción, marcas y avance de tus audiolibros, listas, historial, estaciones de radio, perfil e imágenes elegidas.",
         "Se crea cuando tú lo pides o, si enciendes el respaldo automático, cada cierto tiempo, y siempre en el lugar que eliges. Nepantla no lo envía a nadie; si escoges una carpeta que otra app sube a internet, esa app sí puede hacerlo.",
         "El respaldo automático viene apagado. Conserva los últimos que indiques y borra los más antiguos de los que él mismo creó. Los que guardas tú no los toca.",
         "El archivo no va cifrado. Incluye los nombres y las carpetas de las canciones que aparecen en tus listas, favoritos e historial, y los nombres de los dispositivos de audio con ecualizador propio.",

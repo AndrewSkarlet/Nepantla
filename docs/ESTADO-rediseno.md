@@ -22,6 +22,7 @@ Andrew aprobó empezarlo el 28 de diciembre de 2026, sobre unas maquetas. Va por
 - Los artistas van en forma de galleta, y las listas en cuadrado con cuatro portadas.
 - El ecualizador de Sonido es solo el global. El de una lista sale al mantenerla presionada o en sus opciones; el de una canción, en su menú; el de un álbum, en el suyo.
 - De su revisión de la 0.29.0 (28 dic 2026, 20:00): en oscuro no se veían las opciones sin elegir; Sonido va en medio de la barra; el cuadro de Inicio lleva varias mezclas; la foto del perfil, la forma de los artistas; una opción para preferir la imagen de la carpeta, y un respaldo automático. Pidió revisar pantalla por pantalla contra la propuesta, porque varias quedaron con el diseño de antes.
+- 28 dic 2026, 20:39: un filtro por géneros en «Ordenar y filtrar»; retomar los audiolibros y ponerles marcas; y los bits y los kHz de la salida, que no encontraba. En su carpeta de Drive no había ningún audiolibro: se prueba con datos generados.
 - El ajolote, con las branquias más definidas: aprobado ese día.
 - Puntuar se cambia entre «Me gusta» y estrellas, y en el reproductor van más pequeños que en la maqueta.
 - Solo las de 5 estrellas son favoritas; las de 4 son las preferentes, un poco más abajo (28 dic 2026, 19:42). Que sea una lista propia es lectura de Claude.
@@ -42,4 +43,6 @@ Andrew aprobó empezarlo el 28 de diciembre de 2026, sobre unas maquetas. Va por
 - El cuadro de Inicio lleva «Mezcla de hoy» y hasta cuatro de las que se arman solas, que cada día empiezan por otra. El botón de mezclar toda la biblioteca se quitó de ahí: está en Biblioteca › Canciones.
 - De noche, una opción sin elegir es un velo claro sobre lo que tenga debajo, no otra superficie: así se ve también con la portada detrás y en negro AMOLED (`OpcionesDeNocheTest`).
 - Imagen de la carpeta (`CarpetasMusica.portadaDeCarpeta`): apagado, como hoy: manda la que trae la canción y la de su carpeta es el respaldo. Encendido, al revés. Android solo deja ver las imágenes de las carpetas elegidas en Ajustes, y la app lo dice.
+- Bits y frecuencia (`planDelModo`): antes solo contaban en Avanzado. Como ahora siempre se ven, cuentan siempre; de fábrica van en automático y no cambian nada. Lo que se haya escogido antes en Avanzado vuelve a valer.
+- Audiolibros (`LibrosEnCurso.kt`, `HojasDeLibro.kt`): se apunta por archivo. Tocar un libro lo sigue; sus partes están en ⋮. En Inicio va primero el que se está oyendo. A menos de 5 segundos del final, una parte cuenta como acabada. Las marcas y el avance van en el respaldo `.nep`.
 - Respaldo automático (`RespaldoAutomatico.kt`): apagado de fábrica; cada día, semana o mes; conserva 3, 5 o 10 y solo borra los que hizo él. Sin permiso nuevo: tras reiniciar el teléfono sigue al abrir la app. Escogió Claude los tiempos y los números.

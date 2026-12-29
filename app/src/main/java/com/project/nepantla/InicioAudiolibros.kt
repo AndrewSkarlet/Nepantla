@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +48,9 @@ import androidx.compose.ui.unit.dp
 // Debajo de «Mezcla de hoy», una tarjeta por libro (los que vienen en varios archivos salen
 // como uno). La sección no aparece si no hay audiolibros. «Ver todo» abre la lista completa, con
 // su propia búsqueda.
+
+internal fun enOrdenDeInicio(libros: List<GrupoAlbum>, puntos: Map<Long, PuntoDeLibro>): List<GrupoAlbum> =
+    libros.sortedByDescending { l -> avanceDe(l.pistas, puntos)?.takeUnless { it.terminado }?.cuando ?: 0L }
 
 // Elegir un libro es elegir todos sus archivos
 private fun SeleccionBiblioteca.tieneLibro(libro: GrupoAlbum) = activa && libro.pistas.all { contiene(claveCancion(it)) }
@@ -67,7 +71,11 @@ internal fun FilaDeAudiolibros(
     seleccion: SeleccionBiblioteca,
     onVerTodo: () -> Unit
 ) {
-    val libros = remember(audiolibros) { agruparAlbumes(audiolibros) }
+    val context = LocalContext.current
+    val porNombre = remember(audiolibros) { librosDe(audiolibros, MarcasAudiolibro.carpetas(context)) }
+    val puntos = LibrosEnCurso.puntos
+    // Primero el que se está oyendo. Los terminados y los que no se han empezado, después
+    val libros = remember(porNombre, puntos) { enOrdenDeInicio(porNombre, puntos) }
     Column {
         TituloDeInicio("Audiolibros", onVerTodo)
         LazyRow(
@@ -79,13 +87,13 @@ internal fun FilaDeAudiolibros(
                 val elegido = seleccion.tieneLibro(libro)
                 val escala by animateFloatAsState(if (elegido) 0.88f else 1f, label = "escalaLibroElegido")
                 val primera = libro.pistas.first()
-                val varias = libro.pistas.size > 1
+                val avance = avanceDe(libro.pistas, puntos)
                 Column(Modifier.animateItem().width(132.dp)) {
                     Box(
                         Modifier
                             .graphicsLayer { scaleX = escala; scaleY = escala }
                             .presionable(
-                                onClick = { if (seleccion.activa) seleccion.alternarLibro(libro) else acciones.reproducir(libro.pistas, 0) },
+                                onClick = { if (seleccion.activa) seleccion.alternarLibro(libro) else seguirLibro(libro, acciones) },
                                 interaccion = toque,
                                 forma = RoundedCornerShape(20.dp),
                                 onLongClick = { seleccion.alternarLibro(libro) }
@@ -94,14 +102,15 @@ internal fun FilaDeAudiolibros(
                         Caratula(texto = primera.titulo, tamano = 132.dp, esquinas = 20.dp, id = primera.id, resolucionMax = 256)
                         MarcaSeleccion(elegido, Modifier.align(Alignment.TopEnd).padding(6.dp))
                     }
+                    if (avance?.terminado == false) BarraDeAvance(avance.fraccion, Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp))
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        if (varias) libro.nombre else primera.titulo,
+                        nombreDeLibro(libro),
                         style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
                     Text(
-                        if (varias) "${libro.artista} · ${libro.pistas.size} partes" else primera.artista,
+                        avance?.let { if (it.terminado) "Terminado" else "Faltan ${textoDuracionTotal(it.faltan)}" } ?: detalleDeLibro(libro),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp)

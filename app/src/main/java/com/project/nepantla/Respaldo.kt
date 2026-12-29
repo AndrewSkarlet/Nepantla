@@ -67,7 +67,7 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
     // Las claves que acaban en «*» llevan detrás un id o un mes
     HISTORIAL_NEP to deTipo(TipoAjuste.TEXTO, "recientes", "mes_*") + deTipo(TipoAjuste.ENTERO, "veces_*"),
     CORRECCIONES_NEP to deTipo(TipoAjuste.TEXTO, "*"),
-    AUDIOLIBROS_NEP to deTipo(TipoAjuste.CONJUNTO, "marcados", "quitados")
+    AUDIOLIBROS_NEP to deTipo(TipoAjuste.CONJUNTO, "marcados", "quitados") + deTipo(TipoAjuste.TEXTO, LibrosEnCurso.CLAVE_PUNTOS, LibrosEnCurso.CLAVE_MARCAS)
 )
 
 // Lo que se queda fuera, y por qué
@@ -230,7 +230,10 @@ fun idsEnAjustes(a: AjustesGuardados): Set<Long> = buildSet {
         k.startsWith("mes_") -> addAll(Historial.leerMes(v as String).keys)
     }
     a[CORRECCIONES_NEP].orEmpty().keys.forEach { k -> k.toLongOrNull()?.let(::add) }
-    a[AUDIOLIBROS_NEP].orEmpty().values.forEach { v -> (v as? Set<*>)?.forEach { (it as? String)?.toLongOrNull()?.let(::add) } }
+    val libros = a[AUDIOLIBROS_NEP].orEmpty()
+    libros.values.forEach { v -> (v as? Set<*>)?.forEach { (it as? String)?.toLongOrNull()?.let(::add) } }
+    addAll(leerPuntos(libros[LibrosEnCurso.CLAVE_PUNTOS] as? String).keys)
+    addAll(leerMarcasDeLibro(libros[LibrosEnCurso.CLAVE_MARCAS] as? String).keys)
 }
 
 internal fun leerListas(texto: String?): Map<String, List<Long>> = runCatching {
@@ -264,7 +267,13 @@ fun conIdsDeAqui(a: AjustesGuardados, id: (Long) -> Long?): AjustesGuardados = a
             }
         }
         CORRECCIONES_NEP -> valores.entries.mapNotNull { (k, v) -> k.toLongOrNull()?.let(id)?.let { "$it" to v } }.toMap()
-        AUDIOLIBROS_NEP -> valores.mapValues { (_, v) -> conjunto(v) }
+        AUDIOLIBROS_NEP -> valores.mapValues { (k, v) ->
+            when (k) {
+                LibrosEnCurso.CLAVE_PUNTOS -> escribirPuntos(leerPuntos(v as String).entries.mapNotNull { (i, p) -> id(i)?.let { it to p } }.toMap())
+                LibrosEnCurso.CLAVE_MARCAS -> escribirMarcasDeLibro(leerMarcasDeLibro(v as String).entries.mapNotNull { (i, m) -> id(i)?.let { it to m } }.toMap())
+                else -> conjunto(v)
+            }
+        }
         else -> valores
     }
 }

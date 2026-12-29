@@ -165,7 +165,9 @@ private fun InicioDeSonido(onAbrir: (PaginaSonido) -> Unit) {
         fila("dispositivos") { FilaQueAbre("Mis dispositivos", RutaSalidaActual.dispositivo?.let { "Ahora: $it" } ?: "Por dónde suena, y lo que recuerda de cada salida", R.drawable.ic_speaker) { onAbrir(PaginaSonido.DISPOSITIVOS) } }
     }
     SeccionDeFilas("Para quien quiere más") {
-        fila("tecnico") { FilaQueAbre("Detalles técnicos", "Remuestreador, bits y salida", R.drawable.ic_tune) { onAbrir(PaginaSonido.TECNICO) } }
+        // Escondido tras «Opciones avanzadas», parecía que ya no existía (Andrew, 28 dic 2026)
+        fila("bits") { FilaQueAbre("Bits y frecuencia", resumenDeBitsYFrecuencia(AjustesAudio.bitsSalida, AjustesAudio.frecuenciaSalida), R.drawable.ic_waveform) { onAbrir(PaginaSonido.TECNICO) } }
+        fila("tecnico") { FilaQueAbre("Detalles técnicos", "Remuestreador, salida y cadena real", R.drawable.ic_tune) { onAbrir(PaginaSonido.TECNICO) } }
     }
 }
 

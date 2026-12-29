@@ -76,6 +76,8 @@ internal fun AudiolibrosEnRadio(libros: List<GrupoAlbum>, acciones: AccionesRepr
             Toast.makeText(context, "Buscando audiolibros en ${CarpetasMusica.nombre(arbol)}…", Toast.LENGTH_SHORT).show()
         }
     }
+    var opcionesDe by remember { mutableStateOf<String?>(null) }
+    libros.firstOrNull { it.clave == opcionesDe }?.let { l -> OpcionesDeLibro(l, acciones, { onAbrir(l) }) { opcionesDe = null } }
     if (libros.isEmpty() && carpetas.isEmpty()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(88.dp).background(MaterialTheme.colorScheme.primaryContainer, FormasExpresivas[0]), contentAlignment = Alignment.Center) {
@@ -96,10 +98,7 @@ internal fun AudiolibrosEnRadio(libros: List<GrupoAlbum>, acciones: AccionesRepr
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (libros.isEmpty()) MensajeEnTarjeta("Todavía no hay audiolibros en esas carpetas. Si las acabas de agregar, espera a que se lean.")
         libros.forEachIndexed { i, libro ->
-            val varias = libro.pistas.size > 1
-            FilaTarjeta(nombreDeLibro(libro), detalleDeLibro(libro), libro.pistas.first().id, null, primera = i == 0, ultima = i == libros.lastIndex) {
-                if (varias) onAbrir(libro) else acciones.reproducir(libro.pistas, 0)
-            }
+            FilaDeLibro(libro, i, libros.size, acciones) { opcionesDe = libro.clave }
         }
         SeccionDeFilas("De dónde salen") {
             carpetas.forEach { id ->

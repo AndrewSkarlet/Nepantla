@@ -552,12 +552,12 @@ object AjustesAudio {
         avisarSalida(antes)
     }
 
-    // El plan del detector con lo elegido en Avanzado (lo usa el reproductor)
+    // El plan del detector con los bits y la frecuencia elegidos (lo usa el reproductor)
     fun planConAjustes(plan: ReglaSalida.Plan): ReglaSalida.Plan = UsbDac.plan() ?:
-        planConTempo(planDelModo(plan, modoAudio, bitsSalida, frecuenciaSalida, remuestreo), tempo).copy(audioTrack = backendSalida == BackendSalida.AUDIOTRACK)
+        planConTempo(planDelModo(plan, bitsSalida, frecuenciaSalida, remuestreo), tempo).copy(audioTrack = backendSalida == BackendSalida.AUDIOTRACK)
 
     // Lo que cambia el plan: si cambió, la canción que suena se reabre con el plan nuevo
-    internal fun huellaSalida(): Any? = Pair(backendSalida, if (modoAudio == ModoAudio.AVANZADO) Pair(bitsSalida, frecuenciaSalida) else null)
+    internal fun huellaSalida(): Any? = Triple(backendSalida, bitsSalida, frecuenciaSalida)
 
     private fun avisarSalida(antes: Any?) {
         if (huellaSalida() != antes) alCambiarSalida?.invoke()
