@@ -176,7 +176,7 @@ fun HojaSalidaAudio(onCerrar: () -> Unit) {
     }
 }
 
-enum class DialogoReproductor { DETALLES, INFO_AUDIO, TEMPORIZADOR, VELOCIDAD, VISUALIZADOR }
+enum class DialogoReproductor { DETALLES, INFO_AUDIO, TEMPORIZADOR, VELOCIDAD, VISUALIZADOR, MARCAS_DE_LIBRO }
 
 // ---------- Datos del archivo («Más datos» de la revisión de calidad, HojaRevisionCalidad.kt) ----------
 

@@ -32,6 +32,7 @@ object MarcasAudiolibro {
             if (antes.any { it in ids }) e.putStringSet(clave, antes.mudados(ids).mapTo(HashSet()) { it.toString() })
         }
         e.commit()
+        LibrosEnCurso.mudar(context, ids)
     }
 
     // ----- Las carpetas de audiolibros: el id de cada una («primary:Libros») -----

@@ -450,9 +450,8 @@ degradado («Android no aceptó 32 float: Core entrega 32 bits»).
 
 ## #6 · Modo Avanzado: bits, frecuencia, salida y remuestreador completo
 
-Solo se ve con el modo **Avanzado** (Ajustes → Audio). Nada de esto cambia Automático ni
-Manual (`planDelModo` devuelve el plan del detector tal cual fuera de Avanzado). Interfaz
-funcional y temporal, sin diseño. Todo cambio se oye ya (`reaplicarConfiguracion`, motivo
+Los bits, la frecuencia y la salida se ven y valen en todos los modos desde la app 0.30.0 (fila «Bits y
+frecuencia» de Sonido). El remuestreador completo solo se ve con «Opciones avanzadas». Todo cambio se oye ya (`reaplicarConfiguracion`, motivo
 `AJUSTE_SALIDA` o `AJUSTE_REMUESTREO`).
 
 ### Bits del motor — `AjustesAudio.bitsSalida` (`BitsSalida`), `cambiarBitsSalida`
@@ -517,6 +516,15 @@ Preferencias: `bits_salida`, `frecuencia_salida`.
 ---
 
 # Motor 0.16.0 — Ecualizador (lógica, sin pantalla nueva)
+
+## 0.30.0 · Por dónde va un audiolibro, y sus marcas
+
+`LibrosEnCurso` (hilo principal). `puntos` y `marcas` son estado de Compose, por id de archivo.
+
+- El servicio apunta cada 10 s mientras suena, y al pausar, al mover la barra y al cambiar de archivo (`ApuntadorDeLibros`). Solo los
+  archivos que son audiolibros en este teléfono; controlando otro, no.
+- `avanceDe(pistas, puntos)`: en qué parte y en qué momento sigue un libro, y cuánto falta. null = no se ha empezado.
+- `acciones.reproducir(lista, i)` ya empieza un audiolibro donde se quedó; `reproducir(lista, i, 0L)`, desde el principio.
 
 ## 0.16.0 #1 · Perfiles paramétricos y perfiles con nombre
 

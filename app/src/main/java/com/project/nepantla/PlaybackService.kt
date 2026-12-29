@@ -33,6 +33,8 @@ class PlaybackService : MediaSessionService() {
     private var cargadorPortadas: CargadorPortadas? = null
     private var reproductor: ReproductorNepantla? = null
     private var guardado: GuardadoCola? = null
+    // Por dónde va el audiolibro
+    private var apuntador: ApuntadorDeLibros? = null
     // La radio, con su propia notificación. Solo mientras está puesta
     private var sesionRadio: MediaSession? = null
     // La cola guardada, leída y comprobada en AlmacenCola.hilo (null = nada que restaurar)
@@ -82,6 +84,8 @@ class PlaybackService : MediaSessionService() {
         ponerReproductor()
         conectarDiagnostico(player)
         player.addListener(Historial.oyente(this, player))
+        LibrosEnCurso.iniciar(this)
+        player.addListener(ApuntadorDeLibros(player).also { apuntador = it })
         player.addListener(object : Player.Listener { override fun onIsPlayingChanged(isPlaying: Boolean) = Vibracion.suenaMusica(isPlaying) })
         player.addListener(VigiaTemporizador(remoto = null))
         Temporizador.pausarMusica = { mediaSession?.player?.let { if (it.playWhenReady) it.pause() } }
@@ -218,6 +222,8 @@ class PlaybackService : MediaSessionService() {
         // Lo último de la cola, antes de soltar el reproductor
         guardado?.cerrar()
         guardado = null
+        apuntador?.cerrar()
+        apuntador = null
         RadioNucleo.alCambiar = null
         RadioNucleo.detener()
         quitarRadio()
