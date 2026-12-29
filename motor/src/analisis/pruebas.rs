@@ -270,7 +270,7 @@ fn bpm_y_tonalidad_de_una_cancion() {
         // La menor, o su relativa: tienen las mismas notas
         assert!(["Am", "C"].contains(&i.tonalidad.as_deref().unwrap()), "{frecuencia} Hz: {:?}", i.tonalidad);
         assert!((0.0..=1.0).contains(&i.bpm_confianza.unwrap()) && (0.0..=1.0).contains(&i.tonalidad_confianza.unwrap()));
-        assert_eq!(i.detector, Some("cuiclatl 0.4.0"));
+        assert_eq!(i.detector, Some("cuiclatl 0.5.0"));
         // El otro es el doble, la mitad, o tres por cada dos
         let veces = i.bpm_otro.unwrap() / dado;
         assert!([2.0, 0.5, 1.5, 2.0 / 3.0].iter().any(|v| (veces / v - 1.0).abs() < 1e-6), "{veces}");
@@ -305,4 +305,61 @@ fn dsd_se_mide_y_se_nota_si_esta_cortado() {
         let i = informe(v[..v.len() / 2].to_vec(), ext);
         assert_eq!((i.estado, i.motivo, i.parcial), (EstadoArchivo::Danado, Some(MotivoDano::Incompleto), true), "{ext}");
     }
+}
+
+// ---------- La calidad ----------
+
+fn a_wav(m: &[f64]) -> Vec<u8> {
+    wav(44_100, &m.iter().map(|x| (x * 32_768.0).round().clamp(-32_768.0, 32_767.0) as i16).collect::<Vec<_>>())
+}
+
+/// Un MP3 pasado a WAV, sin sus primeras muestras, se reconoce; el mismo ruido sin comprimir, no
+#[test]
+fn un_mp3_pasado_a_wav_se_nota() {
+    let (m, canales, _) = crate::pruebas_formatos::todo("ruido12s_128.mp3");
+    assert_eq!(canales, 2);
+    let i = informe(a_wav(&m[2 * 1_000..]), "wav");
+    let c = i.calidad.unwrap();
+    assert_eq!(c.marcas, calidad::MarcasDeCompresion::Mp3);
+    assert!(c.corte_hz.is_some_and(|f| (15_500..=17_500).contains(&f)), "{:?}", c.corte_hz);
+    // En el propio MP3 no se buscan: ya se sabe
+    let i = informe(archivo("ruido12s_128.mp3"), "mp3");
+    assert_eq!((i.calidad.unwrap().marcas, i.bits_con_musica, i.suma_md5), (calidad::MarcasDeCompresion::SinBuscar, None, None));
+    assert_eq!((i.sin_perdida, i.bits), (Some(false), None));
+
+    let mut azar = 7u32;
+    let ruido: Vec<f64> = (0..2 * 44_100 * 12).map(|_| {
+        azar = azar.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        ((azar >> 8) as f64 / 8_388_608.0 - 1.0) * 0.2
+    }).collect();
+    let c = informe(a_wav(&ruido), "wav").calidad.unwrap();
+    assert_eq!((c.marcas, c.corte_hz, c.tonos.len(), c.momentos.len()), (calidad::MarcasDeCompresion::Ninguna, None, 32, 96));
+    assert!(c.llega_hz > 21_900);
+}
+
+#[test]
+fn los_bits_con_musica() {
+    let bits = |b: u32, m: &[f64]| { let mut x = medidas::BitsConMusica::nuevo(Some(b)).unwrap(); x.agregar(m); x.terminar() };
+    // 16 bits rellenados a 24: los últimos 8 van en cero
+    let de_16: Vec<f64> = (-500..500).map(|i| i as f64 / 32_768.0).collect();
+    assert_eq!((bits(16, &de_16), bits(24, &de_16), bits(32, &de_16)), (Some(16), Some(16), Some(16)));
+    assert_eq!(bits(24, &[0.5, 1.0 / 8_388_608.0]), Some(24));
+    assert_eq!(bits(32, &[-1.0, 1.0 / 2_147_483_648.0]), Some(32));
+    assert_eq!((bits(16, &[0.0; 9]), bits(16, &[-1.0, 0.5])), (None, Some(2)));
+    assert!(medidas::BitsConMusica::nuevo(None).is_none());
+    // En los archivos de verdad. Los de 24 bits que hizo ffmpeg con un tono solo llenan 17: lo dicen igual en su propia salida
+    for (n, esperado) in [("flac10s.flac", 16), ("fuente16.wav", 16), ("flac24.flac", 17), ("wavpack24.wv", 17), ("ape24.ape", 24), ("alac24.m4a", 17)] {
+        assert_eq!(informe(archivo(n), n.rsplit('.').next().unwrap()).bits_con_musica, Some(esperado), "{n}");
+    }
+}
+
+#[test]
+fn la_suma_del_flac_se_dice_en_los_tres_casos() {
+    let mut v = archivo("flac10s.flac");
+    assert_eq!(informe(v.clone(), "flac").suma_md5, Some(true));
+    v[26] ^= 1;
+    assert_eq!(informe(v.clone(), "flac").suma_md5, Some(false));
+    v[26..42].fill(0);
+    assert_eq!(informe(v, "flac").suma_md5, None);
+    assert_eq!(informe(archivo("fuente16.wav"), "wav").suma_md5, None);
 }

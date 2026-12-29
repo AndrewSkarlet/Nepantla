@@ -1,5 +1,6 @@
 package com.project.nepantla.red
 
+import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.OptIn
@@ -25,6 +26,12 @@ import com.project.nepantla.comandosDelReproductor
 // Lo que se muestra: el estado y su fila, con cada canción ya buscada en esta biblioteca. `fichas`: las del anfitrión
 class VistaControl(val foto: FotoControl, val items: List<MediaItem>)
 
+// Las órdenes con las que este teléfono puede dejar sonando otra canción en el anfitrión
+internal fun cambiaDeCancion(o: Orden): Boolean = when (o) {
+    is Orden.Poner, is Orden.Ir, is Orden.Quitar, Orden.Siguiente, Orden.Anterior, Orden.Parar -> true
+    else -> false
+}
+
 @OptIn(UnstableApi::class)
 class ReproductorRemoto(
     // Manda la orden y llama a `alTerminar` en el hilo principal, con la vista nueva ya puesta. false = no se hizo
@@ -34,6 +41,7 @@ class ReproductorRemoto(
     private var datosFila: List<MediaItemData> = emptyList()
     // Se cortó y puede volver: se queda quieto, cargando
     private var sinConexion = false
+    private val enPrincipal = Handler(Looper.getMainLooper())
 
     private val estado: EstadoControl get() = vista?.foto?.estado ?: EstadoControl()
 
@@ -89,9 +97,19 @@ class ReproductorRemoto(
 
     // ----- Las órdenes -----
 
+    // Cuántas órdenes que cambian de canción siguen en camino. Se avisa del cambio dos veces: al pedirlo, como va a quedar, y al contestar el
+    // anfitrión. Por eso se descuenta después de que Media3 avisó de lo segundo, y no al llegar la respuesta
+    private var cambiosEnCamino = 0
+    val cambioPedidoAqui: Boolean get() = cambiosEnCamino > 0
+
     private fun pedir(o: Orden): ListenableFuture<*> {
         val f = SettableFuture.create<Boolean>()
-        mandar(o) { f.set(it) }
+        val cambia = cambiaDeCancion(o)
+        if (cambia) cambiosEnCamino++
+        mandar(o) {
+            f.set(it)
+            if (cambia) enPrincipal.post { cambiosEnCamino-- }
+        }
         return f
     }
 

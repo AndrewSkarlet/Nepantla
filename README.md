@@ -35,7 +35,7 @@ Reproductor de música para Android con motor de audio propio. Hecho en México 
 - ∞ para seguir con canciones parecidas y candado para fijar las que siguen.
 - Audiolibros y listas `.m3u8`.
 - Playlists automáticas, y discos con hoja `.cue` o en ISO de SACD separados en sus canciones.
-- Radio por internet: agrega tus estaciones con su enlace (no las que usan HLS).
+- Radio por internet: agrega tus estaciones con su enlace (también las que usan HLS) o búscalas por su nombre.
 
 **📱 Entre teléfonos (misma red Wi-Fi)**
 - Comparte tu biblioteca entre dos teléfonos.

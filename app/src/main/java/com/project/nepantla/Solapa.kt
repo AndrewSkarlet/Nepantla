@@ -37,6 +37,8 @@ fun Solapa(
     completa: Boolean = false,
     // false: el contenido trae su propia lista desplazable (debe usar weight para caber)
     desplazable: Boolean = true,
+    // El título: se queda quieto mientras lo demás se desplaza
+    arriba: (@Composable ColumnScope.() -> Unit)? = null,
     contenido: @Composable ColumnScope.() -> Unit
 ) {
     val altoVentana = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
@@ -48,13 +50,14 @@ fun Solapa(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = completa)
     ) {
         BarrasDeHoja()
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = maximo)
-                .then(if (desplazable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-            content = contenido
-        )
+        Column(Modifier.fillMaxWidth().heightIn(max = maximo)) {
+            arriba?.invoke(this)
+            val scroll = rememberScrollState()
+            Column(
+                Modifier.weight(1f, fill = false).fillMaxWidth().then(if (desplazable) Modifier.fundirBajoElTitulo { scroll.value }.verticalScroll(scroll) else Modifier),
+                content = contenido
+            )
+        }
     }
 }
 
@@ -68,9 +71,6 @@ fun HojaConTitulo(
     completa: Boolean = false,
     abajo: Dp = 20.dp,
     contenido: @Composable ColumnScope.() -> Unit
-) = Solapa(onCerrar, completa = completa) {
-    Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = abajo)) {
-        TituloHoja(titulo, subtitulo)
-        contenido()
-    }
+) = Solapa(onCerrar, completa = completa, arriba = { Column(Modifier.padding(horizontal = 16.dp)) { TituloHoja(titulo, subtitulo) } }) {
+    Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = abajo), content = contenido)
 }

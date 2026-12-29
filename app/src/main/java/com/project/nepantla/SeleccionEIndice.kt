@@ -89,7 +89,7 @@ class SeleccionBiblioteca {
 fun claveCancion(c: Cancion) = "c${c.id}"
 fun claveAlbum(nombre: String) = "a$nombre"
 
-// Panel inferior Expressive. No bloquea la lista: solo ocupa su propio espacio.
+// Panel inferior Expressive. En la interfaz 0.35.0 fue una barra arriba, y a Andrew no le gustó: el 29 dic 2026 pidió este otra vez. No bloquea la lista: solo ocupa su propio espacio.
 //
 // Dos estados:
 //  · Expandido: encabezado + 4 píldoras + botón rojo Eliminar.
@@ -101,8 +101,6 @@ fun PanelSeleccion(
     cantidad: Int,
     singular: String,             // "pista" / "álbum"
     plural: String,               // "pistas" / "álbumes"
-    expandido: Boolean,
-    onCambiarExpandido: (Boolean) -> Unit,
     onSalir: () -> Unit,
     onSeleccionarTodo: () -> Unit,
     onAnadirALista: () -> Unit,
@@ -125,14 +123,14 @@ fun PanelSeleccion(
     // null: no hay otro teléfono con quien enviar o guardar
     onOtroTelefono: (() -> Unit)? = null
 ) {
-    val onCambiarActual by rememberUpdatedState(onCambiarExpandido)
+    val expandido = EstadoUI.panelExpandido
 
     // Colapsar NO cambia su tamaño ni lo hace flotar: la hoja sigue de ancho completo,
     // pegada abajo y pasando por detrás de la barra de gestos; solo se esconden las
     // opciones, así que el encabezado "baja" y queda a la vista con aire abajo.
     Box(modifier.fillMaxWidth()) {
         Surface(
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = RoundedCornerShape(topStart = esquina(28), topEnd = esquina(28)),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shadowElevation = 16.dp,
             modifier = Modifier
@@ -144,8 +142,8 @@ fun PanelSeleccion(
                         onDragStart = { total = 0f },
                         onVerticalDrag = { cambio, dy -> total += dy; cambio.consume() },
                         onDragEnd = {
-                            if (total > 30f) onCambiarActual(false)
-                            else if (total < -30f) onCambiarActual(true)
+                            if (total > 30f) EstadoUI.panelExpandido = false
+                            else if (total < -30f) EstadoUI.panelExpandido = true
                         }
                     )
                 }
@@ -154,7 +152,7 @@ fun PanelSeleccion(
                     if (!expandido) Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
-                    ) { onCambiarActual(true) } else Modifier
+                    ) { EstadoUI.panelExpandido = true } else Modifier
                 )
         ) {
             Column(
@@ -218,7 +216,7 @@ fun PanelSeleccion(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PildoraAccion("Agregar a la fila", R.drawable.ic_queue_add, onAgregarAFila, Modifier.weight(1f))
                             PildoraAccion(
-                                if (todosFavoritos) "Quitar de favoritos" else "Agregar a favoritos",
+                                if (todosFavoritos) "Quitar de favoritas" else "Agregar a favoritas",
                                 if (todosFavoritos) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
                                 onFavoritos,
                                 Modifier.weight(1f)
@@ -230,7 +228,7 @@ fun PanelSeleccion(
                         }
                         if (onEcualizar != null) {
                             Spacer(Modifier.height(10.dp))
-                            PildoraAccion(ESTABLECER_EQ, R.drawable.ic_equalizer, onEcualizar, Modifier.fillMaxWidth())
+                            PildoraAccion(ASIGNAR_EQ, R.drawable.ic_equalizer, onEcualizar, Modifier.fillMaxWidth())
                         }
                         if (onOtroTelefono != null) {
                             Spacer(Modifier.height(10.dp))
@@ -297,6 +295,29 @@ internal fun PildoraAccion(texto: String, @DrawableRes icono: Int, onClick: () -
     }
 }
 
+// Sale desde abajo y ocupa el lugar del mini reproductor y las pestañas. NepantlaApp los esconde, y le dice a las listas cuánto mide
+@Composable
+fun BoxScope.DesdeAbajo(visible: Boolean, contenido: @Composable () -> Unit) {
+    DisposableEffect(visible) {
+        if (visible) { EstadoUI.panelExpandido = true; EstadoUI.panelesAbiertos++ }
+        onDispose { if (visible) EstadoUI.panelesAbiertos-- }
+    }
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
+        exit = slideOutVertically { it } + fadeOut(),
+        modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { if (visible) EstadoUI.altoDelPanel = it.height }
+    ) { contenido() }
+}
+
+// Al desplazar la lista de fondo, el panel se pliega (no se cancela la selección)
+internal val PLEGAR_PANEL = object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+        if (EstadoUI.panelesAbiertos > 0 && kotlin.math.abs(available.y) > 2f) EstadoUI.panelExpandido = false
+        return androidx.compose.ui.geometry.Offset.Zero
+    }
+}
+
 // «Ir al álbum» del panel: solo si todo lo elegido es del mismo
 @Composable
 fun irAlAlbumDeLaSeleccion(seleccion: SeleccionBiblioteca, elegidas: () -> List<Cancion>, abrir: (String) -> Unit): (() -> Unit)? {
@@ -305,13 +326,13 @@ fun irAlAlbumDeLaSeleccion(seleccion: SeleccionBiblioteca, elegidas: () -> List<
     return album?.let { clave -> { seleccion.salir(); abrir(clave) } }
 }
 
-// «Establecer EQ para esta canción»: solo con una canción elegida (un álbum de una pista no cuenta: se eligió el álbum)
+// «Asignar EQ a esta canción»: solo con una canción elegida (un álbum de una pista no cuenta: se eligió el álbum)
 @Composable
 fun ecualizarLaSeleccion(seleccion: SeleccionBiblioteca, elegidas: () -> List<Cancion>, sonAlbumes: Boolean = false): (() -> Unit)? {
     val elegidasActual by rememberUpdatedState(elegidas)
-    val abrir = LocalEcualizarCancion.current
+    val abrir = LocalEcualizar.current
     val cancion by remember(seleccion) { derivedStateOf { if (seleccion.activa && seleccion.cantidad == 1) elegidasActual().singleOrNull() else null } }
-    return cancion?.takeIf { !sonAlbumes }?.let { c -> { seleccion.salir(); abrir(c) } }
+    return cancion?.takeIf { !sonAlbumes }?.let { c -> { seleccion.salir(); abrir(DestinoEq.cancion(c)) } }
 }
 
 // El panel de selección de canciones con su animación y lo que hace igual en Inicio, Biblioteca y
@@ -324,9 +345,6 @@ fun BoxScope.PanelSeleccionCanciones(
     elegidas: () -> List<Cancion>,
     acciones: AccionesReproductor,
     colecciones: Colecciones,
-    expandido: Boolean,
-    onCambiarExpandido: (Boolean) -> Unit,
-    onAlto: (Int) -> Unit,
     onSeleccionarTodo: () -> Unit,
     onAnadirALista: (List<Cancion>) -> Unit,
     onEliminar: (() -> Unit)?,
@@ -360,20 +378,11 @@ fun BoxScope.PanelSeleccionCanciones(
     enviando?.let { l -> HojaOtroTelefono(l, l.singleOrNull()?.titulo ?: textoPistas(l.size), albumCompleto) { enviando = null } }
     var detallesDe by remember { mutableStateOf<Cancion?>(null) }
     detallesDe?.let { c -> HojaDetalles(c, info = null, duracionMs = c.duracionMs) { detallesDe = null } }
-    AnimatedVisibility(
-        visible = seleccion.activa,
-        enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .onSizeChanged { onAlto(it.height) }
-    ) {
+    DesdeAbajo(seleccion.activa) {
         PanelSeleccion(
             cantidad = seleccion.cantidad,
             singular = singular,
             plural = plural,
-            expandido = expandido,
-            onCambiarExpandido = onCambiarExpandido,
             onSalir = { seleccion.salir() },
             onSeleccionarTodo = onSeleccionarTodo,
             onAnadirALista = {
@@ -397,7 +406,7 @@ fun BoxScope.PanelSeleccionCanciones(
                 val lista = elegidas()
                 val quitar = lista.all { colecciones.esFavorito(it.id) }
                 colecciones.fijarFavoritos(lista.map { it.id }, favorito = !quitar)
-                Toast.makeText(context, (if (quitar) "Quitada" else "Agregada") + (if (lista.size == 1) "" else "s") + if (quitar) " de favoritos" else " a favoritos", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, (if (quitar) "Quitada" else "Agregada") + (if (lista.size == 1) "" else "s") + if (quitar) " de favoritas" else " a favoritas", Toast.LENGTH_SHORT).show()
                 seleccion.salir()
             },
             // Los archivos de otro teléfono no se borran desde aquí; quitar de una lista sí se puede
@@ -410,24 +419,6 @@ fun BoxScope.PanelSeleccionCanciones(
             onCompartir = sola?.takeIf { singular == "pista" && !todasDeOtro }?.let { c -> { compartirArchivo(context, c); seleccion.salir() } },
             audiolibro = accionAudiolibro(context, sonAudiolibros, elegidas) { seleccion.salir() }
         )
-    }
-}
-
-// Al hacer scroll en la lista de fondo, el panel se colapsa (no se cancela la selección)
-@Composable
-fun rememberColapsarAlDesplazar(activo: Boolean, onColapsar: () -> Unit): androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-    val activoActual by rememberUpdatedState(activo)
-    val onColapsarActual by rememberUpdatedState(onColapsar)
-    return remember {
-        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-            override fun onPreScroll(
-                available: androidx.compose.ui.geometry.Offset,
-                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
-            ): androidx.compose.ui.geometry.Offset {
-                if (activoActual && kotlin.math.abs(available.y) > 2f) onColapsarActual()
-                return androidx.compose.ui.geometry.Offset.Zero
-            }
-        }
     }
 }
 

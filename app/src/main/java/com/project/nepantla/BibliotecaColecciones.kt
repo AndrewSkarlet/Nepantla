@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -54,6 +55,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -65,6 +67,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -120,7 +124,7 @@ internal fun EncabezadoConAtras(titulo: String, onAtras: (() -> Unit)?, derecha:
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            // Con atrás, a la misma altura y con la misma burbuja que las páginas de Ajustes
+            // Con atrás, a la misma altura y con la misma flecha que las páginas de Ajustes
             .padding(
                 start = if (onAtras != null) 16.dp else 20.dp,
                 end = 16.dp,
@@ -129,8 +133,7 @@ internal fun EncabezadoConAtras(titulo: String, onAtras: (() -> Unit)?, derecha:
             )
     ) {
         if (onAtras != null) {
-            BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
-            Spacer(Modifier.width(14.dp))
+            Box(Modifier.offset(x = (-8).dp)) { IconoDeEncabezado(R.drawable.ic_back, "Atrás", onClick = onAtras) }
         }
         Text(
             titulo,
@@ -165,7 +168,7 @@ fun VistaCanciones(
             }
         }
         if (lista.isEmpty()) {
-            MensajeSuave(vacio)
+            MensajeSuave(vacio, AJOLOTE_DORMIDO)
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(top = 4.dp, bottom = EspacioFinal),
@@ -187,6 +190,7 @@ fun VistaCanciones(
     }
 }
 
+// La sección «Listas» de Biblioteca (hasta la interfaz 0.28.1 era una pestaña, «Playlist»)
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VistaListas(
@@ -195,123 +199,103 @@ fun VistaListas(
     acciones: AccionesReproductor,
     onAbrir: (String) -> Unit,
     onNueva: () -> Unit,
-    onAtras: (() -> Unit)?,
-    titulo: String = "Listas",
-    estado: androidx.compose.foundation.lazy.grid.LazyGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    // Selección múltiple: pulsación larga en una lista. La barra va aparte, sobre el título (ListasElegidas)
+    elegidas: Set<String>,
+    onElegidas: (Set<String>) -> Unit,
+    estado: LazyListState = rememberLazyListState()
 ) {
     val context = LocalContext.current
-    var borrando by remember { mutableStateOf<List<String>?>(null) }
-    var editando by remember { mutableStateOf<String?>(null) }
-    // Selección múltiple: pulsación larga en una lista
-    var elegidas by remember { mutableStateOf(setOf<String>()) }
     val seleccionando = elegidas.isNotEmpty()
     val nombres = colecciones.listas.keys.sortedBy { it.lowercase() }
     val veces = remember { Historial.veces(context) }
-    // Solo estas dos: las que arma la app (PlaylistsAutomaticas) van en Inicio, no entre las tuyas
-    val automaticas = remember(porId, colecciones.favoritos) {
-        listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS).map { it to cancionesDeLista(it, porId, colecciones, veces) }
+    // Arriba, las que siempre están; las que arma la app (PlaylistsAutomaticas) van al final, para no revolverlas con las tuyas
+    val fijas = listasFijas(colecciones.formaDePuntuar)
+    val automaticas = remember(porId, colecciones.favoritos, colecciones.estrellas, fijas) {
+        fijas.map { it to cancionesDeLista(it, porId, colecciones, veces) }
     }
     val eqDeListas = rememberEqDeListas()
     fun personalizada(clave: String) = esPersonalizada(clave in colecciones.avanzadas, eqDeListas?.de(clave) != null)
-    val todas = remember(nombres) { listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS) + nombres }
-    fun cancionesElegidas() = elegidas.flatMap { cancionesDeLista(it, porId, colecciones, veces) }.distinctBy { it.id }
-    fun alternar(clave: String) { elegidas = if (clave in elegidas) elegidas - clave else elegidas + clave }
+    // Las que arma la app, abajo: al entrar aquí sin pasar por Inicio todavía no están
+    LaunchedEffect(porId) { if (PlaylistsAutomaticas.listas.isEmpty()) PlaylistsAutomaticas.actualizar(context) }
+    fun alternar(clave: String) = onElegidas(if (clave in elegidas) elegidas - clave else elegidas + clave)
 
-    // Con la selección activa se esconden el mini reproductor y la barra, como en Biblioteca
-    LaunchedEffect(seleccionando) { EstadoUI.seleccionActiva = seleccionando }
-    DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
-    AtrasEnPestana(enabled = seleccionando) { elegidas = emptySet() }
+    AtrasEnPestana(enabled = seleccionando) { onElegidas(emptySet()) }
     // Si una lista elegida se borra o cambia de nombre, sale de la selección
-    LaunchedEffect(nombres) { elegidas = elegidas.filter { it.startsWith(PREFIJO_AUTO) || it in nombres }.toSet() }
+    LaunchedEffect(nombres) { if (elegidas.isNotEmpty()) onElegidas(elegidas.filter { it.startsWith(PREFIJO_AUTO) || it in nombres }.toSet()) }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            EncabezadoConAtras(titulo, onAtras) {
-                val importar = rememberImportarLista(porId, colecciones)
-                BotonBurbuja(R.drawable.ic_file_download, "Importar .m3u8 / .m3u", onClick = importar)
-            }
-            LazyVerticalGrid(
-                state = estado,
-                columns = GridCells.Fixed(2),
-                // Abajo queda sitio para el botón flotante o para el panel de selección
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (seleccionando) 330.dp else EspacioFinal + 80.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                items(automaticas, key = { it.first }) { (clave, pistas) ->
-                    CuadroLista(
-                        nombre = tituloDeLista(clave),
-                        detalle = "Automática · ${pistas.size}",
-                        personalizada = personalizada(clave),
-                        idPortada = pistas.firstOrNull()?.id,
-                        icono = if (clave == LISTA_FAVORITAS) R.drawable.ic_favorite else R.drawable.ic_stats,
-                        seleccionando = seleccionando,
-                        seleccionada = clave in elegidas,
-                        onClick = { if (seleccionando) alternar(clave) else onAbrir(clave) },
-                        onMantener = { alternar(clave) },
-                        modifier = Modifier.animateItem()
-                    )
-                }
-                items(nombres, key = { it }) { nombre ->
-                    val ids = colecciones.listas[nombre] ?: emptyList()
-                    CuadroLista(
-                        nombre = nombre,
-                        detalle = textoCanciones(ids.size),
-                        personalizada = personalizada(nombre),
-                        idPortada = rememberPrimeraDeLista(nombre, ids, porId, colecciones.orden(nombre)),
-                        icono = R.drawable.ic_playlist,
-                        propia = rememberPortadaLista(nombre),
-                        seleccionando = seleccionando,
-                        seleccionada = nombre in elegidas,
-                        onClick = { if (seleccionando) alternar(nombre) else onAbrir(nombre) },
-                        onMantener = { alternar(nombre) },
-                        modifier = Modifier.animateItem()
-                    )
-                }
-            }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(), state = estado,
+        contentPadding = rellenoDeLista(fin = 0.dp, abajo = EspacioFinal), verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        itemsIndexed(automaticas, key = { _, a -> a.first }) { i, (clave, pistas) ->
+            FilaDeColeccion(
+                nombre = tituloDeLista(clave), detalle = textoDeLista(pistas), posicion = i, total = automaticas.size, personalizada = personalizada(clave),
+                portadas = remember(pistas) { portadasDeLista(pistas) },
+                icono = when (clave) { LISTA_FAVORITAS -> R.drawable.ic_favorite; LISTA_PREFERENTES -> R.drawable.ic_estrella; else -> R.drawable.ic_stats },
+                seleccionando = seleccionando, seleccionada = clave in elegidas,
+                onClick = { if (seleccionando) alternar(clave) else onAbrir(clave) }, onMantener = { alternar(clave) }, modifier = Modifier.animateItem()
+            )
         }
-        // Flotante: por encima del mini reproductor y de la barra de navegación
-        androidx.compose.animation.AnimatedVisibility(
-            visible = !seleccionando,
-            enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = EspacioFinal + 8.dp)
-        ) {
-            androidx.compose.material3.FloatingActionButton(onClick = onNueva, shape = CircleShape) {
-                Icon(painterResource(R.drawable.ic_add), contentDescription = "Nueva lista")
-            }
+        item(key = "titulo:tuyas") { TituloDeInicio("Tuyas") }
+        if (nombres.isEmpty()) item(key = "nueva") {
+            FilaDeColeccion(
+                "Nueva lista", "Todavía no tienes ninguna", 0, 1, false, emptyList(), R.drawable.ic_add, seleccionando = false, seleccionada = false,
+                onClick = { if (!seleccionando) onNueva() }, onMantener = null
+            )
         }
-        androidx.compose.animation.AnimatedVisibility(
-            visible = seleccionando,
-            enter = androidx.compose.animation.slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter)
-        ) {
+        itemsIndexed(nombres, key = { _, n -> "tuya:$n" }) { i, nombre ->
+            val ids = colecciones.listas[nombre] ?: emptyList()
+            FilaDeColeccion(
+                nombre = nombre, detalle = remember(ids, porId) { textoDeLista(ids.mapNotNull { porId[it] }) }, posicion = i, total = nombres.size, personalizada = personalizada(nombre),
+                portadas = rememberPortadasDeLista(nombre, ids, porId, colecciones.orden(nombre)),
+                icono = R.drawable.ic_playlist, propia = rememberPortadaLista(nombre),
+                seleccionando = seleccionando, seleccionada = nombre in elegidas,
+                onClick = { if (seleccionando) alternar(nombre) else onAbrir(nombre) }, onMantener = { alternar(nombre) }, modifier = Modifier.animateItem()
+            )
+        }
+        if (PlaylistsAutomaticas.listas.isNotEmpty()) item(key = "hechas") {
+            FilaDePlaylists(PlaylistsAutomaticas.listas) { if (!seleccionando) onAbrir(it) }
+        }
+    }
+}
+
+// El panel de las listas elegidas y lo que abre. Lo pone Biblioteca encima de todo, como el de las canciones
+@Composable
+internal fun BoxScope.ListasElegidas(elegidas: Set<String>, onElegidas: (Set<String>) -> Unit, porId: Map<Long, Cancion>, colecciones: Colecciones, acciones: AccionesReproductor) {
+    val context = LocalContext.current
+    var borrando by remember { mutableStateOf<List<String>?>(null) }
+    var editando by remember { mutableStateOf<String?>(null) }
+    fun cancionesElegidas(): List<Cancion> {
+        val veces = Historial.veces(context)
+        return elegidas.flatMap { cancionesDeLista(it, porId, colecciones, veces) }.distinctBy { it.id }
+    }
+        DesdeAbajo(elegidas.isNotEmpty()) {
             val propias = elegidas.filter { !it.startsWith(PREFIJO_AUTO) }
+            val ecualizar = LocalEcualizar.current
             PanelListas(
                 cantidad = elegidas.size,
-                onSalir = { elegidas = emptySet() },
-                onSeleccionarTodo = { elegidas = todas.toSet() },
-                onReproducir = { cancionesElegidas().let { if (it.isNotEmpty()) acciones.desdePlaylist(elegidas.singleOrNull()).reproducir(it, 0) }; elegidas = emptySet() },
+                onSalir = { onElegidas(emptySet()) },
+                onSeleccionarTodo = { onElegidas((listasFijas(colecciones.formaDePuntuar) + colecciones.listas.keys).toSet()) },
+                onReproducir = { cancionesElegidas().let { if (it.isNotEmpty()) acciones.desdePlaylist(elegidas.singleOrNull()).reproducir(it, 0) }; onElegidas(emptySet()) },
                 onReproducirSiguiente = {
                     acciones.desdePlaylist(elegidas.singleOrNull()).reproducirSiguiente(cancionesElegidas())
                     Toast.makeText(context, acciones.avisoDeSiguiente(varias = true), Toast.LENGTH_SHORT).show()
-                    elegidas = emptySet()
+                    onElegidas(emptySet())
                 },
                 onAgregarAFila = {
                     acciones.desdePlaylist(elegidas.singleOrNull()).agregarAFila(cancionesElegidas())
                     Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
-                    elegidas = emptySet()
+                    onElegidas(emptySet())
                 },
                 onEditar = propias.singleOrNull()?.takeIf { elegidas.size == 1 }?.let { n -> { editando = n } },
+                onEcualizar = propias.singleOrNull()?.takeIf { elegidas.size == 1 }?.let { n -> { onElegidas(emptySet()); ecualizar(DestinoEq.lista(n)) } },
                 borrables = propias.size,
                 onBorrar = { borrando = propias }
             )
         }
-    }
 
     editando?.let { nombre ->
-        EditarLista(nombre, porId, colecciones, onRenombrada = {}, onCerrar = { editando = null; elegidas = emptySet() })
+        EditarLista(nombre, porId, colecciones, onRenombrada = {}, onCerrar = { editando = null; onElegidas(emptySet()) })
     }
     borrando?.let { aBorrar ->
         DialogoPregunta(
@@ -321,7 +305,7 @@ fun VistaListas(
         ) {
             aBorrar.forEach { colecciones.borrarLista(it); PortadasListas.borrar(context, it); PlaylistsEnCola.borrada(context, it) }
             borrando = null
-            elegidas = emptySet()
+            onElegidas(emptySet())
         }
     }
 }
@@ -329,11 +313,19 @@ fun VistaListas(
 // Listas que se arman solas. La clave empieza con «auto:» para no chocar con las tuyas
 internal const val PREFIJO_AUTO = "auto:"
 internal const val LISTA_FAVORITAS = "auto:favoritas"
+internal const val LISTA_PREFERENTES = "auto:preferentes"
 internal const val LISTA_MAS_ESCUCHADAS = "auto:escuchadas"
+internal const val LISTA_DE_HOY = "auto:hoy" // la primera del cuadro de Inicio: cambia cada día y no sale en Biblioteca
+
+// Las que siempre están, antes de las tuyas. Preferentes son las de 4 estrellas: sin estrellas no hay de dónde sacarlas
+internal fun listasFijas(forma: FormaDePuntuar): List<String> =
+    if (forma == FormaDePuntuar.ESTRELLAS) listOf(LISTA_FAVORITAS, LISTA_PREFERENTES, LISTA_MAS_ESCUCHADAS) else listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS)
 
 internal fun tituloDeLista(clave: String) = when (clave) {
     LISTA_FAVORITAS -> "Favoritas"
+    LISTA_PREFERENTES -> "Preferentes"
     LISTA_MAS_ESCUCHADAS -> "Más escuchadas"
+    LISTA_DE_HOY -> "Mezcla de hoy"
     else -> PlaylistAutomatica.deClave(clave)?.titulo ?: clave
 }
 
@@ -352,7 +344,7 @@ internal fun iconoDeAutomatica(playlist: PlaylistAutomatica): Int = when (playli
 // por título lo perdería
 internal fun ordenInicialDeAutomatica(clave: String): CriterioOrden = when {
     clave == LISTA_MAS_ESCUCHADAS -> CriterioOrden.MAS_REPRODUCIDAS
-    PlaylistAutomatica.deClave(clave) != null -> CriterioOrden.PERSONALIZADO
+    clave == LISTA_DE_HOY || PlaylistAutomatica.deClave(clave) != null -> CriterioOrden.PERSONALIZADO
     else -> CriterioOrden.TITULO
 }
 
@@ -360,68 +352,60 @@ internal fun cancionesDeLista(
     clave: String, porId: Map<Long, Cancion>, colecciones: Colecciones, veces: Map<Long, Int>
 ): List<Cancion> = when (clave) {
     LISTA_FAVORITAS -> colecciones.favoritos.mapNotNull { porId[it] }.sortedBy { it.titulo.lowercase() }
+    LISTA_PREFERENTES -> colecciones.preferentes.mapNotNull { porId[it] }.sortedBy { it.titulo.lowercase() }
     LISTA_MAS_ESCUCHADAS -> veces.entries.sortedByDescending { it.value }.mapNotNull { porId[it.key] }.take(50)
     // Por `porId`: se armó antes, y desde entonces pudo borrarse alguna
     else -> PlaylistsAutomaticas.canciones(clave)?.mapNotNull { porId[it.id] } ?: (colecciones.listas[clave] ?: emptyList()).mapNotNull { porId[it] }
 }
 
-// La primera canción de la lista según el orden que tiene (la portada sigue a ese orden)
+// Las portadas de la lista siguen el orden que tiene
 @Composable
-private fun rememberPrimeraDeLista(nombre: String, ids: List<Long>, porId: Map<Long, Cancion>, orden: CriterioOrden): Long? {
+private fun rememberPortadasDeLista(nombre: String, ids: List<Long>, porId: Map<Long, Cancion>, orden: CriterioOrden): List<ParteDePortada> {
     val context = LocalContext.current
     val pistas = remember(ids, porId) { ids.mapNotNull { porId[it] } }
-    if (orden == CriterioOrden.PERSONALIZADO) return pistas.firstOrNull()?.id
+    if (orden == CriterioOrden.PERSONALIZADO) return remember(pistas) { portadasDeLista(pistas) }
     val veces = remember(nombre, ids) { Historial.veces(context) }
     val recientes = remember(nombre, ids) { Historial.recientes(context) }
     val extras by produceState(emptyMap<Long, ExtrasCancion>(), pistas, orden) {
         value = if (orden.necesitaExtras) leerExtras(context, pistas.map { it.id }) else emptyMap()
     }
-    return remember(pistas, orden, extras) { ordenarCanciones(pistas, orden, extras, veces, recientes).firstOrNull()?.id }
+    return remember(pistas, orden, extras) { portadasDeLista(ordenarCanciones(pistas, orden, extras, veces, recientes)) }
 }
 
-// Cuadro de una lista, igual que los álbumes de la cuadrícula
+// «14 canciones · 54 min». Vacía, solo la cuenta
+internal fun textoDeLista(pistas: List<Cancion>): String =
+    if (pistas.isEmpty()) textoCanciones(0) else "${textoCanciones(pistas.size)} · ${textoDuracionTotal(pistas.sumOf { it.duracionMs })}"
+
+// Una lista, como fila pegada a las demás: su portada (o las cuatro), cuántas canciones y cuánto dura
 @Composable
-private fun CuadroLista(
-    nombre: String,
-    detalle: String,
-    personalizada: Boolean,
-    idPortada: Long?,
-    @DrawableRes icono: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    onMantener: (() -> Unit)? = null,
-    propia: ImageBitmap? = null,
-    seleccionando: Boolean = false,
-    seleccionada: Boolean = false
+private fun FilaDeColeccion(
+    nombre: String, detalle: String, posicion: Int, total: Int, personalizada: Boolean, portadas: List<ParteDePortada>, @DrawableRes icono: Int,
+    seleccionando: Boolean, seleccionada: Boolean, onClick: () -> Unit, onMantener: (() -> Unit)?, modifier: Modifier = Modifier, propia: ImageBitmap? = null
 ) {
-    val interaccion = remember { MutableInteractionSource() }
-    val esquinas = esquinasAlPresionar(interaccion, normal = if (seleccionada) 30.dp else 18.dp, presionado = 36.dp)
-    val escala by animateFloatAsState(if (seleccionada) 0.9f else 1f, label = "escalaListaElegida")
-    Column(modifier.tocable(interaccion, onClick = onClick, onLongClick = onMantener)) {
-        Box(
-            Modifier
-                .aspectRatio(1f)
-                .graphicsLayer { scaleX = escala; scaleY = escala }
-                .ondaEn(interaccion, RoundedCornerShape(esquinas))
-        ) {
-            if (propia != null) {
-                Image(propia, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(esquinas)))
-            } else if (idPortada != null) {
-                Caratula(nombre, tamano = 160.dp, esquinas = esquinas, rellenar = true, id = idPortada, resolucionMax = 256)
-            } else {
-                Box(
-                    Modifier.fillMaxSize().clip(RoundedCornerShape(esquinas)).background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(painterResource(icono), null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
+    val c = MaterialTheme.colorScheme
+    val forma = RoundedCornerShape(esquina(12))
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            .presionable(onClick = onClick, escalaPresion = 0.97f, forma = formaDeFila(false, posicion, total), onLongClick = onMantener)
+            .background(fondoDeFila(false, seleccionada, c.surfaceContainer)).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(52.dp).clip(forma), contentAlignment = Alignment.Center) {
+            if (propia != null) Image(propia, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else if (portadas.isNotEmpty()) PortadaDeLista(nombre, portadas, 52.dp, esquina(12), resolucionMax = 144)
+            else Box(Modifier.fillMaxSize().background(c.primaryContainer), contentAlignment = Alignment.Center) {
+                Icon(painterResource(icono), null, Modifier.size(24.dp), tint = c.onPrimaryContainer)
             }
-            MarcaSeleccion(seleccionada, Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
-        Spacer(Modifier.height(6.dp))
-        Text(nombre, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-        Text(detalle, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        EtiquetaLista(personalizada, Modifier.padding(top = 4.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(nombre, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detalle, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Solo si la lista cambia algo del sonido: decir «Simple» en las demás no servía de nada
+            if (personalizada) EtiquetaLista(true, Modifier.padding(top = 4.dp))
+        }
+        if (seleccionando) CirculoDeEleccion(seleccionada)
+        else Icon(painterResource(R.drawable.ic_chevron_right), null, tint = c.onSurfaceVariant)
     }
 }
 
@@ -444,7 +428,7 @@ private fun rememberExportarLista(nombre: String): (List<Cancion>) -> Unit {
 
 // «Importar .m3u8 / .m3u»: crea la lista con lo que haya en la biblioteca y dice cuántas no encontró
 @Composable
-private fun rememberImportarLista(porId: Map<Long, Cancion>, colecciones: Colecciones): () -> Unit {
+internal fun rememberImportarLista(porId: Map<Long, Cancion>, colecciones: Colecciones): () -> Unit {
     val context = LocalContext.current
     val alcance = rememberCoroutineScope()
     val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -488,8 +472,8 @@ fun VistaDeLista(
     // Si Android cerró la app con una de estas abierta, al volver aún no está armada
     val armada = PlaylistAutomatica.deClave(clave)
     LaunchedEffect(clave) { if (armada != null && PlaylistsAutomaticas.listas.isEmpty()) PlaylistsAutomaticas.actualizar(context) }
-    val armadas = if (armada != null) PlaylistsAutomaticas.listas else null
-    val basePistas = remember(clave, colecciones.listas, colecciones.favoritos, porId, armadas) {
+    val armadas = if (armada != null) PlaylistsAutomaticas.listas else if (clave == LISTA_DE_HOY) PlaylistsAutomaticas.deHoy else null
+    val basePistas = remember(clave, colecciones.listas, colecciones.favoritos, colecciones.estrellas, porId, armadas) {
         cancionesDeLista(clave, porId, colecciones, Historial.veces(context))
     }
     val veces = remember(clave, basePistas) { Historial.veces(context) }
@@ -503,7 +487,8 @@ fun VistaDeLista(
             titulo = tituloDeLista(clave),
             lista = pistas,
             vacio = when (clave) {
-                LISTA_FAVORITAS -> "Toca dos veces una portada en el reproductor para marcarla como favorita"
+                LISTA_FAVORITAS -> if (colecciones.formaDePuntuar == FormaDePuntuar.ESTRELLAS) "Aquí van las canciones con 5 estrellas" else "Toca dos veces una portada en el reproductor para marcarla como favorita"
+                LISTA_PREFERENTES -> "Aquí van las canciones con 4 estrellas"
                 LISTA_MAS_ESCUCHADAS -> "Aquí aparecerá lo que más escuches"
                 else -> if (armada != null) "Se arma sola con lo que escuchas y con el análisis de tu música" else "Mantén presionada cualquier canción en Biblioteca para agregarla a esta lista"
             },
@@ -522,9 +507,11 @@ fun VistaDeLista(
             onAtras = onAtras,
             onAnadirALista = onAnadirALista,
             colecciones = colecciones,
-            subtituloLista = armada?.detalle ?: if (automatica) "Lista automática" else "Lista",
+            sonidoDeLista = if (automatica) null else resumenDeSonido(rememberEqDeListas()?.de(clave)?.nombre, colecciones.sonido(clave)),
+            subtituloLista = armada?.detalle ?: if (clave == LISTA_DE_HOY) "Con lo que más escuchas. Mañana hay otra" else if (automatica) "Lista automática" else "Lista",
+            listaPropia = clave.takeUnless { automatica },
             onPedirOrden = { eligiendoOrden = true },
-            onQuitarDeLista = if (automatica) null else ({ quitadas -> colecciones.quitarDeLista(clave, quitadas.map { it.id }) }),
+            onQuitarDeLista = if (automatica) null else ({ quitadas -> quitarConAviso(colecciones, clave, quitadas.map { it.id }) }),
             portadaPropia = propia,
             onExportar = rememberExportarLista(tituloDeLista(clave)),
             // Las automáticas no se editan ni reciben canciones

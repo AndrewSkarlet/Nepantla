@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import android.widget.Toast
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideOutVertically
@@ -16,7 +17,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -131,13 +134,16 @@ fun PantallaReproductor(
     }
     var arrastreProgreso by remember { mutableStateOf<Float?>(null) }
     var menuAbierto by remember { mutableStateOf(false) }
+    val eliminar = rememberEliminador()
     var eligiendoRepeticion by remember { mutableStateOf(false) }
     var salidaAbierta by remember { mutableStateOf(false) }
     var diagnosticoAbierto by remember { mutableStateOf(false) }
-    var ecualizadorAbierto by remember { mutableStateOf(false) }
+    var asignandoEq by remember { mutableStateOf<Cancion?>(null) }
+    var compartiendoLetra by remember { mutableStateOf<Cancion?>(null) }
     var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
     var verLetras by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val fila = rememberEstadoDeFila()
     var altoControles by remember { mutableIntStateOf(0) }
     // Lo que cambia el tema puesto. Vacío: Nepantla Expresive
     val delTema = TemasUsuario.elegido?.reproductor ?: ReproductorTema()
@@ -208,15 +214,22 @@ fun PantallaReproductor(
     }
     // Con «Siempre activado», 5 segundos sin tocar nada y se queda solo el visualizador. En pausa, con la letra o con algo abierto, no
     val toques = remember { mutableIntStateOf(0) }
-    val ocupado = verLetras || menuAbierto || salidaAbierta || diagnosticoAbierto || ecualizadorAbierto || eligiendoRepeticion || dialogo != null || anadiendoALista != null || arrastreProgreso != null
+    val ocupado = verLetras || menuAbierto || salidaAbierta || diagnosticoAbierto || asignandoEq != null || compartiendoLetra != null || eligiendoRepeticion || dialogo != null || anadiendoALista != null || arrastreProgreso != null || fila.seVe
     LaunchedEffect(visual != null, soloVideo, ocupado, estado.reproduciendo) {
         // Con TalkBack los controles se buscan sin tocarlos
         val conTalkBack = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
         if (visual != null && !soloVideo && !ocupado && estado.reproduciendo && !conTalkBack) snapshotFlow { toques.intValue }.collectLatest { delay(SOLO_VISUAL_MS); soloVideo = true }
     }
+    val desdePortada = !verLetras && !enTarjeta && !conFondoVivo
+    val fondoDeFila: @Composable () -> Unit = { FondoDeFila(fila, fondoInferior, liso == null && !negro && !conFondoVivo && conPortada) }
     HojaDeslizable(fondoInferior, onCerrar, Modifier.pointerInput(Unit) {
         // Solo mira que se tocó: no le quita el toque a nadie
         awaitPointerEventScope { while (true) { awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial); toques.intValue++ } }
+    }, fila = fila, encima = {
+        FilaDelReproductor(
+            fila, estado, acciones, canciones, porId, idPortada, desdePortada = desdePortada,
+            onAnadirALista = { anadiendoALista = it }, onMas = { menuAbierto = true }
+        )
     }) {
         // Dos estilos de portada (Ajustes > Portada del reproductor):
         //  · Normal: fondo con la portada desenfocada + portada que se desvanece.
@@ -228,9 +241,11 @@ fun PantallaReproductor(
         val salePortada = fadeOut(tween(260)) + scaleOut(tween(300), targetScale = 0.96f)
         if (conVideo) {
             FondoDeVideo(videoCancion!!, estado, idPortada, marcador, tamanoVideo, altoControles, soloVideo, verLetras) { tamanoVideo = it }
+            fondoDeFila()
         } else if (visual != null) {
             // A pantalla completa hay otro encima: dos a la vez solo gastan
-            FondoVisual(visual.takeIf { dialogo != DialogoReproductor.VISUALIZADOR }, estado, cancionActual, altoControles, soloVideo, verLetras)
+            FondoVisual(visual.takeIf { dialogo != DialogoReproductor.VISUALIZADOR && !fila.completa }, estado, cancionActual, altoControles, soloVideo, verLetras)
+            fondoDeFila()
         } else if (AjustesAudio.portadaLigera && !enTarjeta) {
             // ----- Fondo liso (una sola capa de imagen en toda la pantalla) -----
             // El color de abajo sale del borde inferior de la portada, oscurecido; así la
@@ -244,6 +259,7 @@ fun PantallaReproductor(
             // Tono del encabezado: el borde superior de la portada, oscurecido (texto blanco legible)
             val colorSuperior = lerp(tonos?.superior ?: (semilla ?: primarioTema), Color.Black, 0.45f)
             Box(Modifier.fillMaxSize().background(fondoReproductor))
+            fondoDeFila()
 
             AnimatedVisibility(
                 visible = !verLetras, enter = entraPortada, exit = salePortada,
@@ -255,9 +271,8 @@ fun PantallaReproductor(
                     colorFondo = fondoReproductor,
                     respaldo = marcador,
                     video = video,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(0.80f)
+                    modifier = Modifier.portadaConFila(fila),
+                    encogida = { fila.avance }
                 )
             }
         } else {
@@ -297,10 +312,11 @@ fun PantallaReproductor(
             )
 
             }
+            fondoDeFila()
 
             if (enTarjeta) {
                 // ----- Portada en una tarjeta, entre la barra superior y los controles -----
-                AnimatedVisibility(visible = !verLetras && altoControles > 0, enter = entraPortada, exit = salePortada) {
+                AnimatedVisibility(visible = !verLetras && altoControles > 0, enter = entraPortada, exit = salePortada, modifier = Modifier.seVaConFila(fila)) {
                     PortadaEnTarjeta(
                         idPortada, marcador, video, encogida = delTema.pausa == PausaTema.ENCOGE && !estado.reproduciendo,
                         modifier = Modifier.fillMaxSize().statusBarsPadding()
@@ -311,7 +327,7 @@ fun PantallaReproductor(
             } else {
             // ----- Portada de borde a borde que se desvanece hacia abajo -----
             // Sin la portada nítida: un velo parejo para que la letra se lea
-            AnimatedVisibility(visible = verLetras && liso == null, enter = fadeIn(tween(420)), exit = fadeOut(tween(420))) {
+            AnimatedVisibility(visible = verLetras && liso == null, enter = fadeIn(tween(420)), exit = fadeOut(tween(420)), modifier = Modifier.seVaConFila(fila)) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -322,14 +338,14 @@ fun PantallaReproductor(
                 visible = !verLetras, enter = entraPortada, exit = salePortada,
                 modifier = Modifier.align(Alignment.TopCenter)
             ) {
-                Box(Modifier.fillMaxWidth().aspectRatio(0.80f)) {
-                    PortadaBordeABorde(idPortada, Modifier.fillMaxSize().salvo { videoCubre }, respaldo = marcador)
-                    video?.let { VideoDePortada(it, Modifier.fillMaxSize().desvanecerAbajo()) { cubre -> videoCubre = cubre } }
+                Box(Modifier.portadaConFila(fila)) {
+                    PortadaBordeABorde(idPortada, Modifier.fillMaxSize().salvo { videoCubre }, respaldo = marcador) { fila.avance }
+                    video?.let { VideoDePortada(it, Modifier.fillMaxSize().desvanecerAbajo { fila.avance }) { cubre -> videoCubre = cubre } }
                 }
             }
 
             // ----- Velo superior: hora, batería y "Reproduciendo ahora" siempre legibles -----
-            AnimatedVisibility(visible = !verLetras, enter = fadeIn(tween(420)), exit = fadeOut(tween(420))) {
+            AnimatedVisibility(visible = !verLetras, enter = fadeIn(tween(420)), exit = fadeOut(tween(420)), modifier = Modifier.seVaConFila(fila)) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -359,7 +375,7 @@ fun PantallaReproductor(
         )
 
         // ----- Letra: entre la barra superior y el título -----
-        AnimatedVisibility(visible = verLetras, enter = entraLetra, exit = saleLetra) {
+        AnimatedVisibility(visible = verLetras, enter = entraLetra, exit = saleLetra, modifier = Modifier.seVaConFila(fila)) {
             // Otra canción: la letra anterior se va hacia arriba y la nueva llega desde abajo
             AnimatedContent(
                 targetState = cancionActual,
@@ -394,6 +410,7 @@ fun PantallaReproductor(
         Box(
             Modifier
                 .fillMaxWidth()
+                .seVaConFila(fila)
                 .graphicsLayer { alpha = visible.value }
                 .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 6.dp)
@@ -424,7 +441,7 @@ fun PantallaReproductor(
                 )
             }
             Row(Modifier.align(Alignment.CenterEnd)) {
-                IconButton(onClick = { dialogo = DialogoReproductor.FILA }) {
+                IconButton(onClick = { fila.ir(true) }) {
                     Icon(painterResource(R.drawable.ic_queue_add), "Fila", tint = colorBarra)
                 }
                 IconButton(onClick = { menuAbierto = true }) {
@@ -436,7 +453,7 @@ fun PantallaReproductor(
         // ----- Ver el video o la portada: solo si la canción tiene uno -----
         if (videoCancion != null) FilledTonalIconButton(
             { PreferenciasVisuales.cambiarVideoCancion(!conVideo) },
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 62.dp, end = 12.dp).graphicsLayer { alpha = visible.value }
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 62.dp, end = 12.dp).seVaConFila(fila).graphicsLayer { alpha = visible.value }
         ) { Icon(painterResource(if (conVideo) R.drawable.ic_image else R.drawable.ic_movie), if (conVideo) "Ver la portada" else "Ver el video") }
 
         // ----- Contenido de abajo -----
@@ -445,13 +462,15 @@ fun PantallaReproductor(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .onSizeChanged { altoControles = it.height }
+                .seVaConFila(fila)
                 .graphicsLayer { alpha = visible.value }
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
         ) {
             // Título + artista a la izquierda, insignia de calidad a la derecha
-            // Corazón encima del título mientras la canción es favorita
-            val esFavorita = id != null && colecciones.esFavorito(id)
+            // Encima del título: la puntuación (Puntuar.kt), o el corazón mientras la canción es favorita
+            if (id != null) PuntuacionDeCancion(id, colecciones)
+            val esFavorita = id != null && colecciones.formaDePuntuar == FormaDePuntuar.FAVORITAS && colecciones.esFavorito(id)
             AnimatedVisibility(
                 visible = esFavorita,
                 enter = androidx.compose.animation.scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)) + androidx.compose.animation.fadeIn(),
@@ -515,7 +534,7 @@ fun PantallaReproductor(
                                 categoria,
                                 Modifier
                                     .clip(androidx.compose.foundation.shape.CircleShape)
-                                    .clickable(onClickLabel = "Ver información de audio") {
+                                    .clickable(onClickLabel = "Ver la calidad del audio") {
                                         dialogo = DialogoReproductor.INFO_AUDIO
                                     }
                             )
@@ -675,53 +694,61 @@ fun PantallaReproductor(
     if (diagnosticoAbierto) {
         HojaDiagnostico(onCerrar = { diagnosticoAbierto = false })
     }
-    if (ecualizadorAbierto) PantallaEqCompleta(null) { ecualizadorAbierto = false }
+    asignandoEq?.let { c -> PantallaEqCompleta(DestinoEq.cancion(c)) { asignandoEq = null } }
+    compartiendoLetra?.let { c -> PantallaCompartirLetra(c) { compartiendoLetra = null } }
     if (menuAbierto) {
         HojaOpcionesPista(
             titulo = estado.titulo ?: "",
             artista = estado.artista ?: "",
+            cancion = cancionActual,
             favorita = cancionActual?.let { colecciones.esFavorito(it.id) } == true,
             enReproductor = true,
             onCerrar = { menuAbierto = false },
             deRed = cancionActual?.let { c -> tarjetasDeRed(listOf(c)) { menuAbierto = false } }.orEmpty(),
-            deOtroTelefono = cancionActual?.let { com.project.nepantla.red.esUriRemota(it.uri) } == true,
+            puntuacion = if (id == null || colecciones.formaDePuntuar == FormaDePuntuar.FAVORITAS) null else ({ TarjetaDePuntuacion(id, colecciones) }),
             onOpcion = { opcion ->
                 menuAbierto = false
                 when (opcion) {
                     OpcionPista.IR_AL_ALBUM -> cancionActual?.let { onIrAlAlbum(it.identidadAlbum) }
                     OpcionPista.DETALLES -> dialogo = DialogoReproductor.DETALLES
                     OpcionPista.COMPARTIR -> cancionActual?.let { compartirArchivo(context, it) }
-                    OpcionPista.COMPARTIR_LETRA -> cancionActual?.let { scope.launch { compartirLetra(context, it) } }
+                    OpcionPista.COMPARTIR_LETRA -> compartiendoLetra = cancionActual
                     OpcionPista.TEMPORIZADOR -> dialogo = DialogoReproductor.TEMPORIZADOR
-                    OpcionPista.ECUALIZADOR -> ecualizadorAbierto = true
+                    OpcionPista.EQ_DE_CANCION -> asignandoEq = cancionActual
                     OpcionPista.VELOCIDAD -> dialogo = DialogoReproductor.VELOCIDAD
+                    OpcionPista.MARCAS_DE_LIBRO -> dialogo = DialogoReproductor.MARCAS_DE_LIBRO
                     OpcionPista.VISUALIZADOR -> dialogo = DialogoReproductor.VISUALIZADOR
                     OpcionPista.VOLUMEN -> AjustesAudio.cambiarVolumenVisible(!AjustesAudio.volumenVisible)
                     OpcionPista.FAVORITA -> cancionActual?.let { colecciones.alternarFavorito(it.id) }
                     OpcionPista.ANADIR_A_LISTA -> cancionActual?.let { anadiendoALista = listOf(it) }
-                    // No se ofrecen en el reproductor
-                    OpcionPista.REPRODUCIR_SIGUIENTE, OpcionPista.AGREGAR_A_FILA, OpcionPista.QUITAR_DE_LISTA, OpcionPista.EQ_DE_CANCION -> Unit
+                    OpcionPista.REPRODUCIR_SIGUIENTE -> cancionActual?.let {
+                        acciones.reproducirSiguiente(listOf(it))
+                        Toast.makeText(context, acciones.avisoDeSiguiente(varias = false), Toast.LENGTH_SHORT).show()
+                    }
+                    OpcionPista.AGREGAR_A_FILA -> cancionActual?.let {
+                        acciones.agregarAFila(listOf(it))
+                        Toast.makeText(context, "Agregada a la fila", Toast.LENGTH_SHORT).show()
+                    }
+                    OpcionPista.AUDIOLIBRO -> cancionActual?.let { marcarAudiolibro(context, it) {} }
+                    OpcionPista.BORRAR -> cancionActual?.let { eliminar(listOf(it)) }
+                    // No se ofrece en el reproductor
+                    OpcionPista.QUITAR_DE_LISTA -> Unit
                 }
             }
         )
     }
     when (dialogo) {
-        DialogoReproductor.INFO_AUDIO -> HojaInfoAudio(cancionActual, info, estado.duracionMs) { dialogo = null }
-        DialogoReproductor.DETALLES -> HojaDetalles(cancionActual, info, estado.duracionMs) { dialogo = null }
+        DialogoReproductor.INFO_AUDIO -> HojaRevisionCalidad(cancionActual, info, estado.duracionMs) { dialogo = null }
+        DialogoReproductor.DETALLES -> HojaDetalles(cancionActual, info, estado.duracionMs, onIrAlAlbum) { dialogo = null }
         DialogoReproductor.TEMPORIZADOR -> HojaTemporizador(estado.idActual) { dialogo = null }
-        DialogoReproductor.VELOCIDAD -> HojaVelocidadTono { dialogo = null }
+        DialogoReproductor.VELOCIDAD -> HojaVelocidadTono(cancionActual?.takeUnless { com.project.nepantla.red.esUriRemota(it.uri) }?.id) { dialogo = null }
         DialogoReproductor.VISUALIZADOR -> PantallaVisualizador(estado, acciones, cancionActual) { dialogo = null }
-        DialogoReproductor.FILA -> HojaFila(
-            estado = estado,
-            acciones = acciones,
-            canciones = canciones,
-            porId = porId,
-            onAnadirALista = {
-                dialogo = null
-                anadiendoALista = it
-            },
-            onCerrar = { dialogo = null }
-        )
+        DialogoReproductor.MARCAS_DE_LIBRO -> cancionActual?.let { c ->
+            val libro = remember(c.id) {
+                librosDe(MarcasAudiolibro.ids.mapNotNull { porId[it] }, MarcasAudiolibro.carpetas(context)).firstOrNull { l -> l.pistas.any { it.id == c.id } }
+            }
+            libro?.let { HojaMarcasDeLibro(it, PuntoSonando(c.id, tiempoTranscurrido(estado.duracionMs, estado.progreso, estado.posicionMs)), acciones) { dialogo = null } }
+        }
         null -> {}
     }
     // Guardar la fila (o la canción actual) en una lista
@@ -791,7 +818,12 @@ private fun ZonaFavoritoPortada(id: Long?, colecciones: Colecciones, alTocar: ((
         contentAlignment = Alignment.Center
     ) {
         if (opacidad.value > 0f) {
-            val corazon = painterResource(if (agregada) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+            // Con «Me gusta» o estrellas, lo que se acaba de poner
+            val corazon = painterResource(when (colecciones.formaDePuntuar) {
+                FormaDePuntuar.FAVORITAS -> if (agregada) R.drawable.ic_favorite else R.drawable.ic_favorite_border
+                FormaDePuntuar.ESTRELLAS -> if (agregada) R.drawable.ic_estrella else R.drawable.ic_estrella_borde
+                FormaDePuntuar.ME_GUSTA -> if (agregada) R.drawable.ic_me_gusta else R.drawable.ic_favorite_border
+            })
             // La sombra es el mismo corazón en negro translúcido, desplazado hacia abajo:
             // sigue la silueta real (shadowElevation sin forma usaba el rectángulo del
             // ícono y se veía un recuadro). Sin desenfoque ni capas extra de GPU.
@@ -817,22 +849,26 @@ private fun ZonaFavoritoPortada(id: Long?, colecciones: Colecciones, alTocar: ((
 
 // Galleta de 7 lados (equivalente a MaterialShapes.Cookie7Sided de Expressive),
 // construida con RoundedPolygon de graphics-shapes (FormaPoligono está en Componentes)
-internal val FormaGalleta7: Shape by lazy {
-    FormaPoligono(
-        RoundedPolygon.star(
-            numVerticesPerRadius = 7,
-            innerRadius = 0.75f,
-            rounding = CornerRounding(0.5f),
-            innerRounding = CornerRounding(0.5f)
-        ).normalized()
-    )
+internal val GALLETA_7 by lazy {
+    RoundedPolygon.star(
+        numVerticesPerRadius = 7,
+        innerRadius = 0.75f,
+        rounding = CornerRounding(0.5f),
+        innerRounding = CornerRounding(0.5f)
+    ).normalized()
 }
+internal val FormaGalleta7: Shape by lazy { FormaPoligono(GALLETA_7) }
 
 // Una pantalla que sube sobre la app y se cierra deslizándola hacia abajo: el reproductor y el de radio. El gesto vive en la
 // caja de afuera (no se mueve) y lo que baja es la de adentro. `fondoInferior` se extiende por DEBAJO del borde: es lo que
 // asoma si el resorte rebota al abrir.
 @Composable
-internal fun HojaDeslizable(fondoInferior: Color, onCerrar: () -> Unit, modifier: Modifier = Modifier, contenido: @Composable BoxScope.() -> Unit) {
+internal fun HojaDeslizable(
+    fondoInferior: Color, onCerrar: () -> Unit, modifier: Modifier = Modifier,
+    // Lo que sale al deslizar hacia arriba, y lo que se dibuja encima con eso (FilaDelReproductor.kt)
+    fila: EstadoDeFila? = null, encima: @Composable BoxScope.() -> Unit = {},
+    contenido: @Composable BoxScope.() -> Unit
+) {
     val scope = rememberCoroutineScope()
     val bajada = remember { Animatable(0f) }
     val onCerrarActual by rememberUpdatedState(onCerrar)
@@ -844,15 +880,26 @@ internal fun HojaDeslizable(fondoInferior: Color, onCerrar: () -> Unit, modifier
             }
             .pointerInput(Unit) {
                 var total = 0f
+                // Un mismo gesto mueve la hoja o la fila, según hacia dónde empezó: así bajar la fila de golpe no cierra el reproductor
+                var conFila: Boolean? = null
+                val velocidad = VelocityTracker()
                 detectVerticalDragGestures(
-                    onDragStart = { total = 0f },
+                    onDragStart = { total = 0f; conFila = null; velocidad.resetTracking() },
                     onVerticalDrag = { cambio, dy ->
-                        total = (total + dy).coerceAtLeast(0f)
                         cambio.consume()
-                        scope.launch { bajada.snapTo(total) }
+                        velocidad.addPosition(cambio.uptimeMillis, cambio.position)
+                        if (conFila == null) conFila = fila != null && (fila.seVe || dy < 0f)
+                        if (conFila == true && fila != null) {
+                            if (total == 0f) { fila.empezar(); total = 1f }
+                            fila.mover(dy)
+                        } else {
+                            total = (total + dy).coerceAtLeast(0f)
+                            scope.launch { bajada.snapTo(total) }
+                        }
                     },
                     onDragEnd = {
-                        scope.launch {
+                        if (conFila == true) fila?.soltar(velocidad.calculateVelocity().y / density)
+                        else scope.launch {
                             if (total > 160.dp.toPx()) {
                                 onCerrarActual()
                             } else {
@@ -860,9 +907,10 @@ internal fun HojaDeslizable(fondoInferior: Color, onCerrar: () -> Unit, modifier
                             }
                         }
                     },
-                    onDragCancel = { scope.launch { bajada.animateTo(0f) } }
+                    onDragCancel = { if (conFila == true) fila?.soltar(0f) else scope.launch { bajada.animateTo(0f) } }
                 )
             }
+            .onSizeChanged { fila?.recorridoPx = (it.height * 0.7f).coerceAtLeast(1f) }
     ) {
         // Estilo Apple Music: en cuanto empieza a bajar, las esquinas de arriba se
         // redondean (0 → 32 dp en los primeros ~48 dp de arrastre) y se recorta TODO,
@@ -880,9 +928,11 @@ internal fun HojaDeslizable(fondoInferior: Color, onCerrar: () -> Unit, modifier
                     val radioEsquinas = radioEsquinasHoja(bajada.value, 48.dp.toPx())
                     shape = RoundedCornerShape(topStart = radioEsquinas, topEnd = radioEsquinas)
                     clip = true
-                },
-            content = contenido
-        )
+                }
+        ) {
+            Box(Modifier.fillMaxSize(), content = contenido)
+            encima()
+        }
     }
 }
 
@@ -934,8 +984,8 @@ private fun PildoraFormato(texto: String, grabando: Boolean = false, onClick: ()
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(CircleShape)
-            // Toque: abre el diagnóstico de reproducción
-            .clickable(onClickLabel = "Diagnóstico de reproducción", onClick = onClick)
+            // Toque: abre la cadena de audio
+            .clickable(onClickLabel = "Cadena de audio", onClick = onClick)
             .background(
                 if (oscuro) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
                 else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
@@ -1293,7 +1343,11 @@ private fun BotonSuelto(@DrawableRes icono: Int, descripcion: String, activo: Bo
 //    centrada debajo del encabezado, sobre el tono superior de la propia portada.
 //  · Degradado de arriba (encabezado legible) y de abajo (se funde con el fondo).
 @Composable
-private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Color, modifier: Modifier, respaldo: ImageBitmap? = null, video: android.net.Uri? = null) {
+private fun PortadaReproductor(
+    id: Long?, colorSuperior: Color, colorFondo: Color, modifier: Modifier, respaldo: ImageBitmap? = null, video: android.net.Uri? = null,
+    // De 0 a 1 al volverse galleta (FilaDelReproductor.kt): ahí ya no hay fondo con el cual fundirse
+    encogida: () -> Float = { 0f }
+) {
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(initialValue = null, id) {
         value = id?.let { Caratulas.cargarGrande(context, it) } // Alta resolución, caché propia
@@ -1328,6 +1382,7 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
         Box(
             Modifier
                 .align(Alignment.TopCenter)
+                .graphicsLayer { alpha = 1f - encogida() }
                 .fillMaxWidth()
                 .fillMaxHeight(if (panoramica) 0.42f else 0.32f)
                 .background(
@@ -1344,6 +1399,7 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
+                .graphicsLayer { alpha = 1f - encogida() }
                 .offset(y = 2.dp)
                 .fillMaxWidth()
                 .fillMaxHeight(0.42f)
@@ -1407,7 +1463,7 @@ private suspend fun tonosDe(mini: ImageBitmap): TonosPortada? {
 
 // Portada grande arriba, con fundido hacia abajo (máscara DstIn)
 @Composable
-internal fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBitmap? = null) {
+internal fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBitmap? = null, encogida: () -> Float = { 0f }) {
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(initialValue = null, id, Caratulas.version) {
         if (id == null) { value = null; return@produceState }
@@ -1420,7 +1476,8 @@ internal fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBi
         if (img != null && img.width.toFloat() / img.height.coerceAtLeast(1) > 1.15f) {
             // Panorámica (16:9…): completa, como tarjeta redondeada con margen y sombra,
             // flotando sobre el fondo desenfocado (sin recortar los lados)
-            TarjetaPanoramica(img)
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - (encogida() * 3f).coerceAtMost(1f) }) { TarjetaPanoramica(img) }
+            Image(img, null, Modifier.fillMaxSize().graphicsLayer { alpha = (encogida() * 3f).coerceAtMost(1f) }, contentScale = ContentScale.Crop)
         } else if (img != null) {
             Image(
                 bitmap = img,
@@ -1428,7 +1485,7 @@ internal fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBi
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .desvanecerAbajo()
+                    .desvanecerAbajo(encogida = encogida)
             )
         }
     }

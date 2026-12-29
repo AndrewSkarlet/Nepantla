@@ -76,7 +76,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
 
     private fun ajustes() = AjustesDeLectura(
         CarpetasMusica.idsDeArboles(app), CarpetasMusica.soloEstas(app), CarpetasMusica.omitirGrabaciones(app),
-        MarcasAudiolibro.marcados(app), MarcasAudiolibro.quitados(app)
+        MarcasAudiolibro.marcados(app), MarcasAudiolibro.quitados(app), MarcasAudiolibro.carpetas(app)
     )
 
     override fun guardada(): LecturaBiblioteca? = synchronized(candado) {

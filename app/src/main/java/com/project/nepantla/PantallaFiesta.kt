@@ -104,7 +104,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -174,31 +173,30 @@ fun CapaFiesta() {
 // ---------- La pestaña de «Conectar teléfonos» ----------
 
 @Composable
-internal fun TarjetaDeFiesta(estado: EstadoModoFiesta, onEmpezar: () -> Unit) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(esquina(24))).background(colorTarjeta()).padding(16.dp)
-    ) {
+internal fun TarjetaDeFiesta(estado: EstadoModoFiesta, onEmpezar: () -> Unit, onUnirme: (() -> Unit)?) {
+    val adentro = estado.propia != null || estado.ajena != null
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
+        AjoloteDeFiesta(Modifier.fillMaxWidth().height(180.dp))
         Text(
             when {
                 estado.propia != null -> "Tu fiesta está abierta"
                 estado.ajena != null -> "Estás en la fiesta de ${estado.ajena.anfitrion.nombre}"
-                else -> "Este teléfono toca y tus amigos ponen canciones en la fila."
+                else -> "Un teléfono toca y todos ponen música"
             },
-            style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center
+            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 8.dp)
         )
-        if (estado.propia != null || estado.ajena != null) BotonGrande("Volver a la fiesta") { FiestaUI.abierta = true }
-        else BotonGrande("Empezar una fiesta") { FiestaUI.abierta = true; onEmpezar() }
-        Text(
-            "Los invitados solo pueden buscar en tu música, poner canciones y ver la fila. Al terminar se borra lo que mandaron y los teléfonos se olvidan.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
-        )
+        if (adentro) BotonGrande("Volver a la fiesta") { FiestaUI.abierta = true }
+        else {
+            BotonGrande("Empezar una fiesta") { FiestaUI.abierta = true; onEmpezar() }
+            onUnirme?.let { BotonTonal("Unirme a una", onClick = it) }
+        }
+        TextoSuave("Todos en el mismo Wi-Fi. Los invitados solo pueden buscar en tu música, poner canciones y ver la fila. Al terminar se borra lo que mandaron y los teléfonos se olvidan.")
     }
 }
 
 // ---------- Quien toca ----------
 
-private enum class Vista { FIESTA, FILA, INVITACION }
+private enum class Vista { FIESTA, INVITACION }
 
 @Composable
 private fun PantallaDeQuienToca(fiesta: ControlFiesta, e: FiestaPropia) {
@@ -207,80 +205,19 @@ private fun PantallaDeQuienToca(fiesta: ControlFiesta, e: FiestaPropia) {
     ConfetiDeFondo()
     AnimatedContent(vista, transitionSpec = { (fadeIn(tween(220)) + scaleIn(tween(220), 0.96f)) togetherWith fadeOut(tween(120)) }, label = "vistaFiesta") { v ->
         when (v) {
-            Vista.FIESTA -> Anfitrion(fiesta, e) { vista = it }
-            Vista.FILA -> FilaDelAnfitrion(fiesta, e) { vista = Vista.FIESTA }
+            Vista.FIESTA -> Anfitrion(fiesta, e) { vista = Vista.INVITACION }
             Vista.INVITACION -> Invitacion(e) { vista = Vista.FIESTA }
         }
     }
 }
 
+// Cómo entrar, quién está y la fila, en una sola pantalla. Las reglas, en su hoja
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Anfitrion(fiesta: ControlFiesta, e: FiestaPropia, onVista: (Vista) -> Unit) {
+private fun Anfitrion(fiesta: ControlFiesta, e: FiestaPropia, onInvitar: () -> Unit) {
     var sacando by remember { mutableStateOf<Telefono?>(null) }
+    var reglas by remember { mutableStateOf(false) }
     var terminando by remember { mutableStateOf(false) }
-    LazyColumn(
-        Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item { Encabezado("Modo fiesta", { FiestaUI.abierta = false }) }
-        // Brinca cuando llega alguien
-        item { AjoloteDeFiesta(Modifier.fillMaxWidth().height(180.dp), saluda = e.invitados.size) }
-        item { LetrasQueSaltan("Tu fiesta está abierta", MaterialTheme.typography.headlineMedium) }
-        item {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (e.qr != null) {
-                    QrQueAparece(e.qr)
-                    DigitosQueGiran(e.codigo)
-                    TextoSuave("Que lo lean con Nepantla, en tu mismo Wi-Fi.")
-                } else TextoSuave("Conéctate a un Wi-Fi, o enciende la zona Wi-Fi de este teléfono, para que puedan entrar.")
-            }
-        }
-        if (e.qr != null) item { BotonGrande("Compartir invitación") { onVista(Vista.INVITACION) } }
-        e.atorada?.let { m ->
-            item {
-                Bloque {
-                    Text("Está puesto «${m.titulo}»: las canciones de tus invitados no van a sonar.", style = MaterialTheme.typography.bodyMedium)
-                    BotonTonal("Que siga la fila") { fiesta.destrabar() }
-                }
-            }
-        }
-        item {
-            Bloque {
-                Text(textoEnLaFiesta(e.invitados.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    e.invitados.forEach { t -> key(t.id) { Invitado(t, t.id in e.conectados) { sacando = t } } }
-                }
-                BotonTonal(if (e.porAprobar.isEmpty()) "Ver la fila · ${e.fila.size}" else "Ver la fila · ${e.porAprobar.size} por aprobar") { onVista(Vista.FILA) }
-            }
-        }
-        item {
-            Bloque {
-                Text("Cómo se ponen las canciones", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                GrupoOpciones(listOf(Opcion("Por turnos"), Opcion("Abierta")), if (e.ajustes.turnos) 0 else 1) { fiesta.ajustar(e.ajustes.copy(turnos = it == 0)) }
-                TextoSuave(
-                    if (e.ajustes.turnos) "Se alternan, una de cada quien, para que nadie acapare." else "Cada quien pone las que quiera, y suenan como van llegando.", TextAlign.Start
-                )
-                TextoSuave("En las dos, solo tú puedes acomodar la fila.", TextAlign.Start)
-                if (e.ajustes.turnos) Text("Canciones por persona, esperando a la vez", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                if (e.ajustes.turnos) GrupoOpciones(TOPES_POR_PERSONA.map { Opcion(if (it == 0) "Libre" else "$it") }, TOPES_POR_PERSONA.indexOf(e.ajustes.tope)) { fiesta.ajustar(e.ajustes.copy(tope = TOPES_POR_PERSONA[it])) }
-                Cambio("Aprobar antes de poner", "Tú decides qué entra a la fila", e.ajustes.aprobar) { fiesta.ajustar(e.ajustes.copy(aprobar = it)) }
-            }
-        }
-        item { TextButton({ terminando = true }) { Text("Terminar la fiesta", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) } }
-    }
-    sacando?.let { t ->
-        DialogoPregunta("¿Sacar a ${t.nombre}?", "Se quitan sus canciones de la fila y ya no podrá volver a esta fiesta.", "Sacar", "Cancelar", peligro = true, onRechazar = { sacando = null }) {
-            sacando = null; fiesta.sacar(t)
-        }
-    }
-    if (terminando) DialogoPregunta(
-        "¿Terminar la fiesta?", "Los invitados salen y se borra lo que mandaron. La música sigue sonando.", "Terminar", "Cancelar", peligro = true, onRechazar = { terminando = false }
-    ) { terminando = false; fiesta.terminar() }
-}
-
-@Composable
-private fun FilaDelAnfitrion(fiesta: ControlFiesta, e: FiestaPropia, onAtras: () -> Unit) {
     // Al soltar una se ve ya en su lugar, sin esperar a que lo cuente la fiesta
     var fila by remember(e.fila) { mutableStateOf(e.fila) }
     val filaDeHoy by rememberUpdatedState(fila)
@@ -305,7 +242,40 @@ private fun FilaDelAnfitrion(fiesta: ControlFiesta, e: FiestaPropia, onAtras: ()
     val desde = fila.indexOfFirst { it.uid == arrastrada }
     val destino = if (desde >= 0) destinoDe(desde) else -1
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item(key = "arriba") { Encabezado("La fila", onAtras) }
+        item(key = "arriba") { Encabezado("Tu fiesta", { FiestaUI.abierta = false }) { IconoDeEncabezado(R.drawable.ic_tune, "Reglas de la fiesta") { reglas = true } } }
+        // Brinca cuando llega alguien
+        item(key = "ajolote") { AjoloteDeFiesta(Modifier.fillMaxWidth().height(120.dp), saluda = e.invitados.size) }
+        item(key = "entrar") {
+            Bloque {
+                if (e.qr == null) TextoSuave("Conéctate a un Wi-Fi, o enciende la zona Wi-Fi de este teléfono, para que puedan entrar.", TextAlign.Start)
+                else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    QrQueAparece(e.qr, 140)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DigitosQueGiran(e.codigo)
+                        TextoSuave("Que lo lean con Nepantla, en tu mismo Wi-Fi.", TextAlign.Start)
+                        Button(onInvitar, Modifier.fillMaxWidth().height(48.dp)) {
+                            Icon(painterResource(R.drawable.ic_share), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Invitar", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+        e.atorada?.let { m ->
+            item(key = "atorada") {
+                Bloque {
+                    Text("Está puesto «${m.titulo}»: las canciones de tus invitados no van a sonar.", style = MaterialTheme.typography.bodyMedium)
+                    BotonTonal("Que siga la fila") { fiesta.destrabar() }
+                }
+            }
+        }
+        item(key = "invitados") {
+            Column {
+                Seccion(textoEnLaFiesta(e.invitados.size))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    e.invitados.forEach { t -> key(t.id) { Invitado(t, t.id in e.conectados) { sacando = t } } }
+                }
+            }
+        }
         if (e.porAprobar.isNotEmpty()) {
             item(key = "aprobar") { Seccion("Por aprobar") }
             items(e.porAprobar, key = { "p${it.uid}" }) { c ->
@@ -363,6 +333,29 @@ private fun FilaDelAnfitrion(fiesta: ControlFiesta, e: FiestaPropia, onAtras: ()
             TextButton({ fiesta.desacomodar() }) { Text(if (e.ajustes.turnos) "Volver a los turnos" else "Volver al orden en que llegaron", fontWeight = FontWeight.Bold) }
         }
     }
+    if (reglas) HojaConTitulo("Reglas de la fiesta", onCerrar = { reglas = false }, completa = true) {
+        TituloDeHoja("Cómo se ponen")
+        GrupoOpciones(listOf(Opcion("Por turnos"), Opcion("Abierta")), if (e.ajustes.turnos) 0 else 1) { fiesta.ajustar(e.ajustes.copy(turnos = it == 0)) }
+        TextoSuave(
+            (if (e.ajustes.turnos) "Se alternan, una de cada quien, para que nadie acapare." else "Cada quien pone las que quiera, y suenan como van llegando.") + " Solo tú puedes acomodar la fila.",
+            TextAlign.Start, Modifier.padding(start = 8.dp, top = 8.dp)
+        )
+        if (e.ajustes.turnos) {
+            TituloDeHoja("Canciones por persona, esperando a la vez")
+            GrupoOpciones(TOPES_POR_PERSONA.map { Opcion(if (it == 0) "Libre" else "$it") }, TOPES_POR_PERSONA.indexOf(e.ajustes.tope)) { fiesta.ajustar(e.ajustes.copy(tope = TOPES_POR_PERSONA[it])) }
+        }
+        GrupoDeFilas(lados = 0.dp) { fila("aprobar") { FilaInterruptor("Aprobar antes de poner", "Tú decides qué entra a la fila", e.ajustes.aprobar) { fiesta.ajustar(e.ajustes.copy(aprobar = it)) } } }
+        BotonGrande("Listo") { reglas = false }
+        TextButton({ reglas = false; terminando = true }, Modifier.fillMaxWidth()) { Text("Terminar la fiesta", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
+    }
+    sacando?.let { t ->
+        DialogoPregunta("¿Sacar a ${t.nombre}?", "Se quitan sus canciones de la fila y ya no podrá volver a esta fiesta.", "Sacar", "Cancelar", peligro = true, onRechazar = { sacando = null }) {
+            sacando = null; fiesta.sacar(t)
+        }
+    }
+    if (terminando) DialogoPregunta(
+        "¿Terminar la fiesta?", "Los invitados salen y se borra lo que mandaron. La música sigue sonando.", "Terminar", "Cancelar", peligro = true, onRechazar = { terminando = false }
+    ) { terminando = false; fiesta.terminar() }
 }
 
 // ----- La invitación, que también se mueve -----
@@ -479,11 +472,11 @@ private fun PantallaDeInvitado(fiesta: ControlFiesta, e: FiestaAjena) {
     Box(Modifier.fillMaxSize().onGloballyPositioned { origen = it.positionInRoot() }) {
         ConfetiDeFondo(cuantos = 16)
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().padding(horizontal = 16.dp)) {
-            Encabezado("Fiesta de ${estado?.anfitrion ?: e.anfitrion.nombre}", onAtras = { FiestaUI.abierta = false }) { TextButton({ saliendo = true }) { Text("Salir", fontWeight = FontWeight.Bold) } }
+            Encabezado("Fiesta de ${estado?.anfitrion ?: e.anfitrion.nombre}", onAtras = { FiestaUI.abierta = false }) { TextButton({ saliendo = true }) { Text("Salir", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) } }
             AnimatedVisibility(!e.conectado) { TextoSuave("Buscando el teléfono de la fiesta…", TextAlign.Start, Modifier.padding(bottom = 8.dp)) }
             Suena(fiesta, estado?.sonando)
             GrupoConectado(
-                listOf("Su música", "Mi teléfono", if (estado == null) "La fila" else "La fila · ${estado.total}"), pestana, { pestana = it },
+                listOf("Su música", "Mi teléfono", if (estado == null) "Fila" else "Fila · ${estado.total}"), pestana, { pestana = it },
                 Modifier.padding(vertical = 10.dp).onGloballyPositioned { destino = it.positionInRoot() + Offset(it.size.width * 0.8f, 0f) }
             )
             if (pestana != 2) {
@@ -643,44 +636,20 @@ internal fun AjoloteDeFiesta(modifier: Modifier, dormido: Boolean = false, salud
     }
 }
 
-// Letra por letra, con rebote. Por palabras, para que no se parta ninguna
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun LetrasQueSaltan(texto: String, estilo: TextStyle) {
-    var n = 0
-    FlowRow(
-        horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = texto }
-    ) {
-        texto.split(' ').forEach { palabra ->
-            Row(Modifier.padding(horizontal = 4.dp)) {
-                palabra.forEach { letra ->
-                    val turno = n++
-                    val salto = remember { Animatable(if (PreferenciasVisuales.animaciones) 0f else 1f) }
-                    LaunchedEffect(Unit) { delay(turno * 35L); salto.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium)) }
-                    Text(
-                        "$letra", style = estilo, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.graphicsLayer { val v = salto.value; scaleX = v; scaleY = v; translationY = (1 - v) * 24.dp.toPx(); alpha = v.coerceIn(0f, 1f) }
-                    )
-                }
-            }
-        }
-    }
-}
-
 // Los cuadros aparecen del centro hacia afuera. Siempre oscuro sobre blanco: al revés, muchas cámaras no lo leen
 @Composable
-private fun QrQueAparece(texto: String) {
+private fun QrQueAparece(texto: String, lado: Int) {
     val cuadros = remember(texto) { runCatching { CuadrosQr.de(texto) }.getOrNull() } ?: return
     val avance = remember(texto) { Animatable(if (PreferenciasVisuales.animaciones) 0f else 1f) }
     LaunchedEffect(texto) { avance.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
-    Canvas(Modifier.size(224.dp).clip(RoundedCornerShape(20.dp)).background(Color.White).semantics { contentDescription = "Código QR de la invitación"; role = Role.Image }) {
-        val lado = size.width / cuadros.lado
+    Canvas(Modifier.size(lado.dp).clip(RoundedCornerShape(20.dp)).background(Color.White).semantics { contentDescription = "Código QR de la invitación"; role = Role.Image }) {
+        val cada = size.width / cuadros.lado
         val medio = cuadros.lado / 2f
         val hasta = avance.value * (medio * 1.45f + 4)
         for (y in 0 until cuadros.lado) for (x in 0 until cuadros.lado) if (cuadros[x, y]) {
             val crece = ((hasta - hypot(x + 0.5f - medio, y + 0.5f - medio)) / 4).coerceIn(0f, 1f)
             // Un poco más grandes, para que no queden rayas entre ellos
-            if (crece > 0f) { val m = lado * crece + 0.5f; drawRect(Color.Black, Offset((x + 0.5f) * lado - m / 2, (y + 0.5f) * lado - m / 2), Size(m, m)) }
+            if (crece > 0f) { val m = cada * crece + 0.5f; drawRect(Color.Black, Offset((x + 0.5f) * cada - m / 2, (y + 0.5f) * cada - m / 2), Size(m, m)) }
         }
     }
 }
@@ -688,7 +657,7 @@ private fun QrQueAparece(texto: String) {
 // Cada número gira hasta quedarse en el suyo, de izquierda a derecha
 @Composable
 private fun DigitosQueGiran(codigo: String?) = Row(
-    horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.clearAndSetSemantics { contentDescription = "Código " + codigo.orEmpty().toList().joinToString(" ") }
+    horizontalArrangement = Arrangement.spacedBy(1.dp), modifier = Modifier.clearAndSetSemantics { contentDescription = "Código " + codigo.orEmpty().toList().joinToString(" ") }
 ) {
     codigo.orEmpty().forEachIndexed { i, d ->
         if (i == DIGITOS_CODIGO / 2) Spacer(Modifier.width(8.dp))
@@ -696,7 +665,7 @@ private fun DigitosQueGiran(codigo: String?) = Row(
             if (PreferenciasVisuales.animaciones) repeat(8 + i * 4) { value = '0' + (0..9).random(); delay(45) }
             value = d
         }
-        Box(Modifier.size(38.dp, 50.dp).clip(RoundedCornerShape(esquina(12))).background(colorTarjeta()), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
             Text("$visto", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
     }
@@ -728,9 +697,8 @@ private fun Invitado(t: Telefono, esta: Boolean, onToque: () -> Unit) {
 
 @Composable
 private fun Encabezado(titulo: String, onAtras: () -> Unit, accion: @Composable () -> Unit = {}) = Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-    BotonBurbuja(R.drawable.ic_back, "Atrás", onClick = onAtras)
-    Spacer(Modifier.width(12.dp))
-    Text(titulo, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    Box(Modifier.offset(x = (-8).dp)) { IconoDeEncabezado(R.drawable.ic_back, "Atrás", onClick = onAtras) }
+    Text(titulo, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
     accion()
 }
 
@@ -745,16 +713,6 @@ private fun TextoSuave(texto: String, alinear: TextAlign = TextAlign.Center, mod
 
 @Composable
 private fun Seccion(texto: String) = Text(texto, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 2.dp))
-
-@Composable
-private fun Cambio(titulo: String, detalle: String, activo: Boolean, onCambio: (Boolean) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-    Column(Modifier.weight(1f)) {
-        Text(titulo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        TextoSuave(detalle, TextAlign.Start)
-    }
-    Spacer(Modifier.width(12.dp))
-    Interruptor(activo, onCambio, Modifier.semantics { contentDescription = titulo })
-}
 
 @Composable
 private fun BotonIcono(icono: Int, descripcion: String, fuerte: Boolean = false, onClick: () -> Unit) =

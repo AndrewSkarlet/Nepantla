@@ -4,6 +4,12 @@
     <!-- El fondo de la ventana es lo que se ve al abrir, antes de que la app pinte: del mismo tono que la app -->
     <color name="fondo_al_abrir">#FFF6F5F8</color>
 
+    <!-- El widget, antes de que la app lo dibuje -->
+    <color name="widget_fondo">#FFF6F5F8</color>
+    <color name="widget_boton">#FFE4E1EA</color>
+    <color name="widget_texto">#FF1C1824</color>
+    <color name="widget_texto_suave">#FF55505F</color>
+
     <style name="Theme.Nepantla" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/fondo_al_abrir</item>
     </style>

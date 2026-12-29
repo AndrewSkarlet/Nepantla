@@ -24,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -50,7 +51,9 @@ import androidx.compose.ui.unit.dp
 import com.project.nepantla.artistas.Artista
 import com.project.nepantla.busqueda.Normalizacion
 
-// ---------- Hoja de Biblioteca: Ordenar y Avanzado ----------
+// ---------- Hoja de Biblioteca: Ordenar y filtrar ----------
+//
+// Una sola hoja (rediseño, interfaz 0.35.0): el orden, cómo se ve y qué se muestra. Los demás filtros se abren ahí mismo
 
 val FORMATOS_COMUNES = listOf("FLAC", "WAV", "ALAC", "MP3", "AAC", "OGG", "Opus", "AIFF", "WavPack", "APE", "DSD")
 
@@ -58,6 +61,10 @@ val FORMATOS_COMUNES = listOf("FLAC", "WAV", "ALAC", "MP3", "AAC", "OGG", "Opus"
 @Composable
 fun HojaFiltrosBiblioteca(
     seccion: SeccionBiblioteca,
+    // Cuántos se ven con lo que está puesto
+    quedan: Int,
+    enCuadricula: Boolean,
+    onCuadricula: (Boolean) -> Unit,
     orden: OrdenBiblioteca,
     onOrden: (OrdenBiblioteca) -> Unit,
     filtros: FiltrosAvanzados,
@@ -66,20 +73,51 @@ fun HojaFiltrosBiblioteca(
     artistas: List<Artista>,
     progresoAnalisis: Pair<Int, Int>?,
     audiolibros: Int,
+    conEstrellas: Boolean,
     onCerrar: () -> Unit
 ) {
-    var pestana by rememberSaveable { mutableStateOf(0) }
+    // Con filtros puestos (además de favoritas y géneros, que ya se ven) se abre desplegada: para cambiarlos no hay que buscarlos
+    var conMas by rememberSaveable { mutableStateOf(filtros.copy(soloFavoritos = false, generos = emptySet()).activo) }
     var eligiendoArtista by remember { mutableStateOf(false) }
-    HojaConTitulo("Biblioteca", seccion.titulo, onCerrar = onCerrar, completa = true) {
-        GrupoConectado(
-            opciones = listOf("Ordenar", if (filtros.activo) "Avanzado · ${filtros.cantidadActivos}" else "Avanzado"),
-            seleccion = pestana,
-            onSeleccion = { pestana = it },
-            modifier = Modifier.fillMaxWidth()
+    val etiquetas = etiquetasDe(filtros)
+    val total = "$quedan ${nombreDe(seccion, quedan)}"
+    HojaConTitulo("Ordenar y filtrar", if (etiquetas.isEmpty()) null else "${textoDePuestos(etiquetas.size)} · $total", onCerrar = onCerrar, completa = true) {
+        if (etiquetas.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 4.dp)) {
+            etiquetas.forEach { (nombre, sinEl) ->
+                InputChip(
+                    selected = true, onClick = { onFiltros(sinEl) }, label = { Text(nombre) }, shape = CircleShape,
+                    trailingIcon = { Icon(painterResource(R.drawable.ic_close), "Quitar $nombre", Modifier.size(16.dp)) }
+                )
+            }
+        }
+        TituloDeHoja("Ordenar por")
+        val criterios = criteriosDe(seccion).filter { conEstrellas || it != CriterioBiblioteca.ESTRELLAS || it == orden.criterio }
+        val plural = pluralDe(seccion)
+        GrupoOpciones(
+            criterios.map { Opcion(it.corto(plural) + if (it == orden.criterio) (if (orden.ascendente) " ↑" else " ↓") else "") },
+            criterios.indexOf(orden.criterio)
+        ) { i -> onOrden(alTocarCriterio(orden, criterios[i])) }
+        Text(
+            "${orden.criterio.detalle(orden.ascendente, plural)}. Toca otra vez el elegido para invertirlo.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, top = 8.dp)
         )
-        Spacer(Modifier.height(14.dp))
-        if (pestana == 0) PestanaOrden(seccion, orden, onOrden, onCerrar)
-        else PestanaAvanzado(filtros, onFiltros, generos, progresoAnalisis, audiolibros) { eligiendoArtista = true }
+        TituloDeHoja("Ver")
+        GrupoConectado(listOf("Cuadrícula", "Lista"), if (enCuadricula) 0 else 1, { onCuadricula(it == 0) })
+        TituloDeHoja("Géneros")
+        Generos(filtros.generos, generos) { onFiltros(filtros.copy(generos = it)) }
+        TituloDeHoja("Mostrar")
+        GrupoDeFilas(arriba = 0.dp, lados = 0.dp) {
+            fila("favoritas") {
+                FilaInterruptor("Solo favoritas", null, filtros.soloFavoritos, icono = R.drawable.ic_favorite) { onFiltros(filtros.copy(soloFavoritos = it)) }
+            }
+            fila("mas") {
+                FilaAjuste("Más filtros", "Tipo, artista, año, calidad…", onClick = { conMas = !conMas }, icono = R.drawable.ic_tune) {
+                    Icon(painterResource(R.drawable.ic_expand_more), if (conMas) "Esconder" else "Mostrar", Modifier.rotate(if (conMas) 180f else 0f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if (conMas) MasFiltros(filtros, onFiltros, progresoAnalisis, audiolibros, conEstrellas) { eligiendoArtista = true }
+        BotonGrande(if (quedan == 0) "Nada coincide" else "Ver $total", Modifier.padding(top = 12.dp), habilitado = quedan > 0, onClick = onCerrar)
     }
     if (eligiendoArtista) {
         SelectorArtista(
@@ -90,58 +128,58 @@ fun HojaFiltrosBiblioteca(
     }
 }
 
+// Los que más canciones tienen, y los demás al tocar «Ver los…». Se pueden escoger varios
 @Composable
-private fun PestanaOrden(seccion: SeccionBiblioteca, orden: OrdenBiblioteca, onOrden: (OrdenBiblioteca) -> Unit, onCerrar: () -> Unit) {
-    val criterios = criteriosDe(seccion)
-    val plural = pluralDe(seccion)
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        criterios.forEachIndexed { i, c ->
-            val elegido = c == orden.criterio
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(formaEnGrupo(i, criterios.size))
-                    .background(colorTarjeta())
-                    .clickable {
-                        // Tocar el criterio elegido lo invierte; otro criterio empieza en su dirección natural
-                        if (elegido) onOrden(orden.copy(ascendente = !orden.ascendente)) else onOrden(OrdenBiblioteca.alElegir(c))
-                    }
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(c.titulo(plural), style = MaterialTheme.typography.bodyLarge, fontWeight = if (elegido) FontWeight.Bold else FontWeight.Normal)
-                    Text(
-                        c.detalle(if (elegido) orden.ascendente else c.ascPorDefecto, plural),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (elegido) {
-                    // La flecha indica la dirección; tocar la fila la invierte
-                    Icon(
-                        painterResource(R.drawable.ic_expand_more), if (orden.ascendente) "Ascendente" else "Descendente",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp).rotate(if (orden.ascendente) 180f else 0f)
-                    )
-                }
-            }
-        }
-    }
-    Text(
-        "Toca el criterio elegido para invertir su dirección.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 8.dp, top = 10.dp)
+private fun Generos(elegidos: Set<String>, generos: List<Pair<String, Int>>, onCambio: (Set<String>) -> Unit) {
+    if (generos.isEmpty()) return Text(
+        "Tus archivos no traen género en sus etiquetas.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 8.dp)
     )
+    var todos by rememberSaveable { mutableStateOf(false) }
+    val visibles = generosALaVista(generos, elegidos, todos)
+    GrupoOpcionesVarias(visibles.map { (g, n) -> Opcion("$g · $n") }, visibles.indices.filterTo(HashSet()) { i -> elegidos.any { it.equals(visibles[i].first, true) } }) { i ->
+        val g = visibles[i].first
+        onCambio(if (elegidos.any { it.equals(g, true) }) elegidos.filterNotTo(LinkedHashSet()) { it.equals(g, true) } else elegidos + g)
+    }
+    if (generos.size > GENEROS_A_LA_VISTA) TextButton({ todos = !todos }) {
+        Text(if (todos) "Ver menos" else "Ver los ${generos.size} géneros", fontWeight = FontWeight.Bold)
+    }
+}
+
+internal const val GENEROS_A_LA_VISTA = 8
+
+// Un género elegido no se esconde, aunque tenga pocas canciones: si no, no se sabría que está puesto
+internal fun generosALaVista(generos: List<Pair<String, Int>>, elegidos: Set<String>, todos: Boolean): List<Pair<String, Int>> =
+    if (todos) generos else generos.filterIndexed { i, (g, _) -> i < GENEROS_A_LA_VISTA || elegidos.any { it.equals(g, true) } }
+
+@Composable
+internal fun TituloDeHoja(texto: String) = Text(
+    texto, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 8.dp)
+)
+
+// Tocar el criterio elegido lo invierte; otro empieza en su dirección natural
+internal fun alTocarCriterio(orden: OrdenBiblioteca, tocado: CriterioBiblioteca): OrdenBiblioteca =
+    if (tocado == orden.criterio) orden.copy(ascendente = !orden.ascendente) else OrdenBiblioteca.alElegir(tocado)
+
+internal fun textoDePuestos(n: Int) = if (n == 1) "1 filtro puesto" else "$n filtros puestos"
+
+// «álbum» o «álbumes»
+internal fun nombreDe(seccion: SeccionBiblioteca, n: Int): String = when (seccion) {
+    SeccionBiblioteca.ALBUMES -> if (n == 1) "álbum" else "álbumes"
+    SeccionBiblioteca.CANCIONES -> if (n == 1) "canción" else "canciones"
+    SeccionBiblioteca.ARTISTAS -> if (n == 1) "artista" else "artistas"
+    SeccionBiblioteca.LISTAS -> if (n == 1) "lista" else "listas"
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PestanaAvanzado(
+private fun MasFiltros(
     f: FiltrosAvanzados,
     onFiltros: (FiltrosAvanzados) -> Unit,
-    generos: List<Pair<String, Int>>,
     progreso: Pair<Int, Int>?,
     audiolibros: Int,
+    conEstrellas: Boolean,
     onElegirArtista: () -> Unit
 ) {
     fun <T> alternar(conjunto: Set<T>, x: T) = if (x in conjunto) conjunto - x else conjunto + x
@@ -171,28 +209,17 @@ private fun PestanaAvanzado(
                 if (f.artistaId != null) TextButton(onClick = { onFiltros(f.copy(artistaId = null, artistaNombre = null)) }) { Text("Quitar", fontWeight = FontWeight.Bold) }
             }
         }
-        TarjetaFuncion("Género", if (generos.isEmpty()) "Tus archivos no traen género en sus etiquetas." else null, lados = 0.dp) {
-            if (generos.isNotEmpty()) {
-                val lista = generos.take(40)
-                GrupoOpcionesVarias(
-                    lista.map { (g, n) -> Opcion("$g · $n") },
-                    lista.indices.filterTo(HashSet()) { i -> f.generos.any { it.equals(lista[i].first, true) } }
-                ) { i ->
-                    val g = lista[i].first
-                    val elegido = f.generos.any { it.equals(g, true) }
-                    onFiltros(f.copy(generos = if (elegido) f.generos.filterNot { it.equals(g, true) }.toSet() else f.generos + g))
-                }
-            }
-        }
         TarjetaFuncion("Año o intervalo de años", lados = 0.dp) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CampoAnio("Desde", f.anioDesde, Modifier.weight(1f)) { onFiltros(f.copy(anioDesde = it)) }
                 CampoAnio("Hasta", f.anioHasta, Modifier.weight(1f)) { onFiltros(f.copy(anioHasta = it)) }
             }
         }
-        GrupoDeFilas(lados = 0.dp) {
-            fila("favoritos") {
-                FilaInterruptor("Solo favoritos", null, f.soloFavoritos, icono = R.drawable.ic_favorite) { onFiltros(f.copy(soloFavoritos = it)) }
+        // También si ya estaba puesto: si no, quien cambia de forma no lo podría quitar
+        if (conEstrellas || f.estrellasDesde != null) TarjetaFuncion("Estrellas", lados = 0.dp) {
+            val desde = listOf(5, 4, 3, 1, 0)
+            GrupoOpciones(listOf("5", "4 o más", "3 o más", "Con alguna", "Sin puntuar").map { Opcion(it) }, desde.indexOf(f.estrellasDesde)) {
+                onFiltros(f.copy(estrellasDesde = desde[it].takeIf { n -> n != f.estrellasDesde }))
             }
         }
         TarjetaFuncion("Portada", lados = 0.dp) {

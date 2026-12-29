@@ -139,14 +139,11 @@ class ModosAudioTest {
     private val planBase = ReglaSalida.plan(48_000, ReglaSalida.ALTAVOZ)
 
     @Test
-    fun bits_y_frecuencia_solo_cambian_el_plan_en_avanzado() {
+    fun bits_y_frecuencia_cambian_el_plan_con_o_sin_opciones_avanzadas() {
         val r = REMUESTREO_PREDETERMINADO
-        for (modo in listOf(ModoAudio.AUTOMATICO, ModoAudio.MANUAL)) {
-            assertEquals(planBase, planDelModo(planBase, modo, BitsSalida.B16, 96_000, r))
-        }
-        val av = { b: BitsSalida, hz: Int -> org.json.JSONObject(planDelModo(planBase, ModoAudio.AVANZADO, b, hz, r).aJson()) }
+        val av = { b: BitsSalida, hz: Int -> org.json.JSONObject(planDelModo(planBase, b, hz, r).aJson()) }
         // Automáticos: el plan del detector (float fuera del G8)
-        assertEquals(planBase, planDelModo(planBase, ModoAudio.AVANZADO, BitsSalida.AUTOMATICO, FRECUENCIA_AUTOMATICA, r))
+        assertEquals(planBase, planDelModo(planBase, BitsSalida.AUTOMATICO, FRECUENCIA_AUTOMATICA, r))
         assertTrue(av(BitsSalida.B16, 0).getBoolean("bits_16"))
         av(BitsSalida.B32, 0).let { assertFalse(it.getBoolean("bits_16")); assertFalse(it.getBoolean("flotante")) }
         assertTrue(av(BitsSalida.F32, 0).getBoolean("flotante"))
@@ -155,20 +152,43 @@ class ModosAudioTest {
         assertTrue(av(BitsSalida.AUTOMATICO, FRECUENCIA_PISTA).getBoolean("frecuencia_pista"))
         assertFalse(av(BitsSalida.AUTOMATICO, 0).has("frecuencia_fija"))
         // Cambiar bits o frecuencia obliga a reabrir la salida
-        assertFalse(planBase.mismaSalidaQue(planDelModo(planBase, ModoAudio.AVANZADO, BitsSalida.AUTOMATICO, 96_000, r)))
+        assertFalse(planBase.mismaSalidaQue(planDelModo(planBase, BitsSalida.AUTOMATICO, 96_000, r)))
+    }
+
+    // Lo que se ve en Sonido tiene que valer: con el modo de fábrica, elegirlo reabre la salida con lo pedido
+    @Test
+    fun lo_elegido_vale_en_el_modo_de_fabrica() {
+        assertEquals(ModoAudio.AUTOMATICO, AjustesAudio.modoAudio)
+        val antes = AjustesAudio.huellaSalida()
+        try {
+            AjustesAudio.cambiarBitsSalida(BitsSalida.B24)
+            AjustesAudio.cambiarFrecuenciaSalida(96_000)
+            val p = JSONObject(AjustesAudio.planConAjustes(planBase).aJson())
+            assertTrue(p.getBoolean("bits_24"))
+            assertEquals(96_000, p.getInt("frecuencia_fija"))
+            assertFalse(antes == AjustesAudio.huellaSalida())
+        } finally {
+            AjustesAudio.cambiarBitsSalida(BitsSalida.AUTOMATICO)
+            AjustesAudio.cambiarFrecuenciaSalida(FRECUENCIA_AUTOMATICA)
+        }
+    }
+
+    @Test
+    fun la_fila_de_sonido_dice_lo_elegido() {
+        assertEquals("Automáticos", resumenDeBitsYFrecuencia(BitsSalida.AUTOMATICO, FRECUENCIA_AUTOMATICA))
+        assertEquals("${BitsSalida.B24.titulo} · 96 kHz", resumenDeBitsYFrecuencia(BitsSalida.B24, 96_000))
+        assertEquals("Bits automáticos · la frecuencia de cada pista", resumenDeBitsYFrecuencia(BitsSalida.AUTOMATICO, FRECUENCIA_PISTA))
     }
 
     // 0.24.0: «24 bits» llega al motor como bits_24, también en un teléfono con mezclador de 16
     @Test
     fun veinticuatro_bits_llegan_al_plan_del_motor() {
         for (base in listOf(planBase, planBase.copy(bits16 = true, flotante = false))) {
-            val p = planDelModo(base, ModoAudio.AVANZADO, BitsSalida.B24, FRECUENCIA_AUTOMATICA, REMUESTREO_PREDETERMINADO)
+            val p = planDelModo(base, BitsSalida.B24, FRECUENCIA_AUTOMATICA, REMUESTREO_PREDETERMINADO)
             val j = JSONObject(p.aJson())
             assertEquals(listOf(true, false, false), listOf("bits_24", "bits_16", "flotante").map { j.getBoolean(it) })
             assertEquals("Entero 24", p.formato)
             assertFalse("cambiar a 24 bits reabre la salida", p.mismaSalidaQue(base))
-            // Solo en Avanzado
-            assertEquals(base, planDelModo(base, ModoAudio.AUTOMATICO, BitsSalida.B24, FRECUENCIA_AUTOMATICA, REMUESTREO_PREDETERMINADO))
         }
         assertFalse(JSONObject(planBase.aJson()).has("bits_24"))
         // Lo que dice el motor, y el aviso si Android no lo abre
@@ -179,7 +199,7 @@ class ModosAudioTest {
     @Test
     fun remuestreador_desactivado_sigue_la_frecuencia_de_la_pista() {
         val ninguno = REMUESTREO_PREDETERMINADO.copy(tipo = MotorNepantla.TipoRemuestreo.NINGUNO)
-        val p = planDelModo(planBase, ModoAudio.AVANZADO, BitsSalida.AUTOMATICO, 96_000, ninguno)
+        val p = planDelModo(planBase, BitsSalida.AUTOMATICO, 96_000, ninguno)
         assertTrue("Desactivado gana sobre la frecuencia fija", p.frecuenciaPista)
         // Solo Avanzado lo permite; en Manual pasa a SoXR Muy alta
         assertEquals(MotorNepantla.TipoRemuestreo.NINGUNO, remuestreoParaElPlan(ninguno, avanzado = true).tipo)

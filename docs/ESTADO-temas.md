@@ -65,6 +65,31 @@ cambiar con cada variante, como en sus apps.
 - Se hicieron de memoria: en internet no se encontró una descripción completa de esas pantallas. **Falta que Andrew diga qué tanto se parecen.** El álbum de la Apple
   Music de 2026 lleva detrás un color de la portada; NepantlaMusic lo lleva liso.
 
+## Widget (app 0.30.0). Escrito, sin compilar la app ni probar en un teléfono
+
+Andrew, 28 de diciembre de 2026: un widget que se ajuste a cada tema que ya existe, y que los temas personalizados puedan traer el suyo.
+
+- Seis diseños según el tamaño, de un renglón a un cuadro grande. Muestra la canción o la radio, con anterior, reproducir y siguiente; tocar lo demás abre la app.
+- Con cada tema toma sus colores, fondo, esquinas, letra y forma de los botones; los nueve que vienen no llevan nada escrito para esto. Sin tema, los de la portada.
+- Un `.neptema` lo cambia con `widget`, `widget-noche` y `widget-dia`; en el editor, la pestaña «Widget», con el de verdad como vista previa.
+- Desde Android 12 lleva los colores de noche y de día, y cambia con el teléfono. Antes, hasta la siguiente canción.
+- Se pone desde Ajustes › Temas › «Poner el widget», o manteniendo presionada la pantalla de inicio.
+- Con la app cerrada, los tres botones siguen la música donde se quedó: Media3 no deja saltar de canción sin el servicio abierto.
+- Sin permisos ni librerías nuevas. La última portada se guarda en el teléfono, para dibujarlo con la app cerrada.
+
+**Comprobado en la PC:** `WidgetTest` (leer y escribir el formato, contraste con 159 temas y portadas claras y oscuras, y qué diseño toca en cada tamaño), y que
+`AspectoWidget`, `DibujoWidget` y `WidgetNepantla` compilan contra Android 15, con lo de la app simulado. **Falta:** compilar la app entera, y en un teléfono: ponerlo, estirarlo, los
+botones con la app abierta y cerrada, la radio, cambiar de tema con el widget puesto, noche y día, y reiniciar.
+
+## ¿Un tema puede esconder opciones? ¿Se firma?
+
+Preguntado por Andrew el 28 de diciembre de 2026 y revisado en el código:
+
+- Solo esconde adornos: la insignia de calidad, el indicador y la barra del mini, los nombres y el fondo de las pestañas, y los números y la duración en un álbum. En el
+  widget, la portada, el artista, «anterior» y «siguiente». Ningún botón de la app, ajuste ni pestaña.
+- No se firma. La firma es de las extensiones, que son apps con código. El `autor` de un tema lo escribe cualquiera, y puede decir «Nepantla».
+- **Propuesta de Claude, sin aprobar:** no firmarlos; que los que vienen con la app digan «Incluido en Nepantla», y los demás, «Autor sin comprobar».
+
 ## Temas con JavaScript: evaluado, sin hacer
 
 La interfaz es nativa (Compose). No hay una página a la que aplicarle CSS o JavaScript: un programa solo podría cambiar lo que la app le ofrezca.

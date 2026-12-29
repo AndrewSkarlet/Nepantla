@@ -33,6 +33,8 @@ class PlaybackService : MediaSessionService() {
     private var cargadorPortadas: CargadorPortadas? = null
     private var reproductor: ReproductorNepantla? = null
     private var guardado: GuardadoCola? = null
+    // Por dónde va el audiolibro
+    private var apuntador: ApuntadorDeLibros? = null
     // La radio, con su propia notificación. Solo mientras está puesta
     private var sesionRadio: MediaSession? = null
     // La cola guardada, leída y comprobada en AlmacenCola.hilo (null = nada que restaurar)
@@ -82,16 +84,43 @@ class PlaybackService : MediaSessionService() {
         ponerReproductor()
         conectarDiagnostico(player)
         player.addListener(Historial.oyente(this, player))
+        LibrosEnCurso.iniciar(this)
+        player.addListener(ApuntadorDeLibros(player).also { apuntador = it })
         player.addListener(object : Player.Listener { override fun onIsPlayingChanged(isPlaying: Boolean) = Vibracion.suenaMusica(isPlaying) })
-        player.addListener(VigiaTemporizador(remoto = false))
+        player.addListener(VigiaTemporizador(remoto = null))
+        player.addListener(AvisoAlWidget)
         Temporizador.pausarMusica = { mediaSession?.player?.let { if (it.playWhenReady) it.pause() } }
         restaurarCola(player)
     }
 
     // «Fin de la canción», aquí y no en la pantalla: con el teléfono bloqueado la pantalla no se entera de nada
-    private class VigiaTemporizador(private val remoto: Boolean) : Player.Listener {
+    private class VigiaTemporizador(private val remoto: com.project.nepantla.red.ReproductorRemoto?) : Player.Listener {
         override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) =
-            Temporizador.alCambiarDeCancion(mediaItem?.mediaId?.toLongOrNull(), reason, remoto)
+            Temporizador.alCambiarDeCancion(mediaItem?.mediaId?.toLongOrNull(), reason, remoto != null, remoto?.cambioPedidoAqui == true)
+    }
+
+    // Quien cambia lo que se ve en el widget: el reproductor de este teléfono, o el que refleja a otro
+    private object AvisoAlWidget : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) { vivo?.avisarAlWidget() }
+    }
+
+    private fun avisarAlWidget() {
+        val radio = RadioNucleo.ahora.value
+        val estacion = radio.estacion?.takeIf { radio.estado.activa || radio.enPausa }
+        if (estacion != null) {
+            val (titulo, detalle) = radio.textosMini(estacion)
+            return WidgetEnUso.publicar(this, EstadoWidget(titulo, detalle, null, radio.estado.activa))
+        }
+        val p = mediaSession?.player ?: return
+        val cancion = p.currentMediaItem
+        // Mientras se lee la fila guardada no hay canción, pero la va a haber: se deja lo que ya decía
+        if (cancion == null && !restauracion.isDone) return
+        WidgetEnUso.publicar(
+            this, if (cancion == null) EstadoWidget() else EstadoWidget(
+                p.mediaMetadata.title?.toString() ?: "Sin título", p.mediaMetadata.artist?.toString(), cancion.mediaId.toLongOrNull(),
+                sonandoOCargando(p.isPlaying, p.playWhenReady, p.playbackState)
+            )
+        )
     }
 
     @OptIn(UnstableApi::class)
@@ -106,6 +135,7 @@ class PlaybackService : MediaSessionService() {
                 )).build().also { sesionRadio = it; addSession(it) }
             (sesion.player as? ReproductorDeRadio)?.actualizar()
         } else quitarRadio()
+        avisarAlWidget()
     }
 
     private fun quitarRadio() {
@@ -132,6 +162,7 @@ class PlaybackService : MediaSessionService() {
             if (reproductor !== player) return@addListener // el servicio ya se cerró
             runCatching { restauracion.get() }.getOrNull()?.let { player.restaurarCola(it) }
             guardar.activar()
+            avisarAlWidget()
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -181,6 +212,7 @@ class PlaybackService : MediaSessionService() {
         // Al empezar a controlar, lo de aquí se calla; al dejarlo, su fila sigue donde estaba, en pausa
         if (toca !== propio) propio.pause()
         sesion.player = toca
+        avisarAlWidget()
     }
 
     companion object {
@@ -192,9 +224,24 @@ class PlaybackService : MediaSessionService() {
         // Quién dio la orden que se está atendiendo: la app, el sistema, los audífonos Bluetooth… null = no se sabe
         internal fun quienPide(): String? = vivo?.mediaSession?.controllerForCurrentRequest?.packageName
 
+        // Lo que se tocó en el widget, para la radio si está puesta. false = no hay servicio, o todavía no tiene fila
+        @OptIn(UnstableApi::class)
+        internal fun ordenDelWidget(orden: OrdenWidget): Boolean {
+            val p = vivo?.let { it.sesionRadio?.player ?: it.mediaSession?.player } ?: return false
+            if (p.mediaItemCount == 0) return false
+            when (orden) {
+                OrdenWidget.ANTERIOR -> p.seekToPreviousMediaItem()
+                OrdenWidget.SIGUIENTE -> p.seekToNextMediaItem()
+                OrdenWidget.ALTERNAR ->
+                    if (sonandoOCargando(p.isPlaying, p.playWhenReady, p.playbackState)) p.pause() else androidx.media3.common.util.Util.handlePlayButtonAction(p)
+            }
+            return true
+        }
+
         // null = volver al de este teléfono. En el hilo principal
         internal fun usarRemoto(p: Player?) {
-            p?.addListener(VigiaTemporizador(remoto = true))
+            p?.addListener(VigiaTemporizador(remoto = p as? com.project.nepantla.red.ReproductorRemoto))
+            p?.addListener(AvisoAlWidget)
             remoto = p
             vivo?.ponerReproductor()
         }
@@ -215,9 +262,13 @@ class PlaybackService : MediaSessionService() {
         mediaSession
 
     override fun onDestroy() {
+        // El widget se queda en la pantalla de inicio: que no diga que sigue sonando
+        WidgetEnUso.publicar(this, WidgetEnUso.leer(this).copy(sonando = false))
         // Lo último de la cola, antes de soltar el reproductor
         guardado?.cerrar()
         guardado = null
+        apuntador?.cerrar()
+        apuntador = null
         RadioNucleo.alCambiar = null
         RadioNucleo.detener()
         quitarRadio()

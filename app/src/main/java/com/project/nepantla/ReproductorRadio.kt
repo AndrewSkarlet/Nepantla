@@ -84,7 +84,7 @@ fun PantallaReproductorRadio(abierta: Estacion, onEstacion: (Estacion) -> Unit, 
 
     fun escuchar(e: Estacion) { if (fuente.disponible) fuente.escuchar(e) else EstadoUI.avisoMotorNoDisponible = true }
     fun cambiar(paso: Int) {
-        val otra = estacionVecina(Radio.estaciones, estacion, paso)
+        val otra = estacionVecina(enElDial(Radio.estaciones, null), estacion, paso)
         // Primero la que suena: así no hay un momento con otra en pantalla
         if (ahora.estado.activa) fuente.escuchar(otra)
         onEstacion(otra)

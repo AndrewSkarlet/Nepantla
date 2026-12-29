@@ -4,6 +4,77 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.31.0
+
+- Radio: suenan las estaciones HLS, hay estaciones de música de México y de Japón, y se buscan por nombre, también en un directorio de internet con aviso.
+- Inicio: las tarjetas de arriba se encogen y crecen al deslizarlas.
+- La fila del reproductor ya no cambia de color ni recarga la portada al subir y bajar.
+- Las opciones de lo elegido vuelven a salir desde abajo.
+- Menús con el título fijo y sin saltos de alto.
+- «Disco 1» en una burbuja unida a sus canciones.
+- Ajustes rápidos del ecualizador en botones unidos.
+- «Cadena de audio» en lugar de la lista larga de diagnóstico: del archivo a la salida, un dato por paso.
+- Compartir perfil y letra: opciones con su nombre y fondo sin cuadros.
+
+## 0.30.0
+
+- Con estrellas, solo las de 5 son favoritas. Las de 4 van en una lista nueva, Preferentes.
+- Revisión de calidad con espectro, al tocar la insignia del reproductor.
+- Audiolibros: siguen donde te quedaste y se les pueden poner marcas.
+- Los bits y la frecuencia de la salida están siempre a la vista en Sonido, y valen sin encender las opciones avanzadas.
+- Los géneros tienen su lugar en «Ordenar y filtrar».
+- Respaldo automático cada día, semana o mes.
+- Widget para la pantalla de inicio, que sigue al tema. Un `.neptema` puede traer el suyo.
+- Preferir la imagen de la carpeta antes que la que trae la canción.
+- Temporizador: «Fin de la canción» sigue a la que escojas al controlar otro teléfono, y los minutos cuentan aunque el teléfono duerma.
+- Android 10: borrar varias canciones ya no se queda a medias.
+- En el modo oscuro ya se ven las opciones sin elegir.
+- Biblioteca, Ajustes, Apariencia, Temas, Perfil, Juntos y Modo fiesta, con el diseño de la propuesta.
+- Inicio: varias mezclas que se deslizan. Sonido pasa al medio de la barra.
+
+## 0.29.0
+
+- Radio: las estaciones pasan como tarjetas, con su dial. Se pueden marcar favoritas, y quedan a la mano las que escuchaste hace poco.
+- Audiolibros en la pestaña Radio, con su propia carpeta: cada carpeta de adentro, o cada archivo suelto, es un libro.
+- El temporizador, la velocidad y los detalles se abren completos, con su botón a la vista.
+
+## 0.28.0
+
+- Ver tu música por carpetas, desde Canciones.
+- Ordenar y filtrar por estrellas, y los filtros puestos se ven arriba y se quitan de uno en uno.
+- La lupa de Ajustes, solo para ajustes.
+- El perfil lleva alrededor de tu foto la música que suena, y se puede compartir como imagen.
+- Las estaciones de radio salen en la búsqueda.
+- Al quitar canciones de una lista, «Deshacer».
+
+## 0.27.0
+
+- Compartir la letra como imagen: hasta cinco líneas, con cuatro fondos y tres formas.
+- La fila sale deslizando el reproductor hacia arriba.
+- Detalles de la canción por grupos, con su ritmo y su tono.
+
+## 0.26.0
+
+- Temporizador a tu gusto, de 5 minutos a 3 horas.
+- Velocidad por pulsos por minuto (BPM), y tocando al ritmo que quieras.
+- La velocidad y el tono se pueden recordar para una sola canción.
+- El ecualizador dice qué se está ajustando: el global, una lista, una pista, un álbum o un dispositivo. En el modo gráfico, la curva va sobre las barras.
+
+## 0.25.0
+
+- Puntuar canciones con «Me gusta» y «No me gusta», o con estrellas. Se elige en Ajustes › Biblioteca; de fábrica siguen solo las favoritas.
+
+## 0.24.0
+
+Primera parte del rediseño.
+
+- Pestaña Sonido: cómo suena de verdad la canción de ahora, los tres modos (BitperfectXMixed, BitPerfect y Automática) y todo lo del audio en un solo lugar.
+- Las listas están ahora en Biblioteca, junto a álbumes, canciones y artistas.
+- «Juntos» es el nuevo nombre de «Conectar teléfonos»: se abre desde Inicio y desde Ajustes.
+- El mini reproductor y las pestañas son una sola pieza.
+- Ajustes más corto, con un solo interruptor de opciones avanzadas.
+- El ajolote tiene branquias más definidas.
+
 ## 0.23.0
 
 - Fundido al pausar y al seguir: viene encendido, corto, y se puede alargar o apagar.

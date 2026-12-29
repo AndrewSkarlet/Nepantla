@@ -16,6 +16,8 @@ reproductor { barra: linea; indicador: punto; color-barra: texto; controles: sue
 mini        { barra: abajo; botones: sueltos; }
 navegacion  { indicador: no; }
 album       { fondo: degradado; titulo: izquierda; filas: lisas; }
+widget      { acomodo: llena; controles: sueltos; anterior: no; }
+widget-noche { fondo: degradado(#14393A, #0A1B1F); acento: #FFD27A; }
 ```
 
 | Parte | Propiedad | Valor | Si falta |
@@ -66,6 +68,34 @@ El reproductor, el mini, la barra de abajo y los álbumes. Lo que falta queda co
 | | `filas` | `tarjetas`, `lisas` o `lineas` |
 | | `numeros`, `duracion` | `si` o `no`, con `lisas` o `lineas` |
 
+## El widget
+
+El de la pantalla de inicio del teléfono. **No hace falta escribirlo**: lo que falte sale del resto del tema, como dice la última columna.
+
+| Parte | Propiedad | Valor | Si falta |
+|---|---|---|---|
+| `widget` | `acomodo` | `lado` (la portada a un lado), `centro` (la portada arriba) o `llena` (la portada llena el widget, y el texto va encima, abajo) | `lado` |
+| | `fondo` | `portada` (difuminada), `degradado` (un tono de la portada que baja al fondo) o `liso`. Con `llena` no cuenta | El de `reproductor`; liso si «Portada de fondo» está apagada |
+| | `esquinas` | 0 a 40 | Las de `formas` (sin ellas, 28) |
+| | `portada` | `si` o `no`. Con `llena` no cuenta | `si` |
+| | `esquinas-portada` | 0 a 40 | Dos tercios de `esquinas` |
+| | `titulo` | `izquierda` o `centro` | El de `reproductor` |
+| | `artista`, `anterior`, `siguiente` | `si` o `no`: si se ven. El de reproducir va siempre | `si` |
+| | `controles` | `bloques` o `sueltos` (íconos sin fondo) | Los de `reproductor`, y si no, los de `mini` |
+| | `boton` | `circulo` o `solo`, con `sueltos` | El de `reproductor` |
+| | `color-boton` | `acento` o `texto` | El de `reproductor` |
+| `widget-noche`, `widget-dia` | `acento`, `texto` | Un color | El del tema; sin él, el de la portada o el de Nepantla |
+| | `fondo` | Un color, o `degradado(…)` con 2 a 4 | El del tema |
+| | `tarjetas` | Un color: el de los botones que no son el principal, con `bloques` | El de las tarjetas del tema |
+
+- **El tamaño lo escoge la persona**, al estirarlo. En un solo renglón se usa siempre una barra, y `centro` necesita unos tres renglones; si no cabe, va como `lado`.
+  En lo más chico se quitan primero «anterior» y luego «siguiente».
+- La letra toma `tipo` y `tamano` de `letra`. **La fuente propia y Google Sans no salen en el widget**: lo dibuja la pantalla de inicio, que solo tiene las de Android.
+- Los colores pasan por la misma revisión que los demás, también con una portada muy clara o muy oscura detrás. El negro AMOLED manda sobre `fondo`.
+- `velo` y `desenfoque`, de `portada`, valen también aquí.
+- No tiene barra de avance: habría que despertar al teléfono cada segundo.
+- Una versión de Nepantla anterior a la 0.30.0 se salta estas partes y lo dice.
+
 `album` vale para los álbumes y las listas. La página de un artista toma de ahí solo el fondo.
 
 El reproductor de radio conserva sus controles; solo toma la barra de volumen y las formas.
@@ -98,4 +128,4 @@ Una fuente la abre código de Android en C++, así que se revisa antes: que sus 
 las tablas que dibujan letras, y esa es la que se guarda, con su huella por nombre. No es una garantía. Si tres veces seguidas la app no llega a los cuatro segundos
 con una fuente puesta, ese tema se quita solo.
 
-El código: `TemaPropio.kt` (leer, escribir y contraste), `FuenteTema.kt` (revisar la fuente y el ZIP), `FuentesTema.kt` (guardarlas), `CambioDeTema.kt` (la animación), `TemasUsuario.kt` (guardarlos y aplicarlos) y `PantallaTemas.kt`.
+El código: `TemaPropio.kt` (leer, escribir y contraste), `FuenteTema.kt` (revisar la fuente y el ZIP), `FuentesTema.kt` (guardarlas), `CambioDeTema.kt` (la animación), `TemasUsuario.kt` (guardarlos y aplicarlos) y `PantallaTemas.kt`. El widget: `AspectoWidget.kt` (qué le toca con cada tema), `DibujoWidget.kt` y `WidgetNepantla.kt`.

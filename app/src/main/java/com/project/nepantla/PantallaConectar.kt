@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.activity.compose.BackHandler
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -36,7 +37,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -66,7 +66,7 @@ import com.project.nepantla.red.CuadrosQr
 import com.project.nepantla.red.EstadoEnvio
 import com.project.nepantla.red.Permiso
 
-// ---------- Conectar teléfonos: la pantalla (Interfaz 1.2.0 #12) ----------
+// ---------- Juntos (antes, «Conectar teléfonos»): la pantalla (Interfaz 1.2.0 #12) ----------
 //
 // Página de Ajustes. Todo pasa por Telefonos.conexion (ConectarTelefonos.kt); mientras no esté disponible, los controles se
 // pueden probar pero solo avisan «Próximamente», y nada se inventa: ni teléfonos, ni códigos, ni cifras.
@@ -75,55 +75,114 @@ const val PROXIMAMENTE = "Próximamente"
 
 fun avisarProximamente(context: Context) = Toast.makeText(context, PROXIMAMENTE, Toast.LENGTH_SHORT).show()
 
+// Lo que hay dentro de Juntos. Se abre desde Inicio y desde Ajustes, y cada quien dibuja el encabezado con su título
+internal enum class PaginaJuntos(val titulo: String) { INICIO("Juntos"), COMPARTIR("Compartir mi música"), CONTROL("Control remoto"), FIESTA("Modo fiesta") }
+
 @Composable
-internal fun AjustesConectar() {
+internal fun AjustesConectar(pagina: PaginaJuntos, onPagina: (PaginaJuntos) -> Unit) {
     val conexion = Telefonos.conexion
     val estado by conexion.estado.collectAsState()
-    var pestana by rememberSaveable { mutableIntStateOf(0) }
     // Los teléfonos se buscan solo mientras se ve esta pantalla (o si algo está encendido)
     LifecycleStartEffect(conexion) {
         conexion.mirar(true)
         onStopOrDispose { conexion.mirar(false) }
     }
+    BackHandler(enabled = pagina != PaginaJuntos.INICIO) { onPagina(PaginaJuntos.INICIO) }
 
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        GrupoConectado(
-            opciones = listOf("Biblioteca", "Control remoto", "Modo fiesta"), seleccion = pestana, onSeleccion = { pestana = it },
-            modifier = Modifier.padding(top = 8.dp)
-        )
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(colorTarjeta()).padding(16.dp)
-        ) {
-            if (pestana == 2) AjoloteDeFiesta(Modifier.fillMaxWidth().height(150.dp))
-            else if (PreferenciasVisuales.ajolote) Dibujo(if (pestana == 0) AJOLOTES_COMPARTEN else AJOLOTE_CONTROLA, Modifier.width(240.dp))
-            Text(
-                when (pestana) { 0 -> "Tu música, en tus dos teléfonos"; 1 -> "Un teléfono toca, el otro manda"; else -> "Un teléfono toca, y todos ponen música" },
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
-            )
-            Text(
-                if (pestana == 2) "Todos deben estar en el mismo Wi-Fi." else AYUDA_CONECTAR, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
-            )
-            if (!estado.disponible) Text(
-                "$PROXIMAMENTE: puedes ver cómo será, pero todavía no conecta.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center
-            )
-        }
-        if (estado.disponible) Tarjeta {
-            FilaConInterruptor(
-                "Conexión con otros teléfonos",
-                if (estado.encendida) "Encendida. Al apagarla, cada teléfono recuerda lo que hacía" else "Apagada: no se comparte ni se controla nada",
-                estado.encendida, conexion::encender
-            )
-            Aviso(if (estado.emparejando) "Conectando con el otro teléfono…" else textoEspera(estado.esperaSegundos))
-        }
-        when (pestana) { 0 -> BibliotecaCompartidaConTelefonos(conexion, estado); 1 -> ControlRemoto(conexion, estado); else -> Fiesta(conexion, estado) }
-        if (estado.disponible) {
-            Envios(conexion, estado)
-            MisTelefonos(conexion, estado)
+        when (pagina) {
+            PaginaJuntos.INICIO -> InicioDeJuntos(conexion, estado, onPagina)
+            PaginaJuntos.COMPARTIR -> {
+                Portadilla("Tu música, en tus dos teléfonos", AYUDA_CONECTAR) { if (PreferenciasVisuales.ajolote) Dibujo(AJOLOTES_COMPARTEN, Modifier.width(240.dp)) }
+                AvisoDeConexion(estado)
+                BibliotecaCompartidaConTelefonos(conexion, estado)
+            }
+            PaginaJuntos.CONTROL -> {
+                Portadilla("Un teléfono toca, el otro manda", AYUDA_CONECTAR) { if (PreferenciasVisuales.ajolote) Dibujo(AJOLOTE_CONTROLA, Modifier.width(240.dp)) }
+                AvisoDeConexion(estado)
+                ControlRemoto(conexion, estado)
+            }
+            PaginaJuntos.FIESTA -> { AvisoDeConexion(estado); Fiesta(conexion, estado) }
         }
     }
 }
+
+@Composable
+private fun InicioDeJuntos(conexion: ConexionTelefonos, estado: EstadoTelefonos, onPagina: (PaginaJuntos) -> Unit) {
+    val fiesta by conexion.fiesta.estado.collectAsState()
+    val enFiesta = fiesta.propia != null || fiesta.ajena != null
+    var agregando by remember { mutableStateOf(false) }
+    var leyendoQr by remember { mutableStateOf(false) }
+    Tarjeta {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (PreferenciasVisuales.ajolote) AjoloteDeFiesta(Modifier.size(104.dp, 76.dp))
+            Column(Modifier.weight(1f)) {
+                Titulo("Modo fiesta")
+                Text(
+                    if (fiesta.propia != null) "Tu fiesta está abierta" else fiesta.ajena?.let { "Estás en la de ${it.anfitrion.nombre}" } ?: "Todos ponen canciones en tu fila.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        BotonGrande(if (enFiesta) "Volver a la fiesta" else "Empezar o unirme") { if (enFiesta) FiestaUI.abierta = true else onPagina(PaginaJuntos.FIESTA) }
+    }
+    AvisoDeConexion(estado)
+    GrupoDeFilas(arriba = 0.dp, lados = 0.dp) {
+        fila("compartir") {
+            FilaQueAbre(
+                "Compartir mi música", estado.biblioteca?.let { "Escuchas la de ${it.nombre}" } ?: if (estado.codigoParaCompartir != null) "Encendido: otro teléfono puede escucharla" else "Otro teléfono escucha tu biblioteca",
+                R.drawable.ic_share
+            ) { onPagina(PaginaJuntos.COMPARTIR) }
+        }
+        fila("control") {
+            FilaQueAbre(
+                "Control remoto", estado.controlando?.let { "Controlas ${it.nombre}" } ?: if (estado.codigoParaControlar != null) "Encendido: otro teléfono puede manejar este" else "Un teléfono toca, el otro manda",
+                R.drawable.ic_conectar
+            ) { onPagina(PaginaJuntos.CONTROL) }
+        }
+    }
+    if (estado.disponible) {
+        MisTelefonos(conexion, estado, onPagina) { agregando = true }
+        Envios(conexion, estado)
+        GrupoDeFilas(lados = 0.dp) {
+            fila("conexion") {
+                FilaInterruptor(
+                    "Conexión con otros teléfonos",
+                    if (estado.encendida) "Encendida. Al apagarla, cada teléfono recuerda lo que hacía" else "Apagada: no se comparte ni se controla nada",
+                    estado.encendida, icono = R.drawable.ic_conectar, onCambio = conexion::encender
+                )
+            }
+        }
+    }
+    Text(AYUDA_CONECTAR, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    if (agregando) HojaConTitulo("Agregar un teléfono", "Abre Juntos en los dos. El que comparte enseña un código QR.", onCerrar = { agregando = false }) {
+        BotonGrande("Leer el QR del otro") { agregando = false; leyendoQr = true }
+        GrupoDeFilas(lados = 0.dp) {
+            fila("escuchar") { FilaQueAbre("Escuchar su música, o que escuche la mía", "Con un código, un QR o su dirección", R.drawable.ic_album) { agregando = false; onPagina(PaginaJuntos.COMPARTIR) } }
+            fila("controlar") { FilaQueAbre("Controlarlo, o que controle este", "Con un código, un QR o su dirección", R.drawable.ic_smartphone) { agregando = false; onPagina(PaginaJuntos.CONTROL) } }
+        }
+    }
+    if (leyendoQr) HojaLectorQr { leyendoQr = false }
+}
+
+// El dibujo de cada página y qué hace
+@Composable
+private fun Portadilla(titulo: String, detalle: String, dibujo: @Composable () -> Unit) = Column(
+    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(esquina(24))).background(colorTarjeta()).padding(16.dp)
+) {
+    dibujo()
+    Text(titulo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+    Text(detalle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+}
+
+// Lo que impide conectarse ahora, si hay algo
+@Composable
+private fun AvisoDeConexion(estado: EstadoTelefonos) = Aviso(
+    if (!estado.disponible) "$PROXIMAMENTE: puedes ver cómo será, pero todavía no conecta."
+    else if (estado.emparejando) "Conectando con el otro teléfono…" else textoEspera(estado.esperaSegundos)
+)
 
 // Tras varios códigos malos, este teléfono no acepta otro durante un rato; null = ya se puede
 fun textoEspera(segundos: Int): String? = when {
@@ -220,8 +279,11 @@ private fun ControlRemoto(conexion: ConexionTelefonos, estado: EstadoTelefonos) 
 @Composable
 private fun Fiesta(conexion: ConexionTelefonos, estado: EstadoTelefonos) {
     val f by conexion.fiesta.estado.collectAsState()
-    TarjetaDeFiesta(f, conexion.fiesta::empezar)
-    if (f.propia == null && f.ajena == null) Tarjeta {
+    // Quien ya es invitado o anfitrión no necesita otra forma de entrar
+    val adentro = f.propia != null || f.ajena != null
+    var uniendome by rememberSaveable { mutableStateOf(false) }
+    TarjetaDeFiesta(f, conexion.fiesta::empezar, onUnirme = { uniendome = true }.takeIf { !uniendome })
+    if (!adentro && uniendome) Tarjeta {
         Titulo("Unirme a una fiesta")
         ParaConectar(estado, emptySet(), "Unirme a una fiesta", Permiso.FIESTA, {}, conexion.fiesta::unirme, conexion.fiesta::unirmeEn)
     }
@@ -248,15 +310,42 @@ private fun Envios(conexion: ConexionTelefonos, estado: EstadoTelefonos) {
     }
 }
 
-// Los emparejados: quién está ahora, y olvidarlos
+// Los emparejados: quién está ahora, y qué se puede hacer con cada uno
 @Composable
-private fun MisTelefonos(conexion: ConexionTelefonos, estado: EstadoTelefonos) {
-    if (estado.emparejados.isEmpty()) return
+private fun MisTelefonos(conexion: ConexionTelefonos, estado: EstadoTelefonos, onPagina: (PaginaJuntos) -> Unit, onAgregar: () -> Unit) {
+    var abierto by remember { mutableStateOf<Telefono?>(null) }
     var olvidando by remember { mutableStateOf<Telefono?>(null) }
-    Tarjeta {
-        Titulo("Mis teléfonos")
-        estado.emparejados.forEach { t ->
-            FilaTelefono(t.nombre, if (t.id in estado.conectados) "Conectado" else "No está ahora", "Olvidar") { olvidando = t }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 16.dp)) {
+            Text("Mis teléfonos", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            TextButton(onAgregar) { Text("Agregar", fontWeight = FontWeight.Bold) }
+        }
+        GrupoDeFilas(arriba = 0.dp, lados = 0.dp) {
+            if (estado.emparejados.isEmpty()) fila("ninguno") { FilaAjuste("Todavía ninguno", "Los que conectes quedan aquí", icono = R.drawable.ic_smartphone) }
+            estado.emparejados.forEach { t -> fila(t.id) { FilaQueAbre(t.nombre, if (t.id in estado.conectados) "Conectado" else "No está ahora", R.drawable.ic_smartphone) { abierto = t } } }
+        }
+    }
+    abierto?.let { t ->
+        HojaConTitulo(t.nombre, if (t.id in estado.conectados) "Conectado" else "No está ahora: se conecta cuando aparezca", onCerrar = { abierto = null }) {
+            GrupoDeFilas(lados = 0.dp) {
+                fila("musica") {
+                    val sinCodigo = t.id in estado.puedoEscuchar
+                    FilaQueAbre("Ver su música", if (estado.biblioteca?.id == t.id) "Ya aparece en Biblioteca" else if (sinCodigo) "Aparece en Biblioteca" else "Hace falta su código", R.drawable.ic_album) {
+                        abierto = null
+                        if (sinCodigo && estado.biblioteca?.id != t.id) conexion.volverAEscuchar(t)
+                        onPagina(PaginaJuntos.COMPARTIR)
+                    }
+                }
+                fila("control") {
+                    val sinCodigo = t.id in estado.puedoControlar
+                    FilaQueAbre("Controlarlo", if (estado.controlando?.id == t.id) "Ya lo controlas" else if (sinCodigo) "Este teléfono manda y el otro toca" else "Hace falta su código", R.drawable.ic_conectar) {
+                        abierto = null
+                        if (sinCodigo && estado.controlando?.id != t.id) conexion.volverAControlar(t)
+                        onPagina(PaginaJuntos.CONTROL)
+                    }
+                }
+                fila("olvidar") { FilaAjuste("Olvidar este teléfono", icono = R.drawable.ic_delete, peligro = true, onClick = { abierto = null; olvidando = t }) }
+            }
         }
     }
     olvidando?.let { t ->
@@ -453,9 +542,8 @@ private fun HojaCodigo(titulo: String, telefono: String?, aviso: String, conDire
     var codigo by rememberSaveable { mutableStateOf("") }
     val foco = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { foco.requestFocus() } }
-    Solapa(onCerrar, completa = true) {
+    Solapa(onCerrar, completa = true, arriba = { Column(Modifier.padding(horizontal = 16.dp)) { TituloHoja(titulo, telefono) } }) {
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
-            TituloHoja(titulo, telefono)
             Text(
                 "Escribe el código de $DIGITOS_CODIGO dígitos que muestra el otro teléfono. $aviso",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 14.dp)

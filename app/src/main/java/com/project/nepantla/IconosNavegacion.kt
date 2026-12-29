@@ -414,71 +414,33 @@ fun IconoRadioAnimado(
     }
 }
 
-// Playlist: tres renglones y una nota. Al seleccionarse los renglones entran
-// uno tras otro desde la izquierda y la nota da un brinco.
+// Sonido: cinco barras. Al seleccionarse crecen una tras otra, del centro a las orillas, con un rebote.
 @Composable
-fun IconoPlaylistAnimado(
+fun IconoSonidoAnimado(
     seleccionado: Boolean,
     color: Color
 ) {
-    val renglones = remember { List(3) { Animatable(1f) } }
-    val brinco = remember { Animatable(0f) }
-
+    val barras = remember { List(ALTURAS_SONIDO.size) { Animatable(1f) } }
     LaunchedEffect(seleccionado) {
         if (seleccionado) {
-            renglones.forEach { it.snapTo(0.2f) }
-            brinco.snapTo(0f)
-            renglones.forEachIndexed { i, r ->
+            barras.forEach { it.snapTo(0.25f) }
+            barras.forEachIndexed { i, b ->
                 launch {
-                    kotlinx.coroutines.delay(i * 60L)
-                    r.animateTo(
-                        1f,
-                        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
-                    )
+                    kotlinx.coroutines.delay(abs(i - barras.size / 2) * 60L)
+                    b.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
                 }
             }
-            launch {
-                brinco.animateTo(-5f, tween(140))
-                brinco.animateTo(
-                    0f,
-                    spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMedium)
-                )
-            }
-        } else {
-            renglones.forEach { it.snapTo(1f) }
-            brinco.snapTo(0f)
-        }
+        } else barras.forEach { it.snapTo(1f) }
     }
-
     Canvas(modifier = Modifier.size(24.dp)) {
         val w = size.width
         val h = size.height
-        val trazo = 1.9.dp.toPx()
-        val inicio = w * 0.12f
-        val largos = listOf(w * 0.76f, w * 0.76f, w * 0.40f)
-        val alturas = listOf(h * 0.24f, h * 0.44f, h * 0.64f)
-
-        renglones.forEachIndexed { i, r ->
-            drawLine(
-                color = color,
-                start = Offset(inicio, alturas[i]),
-                end = Offset(inicio + (largos[i] - inicio) * r.value, alturas[i]),
-                strokeWidth = trazo,
-                cap = StrokeCap.Round
-            )
+        barras.forEachIndexed { i, b ->
+            val x = w * (0.14f + 0.18f * i)
+            val medio = h * ALTURAS_SONIDO[i] / 2 * b.value
+            drawLine(color, Offset(x, h / 2 - medio), Offset(x, h / 2 + medio), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
         }
-
-        // Nota musical
-        val dy = brinco.value.dp.toPx()
-        val cabeza = Offset(w * 0.66f, h * 0.80f + dy)
-        drawCircle(
-            color = color,
-            radius = 2.6.dp.toPx(),
-            center = cabeza,
-            style = if (seleccionado) Fill else Stroke(width = 1.5.dp.toPx())
-        )
-        val palo = cabeza.x + 2.4.dp.toPx()
-        drawLine(color, Offset(palo, cabeza.y), Offset(palo, h * 0.50f + dy), strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
-        drawLine(color, Offset(palo, h * 0.50f + dy), Offset(w * 0.90f, h * 0.56f + dy), strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
     }
 }
+
+private val ALTURAS_SONIDO = floatArrayOf(0.18f, 0.48f, 0.76f, 0.48f, 0.18f)

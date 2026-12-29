@@ -17,6 +17,12 @@ for disco in "Mar de fondo|Las Pruebas|0x1f6f8b|0xf2c14e" "Tierra roja|Los Tonos
     n=$((n + 1))
     ffmpeg -v error -f lavfi -i "sine=f=$((200 + n * 40)):d=$((90 + n * 7))" -i "$MUSICA/portada.png" -map 0 -map 1 -c:a libmp3lame -b:a 128k -c:v mjpeg -disposition:v attached_pic \
       -metadata title="Canción número $n" -metadata artist="$artista" -metadata album_artist="$artista" -metadata album="$album" -metadata track="$p" -y "$MUSICA/$album/$p.mp3"
+    # La primera, en FLAC y con letra (inventada para esto)
+    if [ $n = 1 ]; then
+      ffmpeg -v error -i "$MUSICA/$album/$p.mp3" -map 0 -c:a flac -c:v copy -disposition:v attached_pic -metadata genre="Rock" -metadata date="2026-08-07" \
+        -metadata LYRICS="$(printf '[00:01.00]La marea trae tu voz\n[00:06.00]y la deja en mi ventana\n[00:12.00]Cuento barcos de papel\n[00:18.00]hasta que llega la mañana\n[00:24.00]Nada pesa si te quedas\n[00:30.00]nada duele si es verdad\n[00:40.00]La marea trae tu voz\n[00:50.00]y se la vuelve a llevar')" -y "$MUSICA/$album/$p.flac"
+      rm "$MUSICA/$album/$p.mp3"
+    fi
   done
 done
 adb root > /dev/null; sleep 3; adb wait-for-device

@@ -2,6 +2,7 @@ package com.project.nepantla
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -92,5 +93,30 @@ class VelocidadTonoTest {
         assertTrue(c in comandosDelReproductor(bitPerfect = false))
         assertFalse(c in comandosDelReproductor(bitPerfect = true))
         assertEquals("lo demás no cambia", comandosDelReproductor(false).filter { it != c }, comandosDelReproductor(true).toList())
+    }
+
+    @Test
+    fun unPulsoMasOMenosSiempreSeMueve() {
+        for (base in listOf(60.0, 96.0, 127.98, 180.0, 400.0)) {
+            var v = 1f
+            repeat(20) { velocidadConUnPulso(base, v, haciaArriba = true).let { n -> assertTrue("$base a $v", n > v && bpmConVelocidad(base, n) > bpmConVelocidad(base, v)); v = n } }
+            assertTrue(velocidadConUnPulso(base, v, haciaArriba = false) < v)
+        }
+        assertEquals(VELOCIDAD_MAXIMA, velocidadConUnPulso(100.0, VELOCIDAD_MAXIMA, haciaArriba = true))
+        assertEquals(VELOCIDAD_MINIMA, velocidadConUnPulso(100.0, VELOCIDAD_MINIMA, haciaArriba = false))
+    }
+
+    @Test
+    fun elRitmoSaleDeLosToques() {
+        var toques = emptyList<Long>()
+        for (n in 0..2) toques = conToque(toques, n * 500L)
+        assertNull(bpmDeToques(toques))
+        toques = conToque(toques, 1_500)
+        assertEquals(120.0, bpmDeToques(toques)!!, 1e-9)
+        assertEquals("tras una pausa se empieza de nuevo", listOf(9_000L), conToque(toques, 9_000))
+        assertNull("todos a la vez no es un ritmo", bpmDeToques(listOf(5, 5, 5, 5)))
+        // Tocar cada dos pulsos, o dos por pulso, pide lo mismo
+        for (veces in listOf(0.25, 0.5, 1.0, 2.0, 4.0)) assertEquals(1.1f, velocidadAlRitmo(100.0, 110.0 * veces))
+        assertEquals(1f, velocidadAlRitmo(0.0, 120.0))
     }
 }

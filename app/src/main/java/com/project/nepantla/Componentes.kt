@@ -203,12 +203,15 @@ fun MensajeVacio() {
             .padding(32.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = if (LocalCargandoBiblioteca.current) "Leyendo tu biblioteca…"
-            else "No encontré música, o falta el permiso para leerla.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        val leyendo = LocalCargandoBiblioteca.current
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (PreferenciasVisuales.ajolote) Dibujo(if (leyendo) AJOLOTE_TRABAJA else AJOLOTE_DORMIDO, Modifier.width(144.dp))
+            Text(if (leyendo) "Leyendo tu biblioteca…" else "Aún no hay música", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            if (!leyendo) Text(
+                "No encontré música, o falta el permiso para leerla. Copia canciones a tu teléfono, o escoge una carpeta en Ajustes, Biblioteca.",
+                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
@@ -341,7 +344,9 @@ fun GrupoConectado(
                 label = "ancho$i"
             )
             val fondo by animateColorAsState(
-                if (seleccionado) colores.primary else fondoSinElegir ?: colores.surfaceContainerHigh,
+                if (seleccionado) colores.primary else fondoSinElegir
+                    // Lo flotante pasa por encima de la lista: ahí un velo dejaría ver las letras
+                    ?: if (flotante) colores.surfaceContainerHigh else sobreFondo(colores),
                 label = "fondo$i"
             )
             val colorTexto by animateColorAsState(
@@ -384,11 +389,12 @@ fun GrupoConectado(
 
 // Encabezado de página con la burbuja de atrás y el título grande (Inicio › Ver todo, Audiolibros, Perfil)
 @Composable
-fun EncabezadoBurbuja(titulo: String, onAtras: () -> Unit, modifier: Modifier = Modifier, unaLinea: Boolean = true) {
+fun EncabezadoDePagina(titulo: String, onAtras: () -> Unit, modifier: Modifier = Modifier, atras: String = "Atrás", derecha: @Composable RowScope.() -> Unit = {}) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
-        BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
-        Spacer(Modifier.width(14.dp))
-        Text(titulo, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = if (unaLinea) 1 else Int.MAX_VALUE)
+        // La flecha sola, sin burbuja (rediseño, interfaz 0.35.0). Corrida: así su dibujo queda en el margen, y no su espacio para el dedo
+        Box(Modifier.offset(x = (-8).dp)) { IconoDeEncabezado(R.drawable.ic_back, atras, onClick = onAtras) }
+        Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        derecha()
     }
 }
 

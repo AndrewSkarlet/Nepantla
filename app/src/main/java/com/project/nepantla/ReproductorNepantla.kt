@@ -222,12 +222,19 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // ----- El sonido propio de cada lista (SonidoDeLista.kt) -----
     private val oyenteSonido: () -> Unit = { principal.post { if (!liberado) cambioElSonidoDeLista() } }
 
-    private fun sonidoDe(item: MediaItem?): SonidoDeLista = item?.playlistOrigen?.let { Colecciones.de(context).sonido(it) } ?: SonidoDeLista.GENERAL
+    // Con la velocidad y el tono de la canción, si tiene los suyos: mandan sobre los de la lista
+    private fun sonidoDe(item: MediaItem?): SonidoDeLista {
+        val deLista = item?.playlistOrigen?.let { Colecciones.de(context).sonido(it) } ?: SonidoDeLista.GENERAL
+        return tempoPropio(item)?.let { deLista.copy(tempo = it.second) } ?: deLista
+    }
+
+    private fun tempoPropio(item: MediaItem?): Pair<Long, AjusteTempo>? =
+        item?.mediaId?.toLongOrNull()?.let { id -> Colecciones.de(context).tempos[id]?.let { id to it } }
 
     // Cada vez que cambia la canción actual: rige lo de su lista, o lo general si no viene de una
     private fun aplicarSonidoDeLista() {
         val item = lista.getOrNull(indice)?.item
-        AjustesAudio.fijarSonidoDeLista(item?.playlistOrigen, sonidoDe(item))
+        AjustesAudio.fijarSonidoDeLista(item?.playlistOrigen, sonidoDe(item), tempoPropio(item)?.first)
     }
 
     // Se editó una lista, o la que suena cambió de nombre o se borró
@@ -572,6 +579,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // vuelve), la salida es otra: se reabre
         AjustesAudio.alCambiarTempo = { antes, ahora -> principal.post { if (!liberado) alCambiarTempo(antes, ahora) } }
         Colecciones.de(context).alCambiarSonido = oyenteSonido
+        AjustesAudio.alCambiarTempoDeCancion = { id, tempo -> Colecciones.de(context).fijarTempo(id, tempo) }
         AjustesAudio.alCambiarTempoDeLista = { nombre, tempo -> Colecciones.de(context).let { it.fijarSonido(nombre, it.sonido(nombre).copy(tempo = tempo)) } }
         activo = java.lang.ref.WeakReference(this)
     }
@@ -1872,6 +1880,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         Temporizador.alCambiarFinal = null
         AjustesAudio.alCambiarTempo = null
         AjustesAudio.alCambiarTempoDeLista = null
+        AjustesAudio.alCambiarTempoDeCancion = null
         Colecciones.de(context).let { if (it.alCambiarSonido === oyenteSonido) it.alCambiarSonido = null }
         AjustesAudio.fijarSonidoDeLista(null, SonidoDeLista.GENERAL)
         AlmacenEq.quitarOyente(oyenteEq)

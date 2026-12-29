@@ -1,7 +1,7 @@
 package com.project.nepantla
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,18 +34,14 @@ class EcualizadorPantallaTest {
 
     @Test
     fun avisa_si_otro_ecualizador_manda_mas() {
-        val deLista = EqDePista(FuenteEq.PLAYLIST, 1, "Rock", "{}")
-        assertTrue("«Rock» (playlist)" in notaDeNivel(FuenteEq.GLOBAL, null, "Intro", null, deLista))
-        assertFalse("manda más" in notaDeNivel(FuenteEq.CANCION, null, "Intro", null, EqDePista(FuenteEq.GLOBAL, 1, "Mío", "{}")))
-        assertFalse("manda más" in notaDeNivel(FuenteEq.GLOBAL, null, null, null, null))
-        val deAudifonos = EqDePista(FuenteEq.DISPOSITIVO, 1, "Graves", "{}")
-        assertTrue("«Graves» (dispositivo)" in notaDeNivel(FuenteEq.GLOBAL, null, "Intro", null, deAudifonos))
-        assertFalse("manda más" in notaDeNivel(FuenteEq.ALBUM, null, "Intro", "Uno", deAudifonos))
-        val destino = DestinoEq.dispositivo(DispositivoAudio("CABLE", "Audífonos con cable", null, true))
-        assertTrue("queda en este dispositivo" in notaDeNivel(FuenteEq.DISPOSITIVO, destino, null, null, null))
+        fun nota(fuente: FuenteEq, nombre: String) = notaDeNivel(null, EqDePista(fuente, 1, nombre, "{}"))
+        assertTrue("«Rock» (playlist)" in nota(FuenteEq.PLAYLIST, "Rock").orEmpty())
+        assertTrue("«Graves» (dispositivo)" in nota(FuenteEq.DISPOSITIVO, "Graves").orEmpty())
+        // El global suena, o no hay nada sonando: nada que advertir
+        assertNull(nota(FuenteEq.GLOBAL, "Mío"))
+        assertNull(notaDeNivel(null, null))
         assertEquals("Audífonos USB · fiio ka3", nombreDeClaveSalida("USB|fiio ka3"))
         assertEquals("Altavoz", nombreDeClaveSalida("ALTAVOZ"))
-        assertTrue("en esta lista" in notaDeNivel(FuenteEq.PLAYLIST, DestinoEq.lista("Rock"), null, null, deLista))
     }
 
     @Test
@@ -55,5 +51,28 @@ class EcualizadorPantallaTest {
         assertEquals("Personalizado", nombreDelEq(BorradorEq(PerfilEq()), g, null))
         assertEquals("Global", nombreDelEq(null, null, EqDePista(FuenteEq.GLOBAL, 1, "Global", "{}")))
         assertEquals("Sin ecualizador", nombreDelEq(null, null, EqDePista.NINGUNO))
+    }
+
+    // Andrew, 28 dic 2026: a una canción o a un álbum se le asigna; a una lista se le ajusta
+    @Test
+    fun arriba_dice_que_se_esta_ajustando() {
+        fun destino(nivel: FuenteEq) = DestinoEq(ObjetivoEq(nivel, "x"), "X")
+        assertEquals(
+            listOf("Ajustando para la lista", "Asignando EQ a la pista", "Asignando EQ al álbum", "Ajustando para el dispositivo"),
+            listOf(FuenteEq.PLAYLIST, FuenteEq.CANCION, FuenteEq.ALBUM, FuenteEq.DISPOSITIVO).map { destino(it).aviso }
+        )
+        assertEquals("este álbum", destino(FuenteEq.ALBUM).estaCosa)
+        assertTrue("manda el de la lista" in notaDeNivel(destino(FuenteEq.CANCION), null).orEmpty())
+    }
+
+    // La curva se dibuja sobre las barras: a la frecuencia de cada una tiene que caer en su centro
+    @Test
+    fun la_curva_pasa_por_el_centro_de_cada_barra() {
+        CENTROS_GRAFICO_EQ.forEachIndexed { i, hz -> assertEquals((i + 0.5f) / CENTROS_GRAFICO_EQ.size, lugarEntreBarras(hz), 1e-4f) }
+        val lugares = listOf(20.0, 30.0, 100.0, 999.0, 5_000.0, 14_000.0, 20_000.0).map(::lugarEntreBarras)
+        assertEquals(lugares.sorted(), lugares)
+        assertTrue(lugares.all { it in 0f..1f })
+        assertEquals(100f, altoDeDb(0.0, 200f, 8f), 1e-3f)
+        assertEquals("lo que se sale se queda en la orilla", 8f, altoDeDb(30.0, 200f, 8f), 1e-3f)
     }
 }

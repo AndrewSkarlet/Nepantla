@@ -8,7 +8,7 @@ import java.text.Normalizer
 //   · archivo .m4b
 //   · Android lo marca como audiolibro
 //   · género de audiolibro
-//   · está en una carpeta de audiolibros o de libros
+//   · está en una carpeta de audiolibros o de libros, o en la que elegiste para ellos
 // o, juntas, durar 20 minutos o más Y tener género hablado («Speech», «Spoken Word»).
 // Nunca cuentan solos el .m4a ni la duración, y lo que está en una carpeta de grabaciones
 // nunca se clasifica solo.
@@ -80,7 +80,8 @@ fun separarAudiolibros(
     deAndroid: List<Cancion>,               // las que Android marca como audiolibro
     archivos: Map<Long, DatosDeArchivo>,
     marcados: Set<Long>,
-    quitados: Set<Long>
+    quitados: Set<Long>,
+    deCarpeta: Set<Long> = emptySet()      // las que están en una carpeta de audiolibros elegida
 ): Pair<List<Cancion>, List<Cancion>> {
     val idsDeAndroid = deAndroid.mapTo(HashSet()) { it.id }
     val presentes = canciones.mapTo(HashSet()) { it.id }
@@ -91,6 +92,7 @@ fun separarAudiolibros(
         when (c.id) {
             in marcados -> true
             in quitados -> false
+            in deCarpeta -> true
             else -> ReglasAudiolibro.esAutomatico(
                 archivos[c.id]?.ruta, archivos[c.id]?.genero, c.duracionMs, c.id in idsDeAndroid, clave
             )

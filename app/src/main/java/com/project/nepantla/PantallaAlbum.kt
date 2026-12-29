@@ -97,6 +97,10 @@ fun PantallaAlbum(
     onEditar: (() -> Unit)? = null,
     // Solo en listas: guardarla en un archivo, en el orden en que se ve
     onExportar: ((List<Cancion>) -> Unit)? = null,
+    // Solo en listas propias: su nombre, para darle su ecualizador
+    listaPropia: String? = null,
+    // Solo en listas: lo que tiene distinto de lo general («EQ Mis graves · mezclar 6 s»)
+    sonidoDeLista: String? = null,
     // El álbum de la biblioteca, para su descripción de internet; null en una lista
     grupo: GrupoAlbum? = null
 ) {
@@ -109,12 +113,8 @@ fun PantallaAlbum(
 
     // Selección múltiple de pistas: el mismo panel que en Biblioteca
     val seleccion = remember { SeleccionBiblioteca() }
-    var panelExpandido by remember { mutableStateOf(true) }
-    var altoPanel by remember { mutableIntStateOf(0) }
-    val colapsarAlDesplazar = rememberColapsarAlDesplazar(seleccion.activa) { panelExpandido = false }
     val eliminar = rememberEliminador { seleccion.salir() }
     LaunchedEffect(seleccion.activa) {
-        if (seleccion.activa) panelExpandido = true
         EstadoUI.seleccionActiva = seleccion.activa
     }
     DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
@@ -184,7 +184,7 @@ fun PantallaAlbum(
 
     MaterialTheme(colorScheme = esquema) {
         // Raíz de borde a borde: el fondo se dibuja también detrás de la barra de notificaciones
-        Box(Modifier.fillMaxSize().nestedScroll(colapsarAlDesplazar)) {
+        Box(Modifier.fillMaxSize()) {
             val estadoLista = rememberLazyListState()
             if (delTema.plano) FondoDeTema(
                 primera?.id, fondo, delTema.fondo == FondoReproductorTema.DEGRADADO, oscuro, respaldo = portadaPropia, hasta = 0.55f,
@@ -208,7 +208,7 @@ fun PantallaAlbum(
             LazyColumn(
                 state = estadoLista,
                 contentPadding = PaddingValues(
-                    bottom = if (seleccion.activa) with(LocalDensity.current) { altoPanel.toDp() } + 12.dp else EspacioFinal
+                    bottom = EspacioFinal
                 ),
                 modifier = Modifier
                     .fillMaxSize()
@@ -248,6 +248,8 @@ fun PantallaAlbum(
                                     portadaPropia, null, contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize().clip(formaPortada)
                                 )
+                            } else if (subtituloLista != null) {
+                                PortadaDeLista(album, remember(ordenadas) { portadasDeLista(ordenadas) }, 280.dp, (delTema.esquinas ?: 36).dp)
                             } else {
                                 Caratula(album, tamano = 280.dp, esquinas = (delTema.esquinas ?: 36).dp, rellenar = true, id = primera?.id)
                             }
@@ -262,19 +264,8 @@ fun PantallaAlbum(
                             overflow = TextOverflow.Ellipsis
                         )
                         // «Vinyl rip · 2 discos»
-                        if (marcas?.vinilo == true) Row(
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 5.dp)
-                        ) {
-                            val color = MaterialTheme.colorScheme.onSecondaryContainer
-                            Icon(painterResource(R.drawable.ic_vinyl), null, tint = color, modifier = Modifier.size(16.dp))
-                            Text(
-                                listOfNotNull(VINYL_RIP, marcas.textoDiscos).joinToString(" · "), color = color,
-                                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold
-                            )
-                        }
+                        if (marcas?.vinilo == true) InsigniaDeAlbum(R.drawable.ic_vinyl, listOfNotNull(VINYL_RIP, marcas.textoDiscos).joinToString(" · "))
+                        sonidoDeLista?.let { InsigniaDeAlbum(R.drawable.ic_waveform, it) }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             artista,
@@ -372,7 +363,11 @@ fun PantallaAlbum(
                             .padding(horizontal = if (filas == FilasAlbumTema.TARJETAS) 14.dp else 0.dp, vertical = if (filas == FilasAlbumTema.TARJETAS) 1.5.dp else 0.dp)
                     ) {
                         if (tramo != null && enTramo == 0) SeparadorDeDisco(
-                            tramo.titulo, iconoDeDisco(marcas?.vinilo == true), Modifier.padding(top = if (i == 0) 0.dp else 12.dp, bottom = 6.dp)
+                            tramo.titulo, iconoDeDisco(marcas?.vinilo == true),
+                            // Del color de la primera fila, también si es la que suena: así se ven una sola pieza
+                            fondoDeFila(LocalEstadoReproductor.current?.idActual == c.id, seleccion.activa && seleccion.contiene(claveCancion(c)), colorFila), unida = filas == FilasAlbumTema.TARJETAS,
+                            // Sin tarjetas no hay a qué unirla: queda suelta, con el mismo aire arriba y abajo
+                            if (filas == FilasAlbumTema.TARJETAS) Modifier.padding(top = if (i == 0) 0.dp else 12.dp) else Modifier.padding(vertical = 8.dp)
                         )
                         val numero = if (subtituloLista == null && orden == OrdenPistas.PISTA && c.pista > 0) c.pista else enTramo + 1
                         val alTocar: () -> Unit = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(ordenadas, i) }
@@ -419,6 +414,9 @@ fun PantallaAlbum(
 
             // ----- Barra superior flotante (solo ella se separa de la barra de estado) -----
             var menuAbierto by remember { mutableStateOf(false) }
+            val ecualizar = LocalEcualizar.current
+            // «Álbum desconocido» junta canciones de muchos: no lleva uno propio
+            val destinoEq = if (subtituloLista != null) listaPropia?.let(DestinoEq::lista) else primera?.takeUnless { esAlbumDesconocido(it.album) }?.let { DestinoEq.album(it) }
             // Nepantla Red: enviar el álbum, o guardarlo aquí. En una lista, solo sus canciones
             val red by Telefonos.conexion.estado.collectAsState()
             val hayOtroTelefono = menuAbierto && remember(ordenadas, red) { opcionesDeRed(ordenadas, red).isNotEmpty() }
@@ -446,6 +444,8 @@ fun PantallaAlbum(
                     BotonCirculoAlbum(R.drawable.ic_more, "Más opciones") { menuAbierto = true }
                     MenuAlbum(
                         abierto = menuAbierto,
+                        titulo = album,
+                        subtitulo = textoPistas(ordenadas.size),
                         onCerrar = { menuAbierto = false },
                         orden = orden,
                         onOrden = { orden = it },
@@ -463,7 +463,8 @@ fun PantallaAlbum(
                         onEditar = onEditar,
                         onExportar = onExportar?.let { exportar -> { exportar(ordenadas) } },
                         onOtroTelefono = if (hayOtroTelefono) ({ enviando = true }) else null,
-                        onPedirOrden = onPedirOrden
+                        onPedirOrden = onPedirOrden,
+                        ecualizador = destinoEq?.let { d -> (if (d.seAsigna) "Asignar EQ" else "Ecualizador") to { ecualizar(d) } }
                     )
                 }
             }
@@ -475,9 +476,6 @@ fun PantallaAlbum(
                 elegidas = ::elegidas,
                 acciones = acciones,
                 colecciones = colecciones,
-                expandido = panelExpandido,
-                onCambiarExpandido = { panelExpandido = it },
-                onAlto = { altoPanel = it },
                 onSeleccionarTodo = { seleccion.elegirTodos(ordenadas.map { claveCancion(it) }) },
                 onAnadirALista = onAnadirALista,
                 // En una lista el botón rojo quita de la lista; en un álbum borra los archivos
@@ -492,19 +490,39 @@ fun PantallaAlbum(
     }
 }
 
+@Composable
+private fun InsigniaDeAlbum(@DrawableRes icono: Int, texto: String) {
+    val color = MaterialTheme.colorScheme.onSecondaryContainer
+    Row(
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+    ) {
+        Icon(painterResource(icono), null, tint = color, modifier = Modifier.size(16.dp))
+        Text(texto, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+    }
+}
+
 // La misma que la portada del reproductor
 private const val PROPORCION_VIDEO = 0.80f
 
-// «Disco 2», «Lado B»: chico y a la derecha, para no competir con las pistas
+// «Disco 2», «Lado B»: en una burbuja a la derecha que descansa sobre la primera pista, como una pestaña de carpeta (Andrew, 29 dic 2026)
 @Composable
-private fun SeparadorDeDisco(titulo: String, @DrawableRes icono: Int, modifier: Modifier = Modifier) {
+private fun SeparadorDeDisco(titulo: String, @DrawableRes icono: Int, colorFila: Color, unida: Boolean, modifier: Modifier = Modifier) {
     val color = MaterialTheme.colorScheme.primary
-    Row(
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
-        modifier = modifier.fillMaxWidth().padding(end = 12.dp).semantics(mergeDescendants = true) { heading() }
-    ) {
-        Icon(painterResource(icono), contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
-        Text(titulo, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
+    val r = esquina(18)
+    Row(modifier.fillMaxWidth().padding(end = if (unida) 40.dp else 12.dp), horizontalArrangement = Arrangement.End) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .background(colorFila, if (unida) RoundedCornerShape(topStart = r, topEnd = r) else CircleShape)
+                // El mismo aire arriba y abajo
+                .padding(horizontal = 16.dp, vertical = 9.dp).semantics(mergeDescendants = true) { heading() }
+        ) {
+            Icon(painterResource(icono), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+            Text(titulo, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
+        }
     }
 }
 
@@ -528,6 +546,8 @@ internal fun BotonCirculoAlbum(@DrawableRes icono: Int, descripcion: String, onC
 @Composable
 private fun MenuAlbum(
     abierto: Boolean,
+    titulo: String,
+    subtitulo: String?,
     onCerrar: () -> Unit,
     orden: OrdenPistas,
     onOrden: (OrdenPistas) -> Unit,
@@ -537,66 +557,32 @@ private fun MenuAlbum(
     onEditar: (() -> Unit)? = null,
     onExportar: (() -> Unit)? = null,
     onOtroTelefono: (() -> Unit)? = null,
-    onPedirOrden: (() -> Unit)? = null
+    onPedirOrden: (() -> Unit)? = null,
+    // Cómo se llama y qué abre
+    ecualizador: Pair<String, () -> Unit>? = null
 ) {
     var eligiendoOrden by remember { mutableStateOf(false) }
-    LaunchedEffect(abierto) { if (!abierto) eligiendoOrden = false }
-
-    MenuFlotante(abierto, onCerrar) {
-        AnimatedContent(
-            targetState = eligiendoOrden,
-            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
-            label = "menuAlbum"
-        ) { ordenando ->
-            Column(Modifier.width(260.dp)) {
-                if (ordenando) {
-                    OrdenPistas.entries.forEach { o ->
-                        ItemMenuFlotante(
-                            texto = o.titulo,
-                            icono = if (o == orden) R.drawable.ic_check else null
-                        ) {
-                            onOrden(o)
-                            onCerrar()
-                        }
-                    }
-                } else {
-                    ItemMenuFlotante("Ordenar canciones", R.drawable.ic_sort) {
-                        if (onPedirOrden != null) { onPedirOrden(); onCerrar() } else eligiendoOrden = true
-                    }
-                    SeparadorMenu()
-                    ItemMenuFlotante("Reproducir siguiente", R.drawable.ic_play_next) {
-                        onReproducirSiguiente(); onCerrar()
-                    }
-                    ItemMenuFlotante("Agregar a la fila", R.drawable.ic_queue_add) {
-                        onAgregarAFila(); onCerrar()
-                    }
-                    if (onAnadirALista != null) {
-                        SeparadorMenu()
-                        ItemMenuFlotante("Agregar a la lista", R.drawable.ic_playlist_add) {
-                            onAnadirALista(); onCerrar()
-                        }
-                    }
-                    if (onOtroTelefono != null) {
-                        SeparadorMenu()
-                        ItemMenuFlotante("Enviar o guardar", R.drawable.ic_conectar) {
-                            onOtroTelefono(); onCerrar()
-                        }
-                    }
-                    if (onExportar != null) {
-                        SeparadorMenu()
-                        ItemMenuFlotante("Exportar como .m3u8", R.drawable.ic_file_upload) {
-                            onExportar(); onCerrar()
-                        }
-                    }
-                    if (onEditar != null) {
-                        SeparadorMenu()
-                        ItemMenuFlotante("Editar lista", R.drawable.ic_edit) {
-                            onEditar(); onCerrar()
-                        }
-                    }
-                }
-            }
+    if (!abierto) return
+    if (eligiendoOrden) return HojaConTitulo("Ordenar", titulo, onCerrar = { eligiendoOrden = false; onCerrar() }) {
+        GrupoDeFilas(arriba = 0.dp, lados = 0.dp) {
+            OrdenPistas.entries.forEach { o -> fila(o) { FilaElegible(o.titulo, null, o == orden) { onOrden(o); eligiendoOrden = false; onCerrar() } } }
         }
+    }
+    // Las que abren otra pantalla llevan flecha
+    fun opcion(texto: String, icono: Int, abre: Boolean = false, valor: String? = null, hacer: () -> Unit) =
+        TarjetaOpcion(texto, icono, valor = valor, iconoFinal = if (abre) R.drawable.ic_chevron_right else null) { hacer(); onCerrar() }
+    HojaConTitulo(titulo, subtitulo, onCerrar = onCerrar, completa = true) {
+        GrupoTarjetas(buildList {
+            add(opcion("Reproducir siguiente", R.drawable.ic_play_next, hacer = onReproducirSiguiente))
+            add(opcion("Agregar a la fila", R.drawable.ic_queue_add, hacer = onAgregarAFila))
+            onAnadirALista?.let { add(opcion("Agregar a una lista", R.drawable.ic_playlist_add, abre = true, hacer = it)) }
+            ecualizador?.let { (nombre, abrir) -> add(opcion(nombre, R.drawable.ic_equalizer, abre = true, hacer = abrir)) }
+            if (onPedirOrden != null) add(opcion("Ordenar", R.drawable.ic_sort, abre = true, hacer = onPedirOrden))
+            else add(TarjetaOpcion("Ordenar", R.drawable.ic_sort, valor = orden.titulo) { eligiendoOrden = true })
+            onEditar?.let { add(opcion("Editar", R.drawable.ic_edit, abre = true, hacer = it)) }
+            onOtroTelefono?.let { add(opcion("Enviar o guardar", R.drawable.ic_smartphone, abre = true, hacer = it)) }
+            onExportar?.let { add(TarjetaOpcion("Guardar como .m3u8", R.drawable.ic_file_download, subtitulo = "Para abrirla en otro reproductor", iconoFinal = null) { it(); onCerrar() }) }
+        }, separacion = 2.dp)
     }
 }
 

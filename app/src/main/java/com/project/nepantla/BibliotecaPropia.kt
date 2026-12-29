@@ -139,6 +139,13 @@ object CarpetasMusica {
     fun fijarOmitirGrabaciones(context: Context, valor: Boolean) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("omitir_grabaciones", valor).apply()
 
+    // Con las dos, la imagen de la carpeta (cover.jpg, folder.jpg…) antes que la que trae la canción (Andrew, 28 dic 2026)
+    fun portadaDeCarpeta(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("portada_de_carpeta", false)
+
+    fun fijarPortadaDeCarpeta(context: Context, valor: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("portada_de_carpeta", valor).apply()
+
     fun idsDeArboles(context: Context): List<String> =
         lista(context).mapNotNull { runCatching { DocumentsContract.getTreeDocumentId(it) }.getOrNull() }
 

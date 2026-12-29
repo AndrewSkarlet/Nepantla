@@ -361,7 +361,7 @@ Qué muestra hoy, en Sonido → Remuestreo:
 
 ## #5 · Modos de salida y pestaña «Audio»
 
-Pestaña nueva **Ajustes → Audio** (`PestanaAudio.kt`), funcional y **temporal, sin diseño**. El
+Desde la interfaz 0.29.0 está en la pestaña **Sonido** (`PantallaSonido.kt` y `PaginasDeSonido.kt`). El
 remuestreo sale de Ajustes → Sonido y la fila temporal de #2 desaparece.
 
 ### Modo de salida
@@ -399,6 +399,8 @@ de salida en el reproductor».
   con `UsbDac.apagarDirecto()`. `estadoXMixed(cadena, dac)` afirma que solo lo procesa Nepantla únicamente si `cadena.backend` es `USB_EXCLUSIVO`.
 - `AjustesAudio.bitPerfect`: encendido, no rigen el ecualizador (ni el de cada canción), el volumen parejo (`modoRgVigente`), el crossfade, el crossfeed, la velocidad ni el tono. **Los
   ajustes guardados no se tocan**, así que al apagarlo, o si la app se cierra, siguen como estaban. Empieza apagado, y se apaga si se va el DAC.
+- Velocidad y tono (app 0.26.0): rige el de la canción (`Colecciones.tempos`), si no el de su lista (`sonidoDeLista.tempo`), si no el general (`tempoPedido`); `tempoElegido` ya lo resuelve.
+  `cancionConTempo` es la que suena si manda el suyo, y entonces `cambiarTempo` guarda en ella. `recordarTempo(id, si)` lo enciende o lo quita. Dos canciones con distinto tempo no se encadenan sin cortes.
 - `AjustesAudio.recordarDirecto` (app 0.14.0; `cambiarRecordarDirecto`): al abrir, `UsbDac.volverAlDirecto` vuelve al modo que quedó encendido. Se apaga a mano con `UsbDac.apagarBitPerfect()` o `apagarDirecto()`, no con `salir()`.
 - `UsbDac.porDevolver` (0.19.1): la app se cerró con el DAC tomado. `UsbDac.devolver(context)` se lo devuelve a Android como estaba.
 - La burbuja del reproductor (0.17.1): `textoPildora(info)`. «EarPods · 24-bit · 48 kHz», sin el formato del archivo. Directo al DAC, `modoDirecto` y la calidad del archivo: «BitPerfect · 24-bit · 48 kHz» solo si
@@ -448,9 +450,8 @@ degradado («Android no aceptó 32 float: Core entrega 32 bits»).
 
 ## #6 · Modo Avanzado: bits, frecuencia, salida y remuestreador completo
 
-Solo se ve con el modo **Avanzado** (Ajustes → Audio). Nada de esto cambia Automático ni
-Manual (`planDelModo` devuelve el plan del detector tal cual fuera de Avanzado). Interfaz
-funcional y temporal, sin diseño. Todo cambio se oye ya (`reaplicarConfiguracion`, motivo
+Los bits, la frecuencia y la salida se ven y valen en todos los modos desde la app 0.30.0 (fila «Bits y
+frecuencia» de Sonido). El remuestreador completo solo se ve con «Opciones avanzadas». Todo cambio se oye ya (`reaplicarConfiguracion`, motivo
 `AJUSTE_SALIDA` o `AJUSTE_REMUESTREO`).
 
 ### Bits del motor — `AjustesAudio.bitsSalida` (`BitsSalida`), `cambiarBitsSalida`
@@ -515,6 +516,15 @@ Preferencias: `bits_salida`, `frecuencia_salida`.
 ---
 
 # Motor 0.16.0 — Ecualizador (lógica, sin pantalla nueva)
+
+## 0.30.0 · Por dónde va un audiolibro, y sus marcas
+
+`LibrosEnCurso` (hilo principal). `puntos` y `marcas` son estado de Compose, por id de archivo.
+
+- El servicio apunta cada 10 s mientras suena, y al pausar, al mover la barra y al cambiar de archivo (`ApuntadorDeLibros`). Solo los
+  archivos que son audiolibros en este teléfono; controlando otro, no.
+- `avanceDe(pistas, puntos)`: en qué parte y en qué momento sigue un libro, y cuánto falta. null = no se ha empezado.
+- `acciones.reproducir(lista, i)` ya empieza un audiolibro donde se quedó; `reproducir(lista, i, 0L)`, desde el principio.
 
 ## 0.16.0 #1 · Perfiles paramétricos y perfiles con nombre
 
@@ -798,7 +808,7 @@ D (conexión en la app).
   la vista (`acciones.playlist`; null = no es una playlist).
 - `acciones.desdePlaylist(clave)` → las mismas acciones con lo que se reproduzca **o encole**
   marcado como venido de esa playlist (agregar a la fila desde una playlist cuenta).
-- Ya lo usan: la vista de una playlist (`VistaDeLista`, en Biblioteca y en la pestaña Playlist),
+- Ya lo usan: la vista de una playlist (`VistaDeLista`, en Biblioteca y en Inicio),
   el menú de una canción abierto desde ella, y reproducir / encolar **una** lista seleccionada en
   la cuadrícula de listas (con varias seleccionadas: sin origen).
 - La clave es la de la playlist: su nombre, o la de Favoritas / Más escuchadas.
@@ -1380,9 +1390,14 @@ la tabla `analisis`. Entra lo que se ve como música; los audiolibros, no. Nunca
 | `ENERGIA` | De 0 a 1: volumen (45 %), golpes (30 %) y brillo (25 %). Medida propia, para comparar canciones entre sí |
 | `HUELLA` | Chromaprint de los primeros 2 minutos, como la da `fpcalc` (AcoustID) |
 | `BPM`, `TONALIDAD` | Lo detectado en los 2 minutos del centro, su confianza (0 a 1), lo que dice la etiqueta y con qué librería |
+| `CALIDAD` | Para la revisión de calidad: espectro, hasta dónde llegan los agudos, corte, marcas de compresión, bits con música y suma MD5 |
 
 - **Leer**: `TablasBiblioteca.analisis(clase)` (toda la biblioteca), `analisisDe(id)`, `danados()`. Se interpretan con
   `leerRevision`, `leerSonoridad`, `leerBpm` y `leerTonalidad`. Siempre en un hilo de fondo.
+- **La revisión de calidad** (la abre la insignia; Andrew, 28 de diciembre de 2026): `leerCalidad` da los datos, `veredicto` y `puntosRevisados` lo que
+  se dice (`RevisionCalidad.kt`). Solo las marcas de compresión dicen «puede venir de un MP3»; un corte sin marcas es «No es seguro». `CALIDAD` va
+  aparte (`ClaseAnalisis.aparte`): lo analizado antes **no** se repite. A esas canciones se les mide al abrir su hoja, con `repetirUna`; a las nuevas, en su
+  análisis de siempre. «-» quiere decir que se midió y no hay nada que decir.
 - **La segunda opción de BPM** (motor 0.34.7): `leerBpm(...).otro` es el BPM que sigue si se contó mal (el doble, la mitad, o tres por cada
   dos), y `confianzaCuenta`, de 0 a 1, qué tan seguro es que `valor` sea el bueno. `confianza` solo dice qué tan marcado está el ritmo. Son
   null en lo analizado antes. En las canciones lentas, `confianzaCuenta` sale alta aunque se haya contado el doble. Ninguna pantalla los usa.
@@ -1451,7 +1466,7 @@ Ya cumplió: se quitó con `InformeMusical.kt`, `pedirInforme`, `informe` y `com
 
 | Librería | Versión | Licencia | Para |
 |---|---|---|---|
-| `nepantla-cuiclatl` | 0.4.0 (por hash) | Nuestra; su licencia, por escoger | BPM y tonalidad. Hasta la 0.34, `stratum-dsp` |
+| `nepantla-cuiclatl` | 0.5.0 (por hash) | Nuestra; su licencia, por escoger | BPM, tonalidad y calidad. Hasta la 0.34, `stratum-dsp` |
 | `rusty-chromaprint` | 0.3.0 | MIT | Huella |
 
 - **Cambiar de detector**: `analisis/musical.rs` define `DetectorMusical` (recibe mono a 44.1 kHz, devuelve BPM y tonalidad con su
@@ -1518,7 +1533,7 @@ que falta aprobar y los ajustes) y `estado.ajena`, la de otro en la que se está
 ## Radio
 
 `Radio.estaciones` (`Radio.kt`) son las de la persona, en su orden: `Radio.poner(e)` agrega o cambia, y `Radio.borrar(e)` quita (y la calla si suena). Trae
-tres de muestra (`ejemplo`), que se borran como las demás y no vuelven. `enlaceDeRadio(texto)` da el enlace corregido, o `null` si no lo es.
+unas integradas (`ejemplo`), de México, Japón y Suiza, que se borran como las demás y no vuelven. `pais`, vacío si no se sabe. `enlaceDeRadio(texto)` da el enlace corregido, o `null` si no lo es.
 
 `Radio.fuente` es `RadioNucleo`. `ahora` dice de qué estación es el estado (`estacion`); `ahora.de(e)` es lo que toca ver en la pantalla de `e`.
 
@@ -1533,7 +1548,7 @@ tres de muestra (`ejemplo`), que se borran como las demás y no vuelven. `enlace
 - **No pasa por el `MediaController` de la app:** ese sigue siendo la música. La radio tiene otra sesión de Media3 (`ReproductorDeRadio`) para la
   notificación, la pantalla de bloqueo y los audífonos.
 - **El temporizador** calla lo que suene al cumplirse, música o radio.
-- **Formatos:** MP3, AAC, HE-AAC (con Android), Vorbis, Opus y FLAC, por http o https, y listas `.m3u` y `.pls`. HLS (`.m3u8`), no.
+- **Formatos:** MP3, AAC, HE-AAC (con Android), Vorbis, Opus y FLAC, por http o https, y listas `.m3u` y `.pls`. HLS (`.m3u8`) con AAC o MP3 (`FlujoHls.kt`); protegido (SAMPLE-AES, DRM), no.
 - **Sonido:** pasa por Core con el remuestreador elegido, y por el ecualizador del dispositivo o el general. El ecualizador cambia sin cortes; el remuestreador, el
   volumen parejo y la salida de Avanzado se toman al abrir, así que al cambiarlos se vuelve a conectar sola (un corte breve). La velocidad no se aplica:
   llega al ritmo que se oye.

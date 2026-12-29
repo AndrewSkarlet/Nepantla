@@ -83,12 +83,12 @@ class ServicioRed : Service() {
     }
 
     private fun notificacion(): Notification {
-        getSystemService(NotificationManager::class.java)?.createNotificationChannel(NotificationChannel(CANAL, "Conectar teléfonos", NotificationManager.IMPORTANCE_LOW))
+        getSystemService(NotificationManager::class.java)?.createNotificationChannel(NotificationChannel(CANAL, "Juntos", NotificationManager.IMPORTANCE_LOW))
         val abrir = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val apagar = PendingIntent.getService(this, 1, Intent(this, ServicioRed::class.java).setAction(APAGAR), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CANAL)
             .setSmallIcon(R.drawable.ic_conectar)
-            .setContentTitle("Conectar teléfonos")
+            .setContentTitle("Juntos")
             .setContentText(Telefonos.red?.textoNotificacion)
             .setContentIntent(abrir)
             .addAction(0, "Apagar", apagar)

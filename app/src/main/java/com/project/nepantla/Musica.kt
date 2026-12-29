@@ -257,16 +257,19 @@ object Caratulas {
             // Una canción que solo está en el teléfono que se controla
             com.project.nepantla.red.PortadasRemotas.leer(id, tamano)?.let { return if (it.isEmpty()) null else bitmapDeBytes(it, tamano)?.asImageBitmap() }
             val uri = UrisCanciones.de(id)
-            return (portadaDeCore(context, uri, tamano) ?: portadaDeCarpeta(context, id, uri, tamano))?.asImageBitmap()
+            return primeraPortada(CarpetasMusica.portadaDeCarpeta(context), { portadaDeCarpeta(context, id, uri, tamano) }) { portadaDeCore(context, uri, tamano) }?.asImageBitmap()
         }
         val uri = UrisCanciones.de(id)
+        // Si ninguna de las dos está, la otra
+        return primeraPortada(CarpetasMusica.portadaDeCarpeta(context), { portadaDeCarpeta(context, id, uri, tamano) }) { portadaDelArchivo(context, uri, tamano, m) }?.asImageBitmap()
+    }
+
+    // La de una canción de MediaStore, sin mirar su carpeta
+    private fun portadaDelArchivo(context: Context, uri: android.net.Uri, tamano: Int, m: DiagnosticoPortadas.Medicion?): android.graphics.Bitmap? {
         // Tamaños grandes: la carátula incrustada en el archivo, a su resolución real.
         // (La miniatura de Android suele venir limitada a ~512 px y se veía pixelada)
-        if (tamano >= 512) {
-            decodificarIncrustada(context, uri, tamano, m)?.let { return it.asImageBitmap() }
-        }
-        // Sin portada incrustada ni miniatura de Android: la de la carpeta (bloque 7)
-        return (try {
+        if (tamano >= 512) decodificarIncrustada(context, uri, tamano, m)?.let { return it }
+        return try {
             if (Build.VERSION.SDK_INT >= 29) {
                 val tMiniatura = if (BuildConfig.DEBUG && m != null) { m.miniaturaPedida(); m.ahora() } else 0L
                 context.contentResolver.loadThumbnail(uri, Size(tamano, tamano), null).also {
@@ -291,7 +294,7 @@ object Caratulas {
             }
         } catch (e: Exception) {
             null
-        } ?: portadaDeCarpeta(context, id, uri, tamano))?.asImageBitmap()
+        }
     }
 
     // Bytes de Core → bitmap reducido en potencias de 2 sin bajar del tamaño pedido

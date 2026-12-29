@@ -2,7 +2,6 @@ package com.project.nepantla
 
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.text.style.TextAlign
 import android.media.MediaFormat
 import android.media.MediaExtractor
 import android.content.ContentUris
@@ -22,10 +21,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,7 +41,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -61,10 +58,16 @@ fun colorTarjeta(): Color {
 
 // Lo que va encima de una tarjeta (p. ej. las opciones sin elegir de un selector)
 @Composable
-fun colorSobreTarjeta(): Color {
-    val c = MaterialTheme.colorScheme
-    return if (c.onSurface.luminance() > 0.5f) c.surfaceContainerHigh else c.surfaceContainerLowest
-}
+fun colorSobreTarjeta(): Color = sobreTarjeta(MaterialTheme.colorScheme)
+
+// De noche es un velo claro, no otra superficie: la siguiente a la de la tarjeta se confundía con ella, y más con la portada detrás o en
+// negro AMOLED (Andrew, 28 dic 2026: «hay botones que no se ven»). Un velo siempre queda más claro que lo que tenga debajo
+internal fun sobreTarjeta(c: ColorScheme): Color = if (c.onSurface.luminance() > 0.5f) c.onSurface.copy(alpha = VELO_DE_NOCHE) else c.surfaceContainerLowest
+
+// Una opción sin elegir que no va en una tarjeta, sino en el fondo de la pantalla
+internal fun sobreFondo(c: ColorScheme): Color = if (c.onSurface.luminance() > 0.5f) c.onSurface.copy(alpha = VELO_DE_NOCHE) else c.surfaceContainerHigh
+
+private const val VELO_DE_NOCHE = 0.14f
 
 // Forma de una tarjeta dentro de un grupo: exteriores 24 dp, interiores 4 dp, o lo que diga el tema
 fun formaEnGrupo(i: Int, total: Int, exterior: Dp = esquina(24), interior: Dp = esquina(4)): RoundedCornerShape {
@@ -93,6 +96,10 @@ data class TarjetaOpcion(
     @param:DrawableRes val iconoFinal: Int? = R.drawable.ic_chevron_right,
     // false: se ve atenuada y no responde (p. ej. «Próximamente»)
     val habilitada: Boolean = true,
+    // Lo que tiene puesto, a la derecha: «1x», «Apagado»
+    val valor: String? = null,
+    // Se prende y se apaga: en lugar de la flecha va el interruptor
+    val puesta: Boolean? = null,
     val onClick: () -> Unit
 )
 
@@ -112,17 +119,25 @@ fun GrupoTarjetas(
                     .background(colorTarjeta())
                     .clickable(enabled = o.habilitada, onClick = o.onClick)
                     .graphicsLayer { alpha = if (o.habilitada) 1f else 0.38f }
-                    .padding(horizontal = 18.dp, vertical = rellenoVertical)
+                    .padding(start = 14.dp, end = 16.dp, top = rellenoVertical - 4.dp, bottom = rellenoVertical - 4.dp)
             ) {
-                Icon(painterResource(o.icono), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(18.dp))
+                // Como en Ajustes: el icono sobre su cuadro
+                IconoEnContenedor(o.icono, tamano = 40.dp)
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(o.texto, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(o.texto, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     o.subtitulo?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                o.iconoFinal?.let {
+                o.valor?.let {
+                    Text(
+                        it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 10.dp).widthIn(max = 150.dp)
+                    )
+                }
+                if (o.puesta != null) Interruptor(o.puesta, null, Modifier.padding(start = 10.dp))
+                else o.iconoFinal?.let {
                     Spacer(Modifier.width(8.dp))
                     Icon(painterResource(it), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                 }
@@ -137,173 +152,44 @@ fun GrupoTarjetas(
 @Composable
 fun HojaSalidaAudio(onCerrar: () -> Unit) {
     val context = LocalContext.current
-    HojaConTitulo("Salida de audio", onCerrar = onCerrar) {
-        GrupoTarjetas(
-            listOf(
-                TarjetaOpcion("Este dispositivo y Bluetooth", R.drawable.ic_smartphone) {
-                    onCerrar()
-                    abrirSalidaDeAudio(context)
-                },
-                TarjetaOpcion("Transmitir a TV", R.drawable.ic_cast, subtitulo = "Dispositivos Google Cast en la misma red Wi-Fi") {
-                    onCerrar()
-                    try {
-                        context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } catch (e: Exception) {
-                        Toast.makeText(context, "Tu teléfono no tiene ajustes de transmisión", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                TarjetaOpcion("Otras TV y bocinas", R.drawable.ic_speaker, subtitulo = "Dispositivos DLNA y FCast en la misma red Wi-Fi") {
-                    onCerrar()
-                    Toast.makeText(context, "La transmisión DLNA y FCast llegará pronto", Toast.LENGTH_SHORT).show()
-                }
-            )
-        )
-    }
-}
-
-enum class DialogoReproductor { DETALLES, INFO_AUDIO, TEMPORIZADOR, VELOCIDAD, VISUALIZADOR, FILA }
-
-// ---------- Temporizador de apagado ----------
-
-// Calla lo que suene al cumplirse, sea la música o la radio. `idActual` null = suena la radio, que no tiene «fin de la canción»
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun HojaTemporizador(idActual: Long?, onCerrar: () -> Unit) {
-    val context = LocalContext.current
-    val activo = Temporizador.finEnMs != null || Temporizador.alTerminarCancion != null
-    HojaConTitulo("Temporizador de apagado", Temporizador.descripcion()?.let { "Activo · $it" }, onCerrar = onCerrar) {
-        val opciones = listOf(15, 30, 45, 60).map { min ->
-            TarjetaOpcion("$min minutos", R.drawable.ic_timer, iconoFinal = null) {
-                Temporizador.programar(min) { Temporizador.pausarMusica?.invoke(); if (Radio.fuente.ahora.value.estado.activa) Radio.fuente.pausar() }
-                Toast.makeText(context, "${if (idActual == null) "La radio" else "La música"} se pausará en $min minutos", Toast.LENGTH_SHORT).show()
+    HojaConTitulo("Dónde suena", onCerrar = onCerrar, completa = true) {
+        GrupoTarjetas(listOf(
+            TarjetaOpcion(RutaSalidaActual.dispositivo ?: "Este teléfono", R.drawable.ic_speaker, subtitulo = RutaSalidaActual.texto, iconoFinal = R.drawable.ic_check, onClick = onCerrar),
+            TarjetaOpcion("Bluetooth, cable y otras salidas", R.drawable.ic_headphones, subtitulo = "Las escoges en la ventana de Android") {
                 onCerrar()
+                abrirSalidaDeAudio(context)
             }
-        } + (if (idActual != null) listOf(TarjetaOpcion("Fin de la canción", R.drawable.ic_nota, iconoFinal = null) {
-            Temporizador.alFinal(idActual)
-            Toast.makeText(context, "La música se pausará al terminar esta canción", Toast.LENGTH_SHORT).show()
-            onCerrar()
-        }) else emptyList()) + (if (activo) listOf(
-            TarjetaOpcion("Desactivar temporizador", R.drawable.ic_close, iconoFinal = null) {
-                Temporizador.cancelar()
+        ))
+        TituloDeHoja("Otros aparatos")
+        GrupoTarjetas(listOf(
+            TarjetaOpcion("Transmitir a TV", R.drawable.ic_cast, subtitulo = "Dispositivos Google Cast en la misma red Wi-Fi") {
                 onCerrar()
-            }
-        ) else emptyList())
-        GrupoTarjetas(opciones, rellenoVertical = 18.dp)
-    }
-}
-
-// ---------- Detalles ----------
-
-// Todo lo que Android sabe del archivo (lo que no venga en las etiquetas no se muestra)
-private suspend fun leerDetalles(context: Context, cancion: Cancion, info: InfoAudio?, duracionMs: Long): List<Pair<String, String>> =
-    withContext(Dispatchers.IO) {
-        val filas = mutableListOf<Pair<String, String?>>()
-        filas += "Título" to cancion.titulo
-        filas += "Artista" to cancion.artista
-        filas += "Álbum" to cancion.album
-        val mmr = MediaMetadataRetriever()
-        var loAbreAndroid = false
-        try {
-            mmr.setDataSource(context, cancion.uri)
-            loAbreAndroid = true
-            fun meta(clave: Int) = try { mmr.extractMetadata(clave)?.trim()?.takeIf { it.isNotEmpty() } } catch (_: Exception) { null }
-            filas += "Artista del álbum" to meta(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
-            filas += "Género" to meta(MediaMetadataRetriever.METADATA_KEY_GENRE)
-            filas += "Compositor" to meta(MediaMetadataRetriever.METADATA_KEY_COMPOSER)
-            filas += "Fecha" to (meta(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { formatoFecha(it) } ?: meta(MediaMetadataRetriever.METADATA_KEY_YEAR))
-            // Las de un disco en un solo archivo van abajo: las del archivo son de todo el disco
-            if (cancion.tramo == null) {
-                filas += "Pista #" to meta(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.substringBefore('/')
-                filas += "Disco #" to meta(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)?.substringBefore('/')
-            }
-            filas += "Formato" to info?.formato
-            filas += "Códec" to meta(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)?.substringAfter('/')
-            filas += "Frecuencia de muestreo" to info?.tasaHz?.let { textoKhz(it) }
-            filas += "Profundidad de bits" to info?.bits?.let { "$it-bit" }
-            filas += "Tasa de bits" to meta(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.let { "${it / 1000} kbps" }
-            if (cancion.tramo == null) filas += "Duración" to duracionMs.takeIf { it > 0 }?.let { textoDuracion(it) }
-        } catch (_: Exception) {
-        } finally {
-            try { mmr.release() } catch (_: Exception) {}
-        }
-        // La ISO de un SACD, DSD, APE…: Android no sabe abrirlos, y lo que dicen lo lee Core
-        if (!loAbreAndroid) MotorNepantla.metadatos(context, cancion.uri)?.let { m ->
-            filas += "Artista del álbum" to m.textoONulo("artista_album")
-            filas += "Género" to m.textoONulo("genero")
-            filas += "Fecha" to m.textoONulo("anio")
-            if (cancion.tramo == null) {
-                filas += "Pista #" to m.largoONulo("pista")?.toString()
-                filas += "Disco #" to m.largoONulo("disco")?.toString()
-            }
-            filas += "Medio" to m.textoONulo("medio")
-            filas += "Formato" to (info?.formato ?: m.textoONulo("codec"))
-            filas += "Canales" to m.largoONulo("canales")?.let { when (it) { 1L -> "Mono"; 2L -> "Estéreo"; else -> "$it canales" } }
-            if (cancion.tramo == null) filas += "Duración" to duracionMs.takeIf { it > 0 }?.let { textoDuracion(it) }
-        }
-        if (cancion.tramo != null) {
-            filas += "Pista #" to cancion.pista.takeIf { it > 0 }?.toString()
-            filas += "Disco #" to cancion.disco.takeIf { it > 0 }?.toString()
-            filas += "Duración" to duracionMs.takeIf { it > 0 }?.let { textoDuracion(it) }
-            filas += "Archivo" to "El disco entero está en un solo archivo" + rutaLegible(cancion.ruta)?.let { ": ${it.substringAfterLast('/')}" }.orEmpty()
-        }
-        // Tamaño y ubicación, desde la biblioteca de Android
-        try {
-            val uri = cancion.uri
-            context.contentResolver.query(uri, arrayOf(MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DATA), null, null, null)?.use {
-                if (it.moveToFirst()) {
-                    val bytes = it.getLong(0)
-                    if (bytes > 0) filas += "Tamaño" to String.format(Locale.US, "%.1f MB", bytes / 1_048_576.0)
-                    filas += "Ubicación" to it.getString(1)
+                try {
+                    context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Tu teléfono no tiene ajustes de transmisión", Toast.LENGTH_SHORT).show()
                 }
+            },
+            // Se ve y no responde: decirlo antes de tocarla
+            TarjetaOpcion("Otras TV y bocinas", R.drawable.ic_speaker, subtitulo = "DLNA y FCast. Próximamente", habilitada = false) {}
+        ))
+        TituloDeHoja("Lo que recuerda")
+        GrupoTarjetas(listOf(
+            TarjetaOpcion("Mis dispositivos", R.drawable.ic_tune, subtitulo = "El ecualizador de cada salida") {
+                onCerrar()
+                EstadoUI.paginaDeSonidoPedida = PaginaSonido.DISPOSITIVOS.name
             }
-        } catch (_: Exception) {
-        }
-        filas.mapNotNull { (k, v) -> v?.let { k to it } }
-    }
-
-private fun formatoFecha(crudo: String): String {
-    // Android suele dar "20261008T000000.000Z": se muestra como 2026-10-08
-    val digitos = crudo.takeWhile { it.isDigit() }
-    return if (digitos.length >= 8) "${digitos.substring(0, 4)}-${digitos.substring(4, 6)}-${digitos.substring(6, 8)}" else crudo
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun HojaDetalles(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerrar: () -> Unit) {
-    val context = LocalContext.current
-    val filas by produceState(initialValue = emptyList<Pair<String, String>>(), cancion?.id) {
-        value = cancion?.let { leerDetalles(context, it, info, duracionMs) } ?: emptyList()
-    }
-    HojaConTitulo("Detalles", cancion?.let { "${it.titulo} · ${it.artista}" }, onCerrar = onCerrar) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            filas.forEachIndexed { i, (etiqueta, valor) ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(formaEnGrupo(i, filas.size))
-                        .background(colorTarjeta())
-                        .padding(horizontal = 18.dp, vertical = 16.dp)
-                ) {
-                    Text(
-                        etiqueta,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(120.dp)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(valor, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                }
-            }
-        }
+        ))
     }
 }
 
-// ---------- Información de audio (se abre al tocar la insignia de calidad) ----------
+enum class DialogoReproductor { DETALLES, INFO_AUDIO, TEMPORIZADOR, VELOCIDAD, VISUALIZADOR, MARCAS_DE_LIBRO }
 
-private class SeccionInfo(val titulo: String, val filas: List<Pair<String, String>>)
+// ---------- Datos del archivo («Más datos» de la revisión de calidad, HojaRevisionCalidad.kt) ----------
 
-private suspend fun leerInfoAudio(context: Context, cancion: Cancion, info: InfoAudio, duracionMs: Long): List<SeccionInfo> =
+class SeccionInfo(val titulo: String, val filas: List<Pair<String, String>>)
+
+suspend fun leerInfoAudio(context: Context, cancion: Cancion, info: InfoAudio, duracionMs: Long): List<SeccionInfo> =
     withContext(Dispatchers.IO) {
         var canales: Int? = null
         try {
@@ -383,216 +269,19 @@ private suspend fun leerInfoAudio(context: Context, cancion: Cancion, info: Info
             .filter { it.filas.isNotEmpty() }
     }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun HojaInfoAudio(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerrar: () -> Unit) {
-    val context = LocalContext.current
-    val secciones by produceState(initialValue = emptyList<SeccionInfo>(), cancion?.id, info) {
-        value = if (cancion != null && info != null) leerInfoAudio(context, cancion, info, duracionMs) else emptyList()
-    }
-    HojaConTitulo("Información de audio", info?.let { listOf(it.formato, it.detalle).filter { t -> t.isNotEmpty() }.joinToString(" · ") }, onCerrar = onCerrar) {
-        secciones.forEach { seccion ->
-            Text(
-                seccion.titulo,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 10.dp)
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                seccion.filas.forEachIndexed { i, (etiqueta, valor) ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(formaEnGrupo(i, seccion.filas.size))
-                            .background(colorTarjeta())
-                            .padding(horizontal = 18.dp, vertical = 16.dp)
-                    ) {
-                        Text(etiqueta, style = MaterialTheme.typography.bodyLarge)
-                        Spacer(Modifier.width(16.dp))
-                        Text(
-                            valor,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (etiqueta == "Calidad") MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ---------- Velocidad y tono ----------
-
-internal fun textoVelocidad(v: Float): String {
-    val r = (v * 100).roundToInt() / 100f
-    val t = if (r == r.toInt().toFloat()) "${r.toInt()}" else String.format(Locale.US, "%.2f", r).trimEnd('0').trimEnd('.')
-    return "${t}x"
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun HojaVelocidadTono(onCerrar: () -> Unit) {
-    // El motor cambia al momento, con su propia rampa, y queda guardado (AjustesAudio)
-    val ajuste = AjustesAudio.tempoElegido
-    val cambiar = AjustesAudio::cambiarTempo
-    // Mientras se ve, el motor deja menos audio en el búfer: un cambio se oye en ~0.2 s y no en 1 s (el
-    // mismo aviso que la pantalla del ecualizador; vale 30 s). En segundo plano, el búfer de siempre
-    val ciclo = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(ciclo) {
-        sondearMientrasVisible(ciclo, 10_000, alDejarDeVerse = { MotorNepantla.pantallaEcualizador(false) }) { MotorNepantla.pantallaEcualizador(true) }
-    }
-    HojaConTitulo("Velocidad y tono", onCerrar = onCerrar, abajo = 12.dp) {
-        // Con BitPerfect las muestras no se tocan: los controles se ven atenuados y no responden
-        val bloqueado = AjustesAudio.bitPerfect
-        if (bloqueado) {
-            Text(
-                "Con bit perfect encendido la música sale sin tocar: no se aplican ni la velocidad ni el tono.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
-            )
-        }
-        AjustesAudio.listaQueSuena?.takeIf { AjustesAudio.sonidoDeLista.tempo != null }?.let {
-            Text(
-                "Suena la lista «${tituloDeLista(it)}», que tiene su propia velocidad y tono: lo que muevas aquí se guarda en ella.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp)
-            )
-        }
-        ControlesVelocidadTono(ajuste, bloqueado, cambiar)
-    }
-}
-
-// También en Editar lista, para la velocidad y el tono de una lista
-@Composable
-internal fun ControlesVelocidadTono(ajuste: AjusteTempo, bloqueado: Boolean, cambiar: (AjusteTempo) -> Unit) {
-    val predefinidas = listOf(0.75f, 1f, 1.25f, 1.5f)
-    Box {
-        Column(Modifier.graphicsLayer { alpha = if (bloqueado) 0.38f else 1f }) {
-
-            // ----- Velocidad -----
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(colorTarjeta())
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Velocidad", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    ValorEnPastilla(textoVelocidad(ajuste.velocidad))
-                }
-                Spacer(Modifier.height(8.dp))
-                Slider(
-                    value = ajuste.velocidad,
-                    onValueChange = {
-                        val v = (it * 20).roundToInt() / 20f
-                        if (v != ajuste.velocidad) cambiar(ajuste.copy(velocidad = v))
-                    },
-                    valueRange = VELOCIDAD_MINIMA..VELOCIDAD_MAXIMA,
-                    steps = 29 // de 0.05 en 0.05
-                )
-                Spacer(Modifier.height(8.dp))
-                GrupoConectado(
-                    opciones = predefinidas.map { textoVelocidad(it) },
-                    seleccion = predefinidas.indexOfFirst { kotlin.math.abs(it - ajuste.velocidad) < 0.01f },
-                    onSeleccion = { cambiar(ajuste.copy(velocidad = predefinidas[it])) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            // ----- Mantener tono + Tono (grupo de dos tarjetas) -----
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(formaEnGrupo(0, 2))
-                        .background(colorTarjeta())
-                        .alternable(ajuste.mantenerTono) { cambiar(ajuste.copy(mantenerTono = it)) }
-                        .padding(horizontal = 20.dp, vertical = 18.dp)
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Mantener tono", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            "Apagado, el tono sigue a la velocidad, como un disco tocado más rápido o más lento",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Interruptor(ajuste.mantenerTono, null)
-                }
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(formaEnGrupo(1, 2))
-                        .background(colorTarjeta())
-                        .padding(horizontal = 20.dp, vertical = 18.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Tono", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                        ValorEnPastilla(textoTono(ajuste.semitonos))
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Slider(
-                        value = ajuste.semitonos,
-                        onValueChange = {
-                            val s = it.roundToInt().toFloat()
-                            if (s != ajuste.semitonos) cambiar(ajuste.copy(semitonos = s))
-                        },
-                        valueRange = -SEMITONOS_MAXIMO.toFloat()..SEMITONOS_MAXIMO.toFloat(),
-                        steps = 2 * SEMITONOS_MAXIMO - 1
-                    )
-                }
-            }
-
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(
-                    enabled = ajuste != AjusteTempo(),
-                    onClick = { cambiar(AjusteTempo()) }
-                ) {
-                    Icon(painterResource(R.drawable.ic_restablecer), null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Restablecer")
-                }
-            }
-        }
-        if (bloqueado) Box(
-            Modifier
-                .matchParentSize()
-                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
-        )
-    }
-}
-
 // ---------- Fila de reproducción ("A continuación") ----------
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HojaFila(
+fun ContenidoDeFila(
     estado: EstadoReproductor,
     acciones: AccionesReproductor,
     canciones: List<Cancion>,
-    porId: Map<Long, Cancion>,   // Índice de la biblioteca (del repositorio: no se reconstruye al abrir la hoja)
+    porId: Map<Long, Cancion>,   // Índice de la biblioteca (del repositorio: no se reconstruye al abrir la fila)
     onAnadirALista: (List<Cancion>) -> Unit,
-    onCerrar: () -> Unit
+    onElegirRepeticion: () -> Unit,
+    modifier: Modifier
 ) {
     val cola = estado.cola
-    var eligiendoRepeticion by remember { mutableStateOf(false) }
-    if (eligiendoRepeticion) HojaRepeticion(estado.repeticion, acciones.cambiarRepeticion) { eligiendoRepeticion = false }
     val densidad = LocalDensity.current
     val altoFila = 76.dp
     val altoFilaPx = with(densidad) { (altoFila + 3.dp).toPx() }
@@ -608,111 +297,108 @@ fun HojaFila(
     fun destinoDe(i: Int) = (i + (desplazamiento / altoFilaPx).roundToInt()).coerceIn(lugaresAlArrastrar(i, estado.indiceCola, estado.bloqueadas, cola.size))
     val destino = arrastrada?.let(::destinoDe)
 
-    // La fila trae su propia lista desplazable: ocupa lo que quede dentro del tope de la solapa
-    Solapa(onCerrar, desplazable = false) {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            EncabezadoFila(estado, acciones, onGuardar = { onAnadirALista(cola.mapNotNull { porId[it] }) }, onElegirRepeticion = { eligiendoRepeticion = true })
-            FilledTonalButton(onClick = { acciones.mezclar(canciones) }, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                Icon(painterResource(R.drawable.ic_shuffle), null, Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Mezclar la biblioteca", style = MaterialTheme.typography.titleSmall)
-            }
-            Spacer(Modifier.height(12.dp))
+    Column(modifier) {
+        EncabezadoFila(estado, acciones, onGuardar = { onAnadirALista(cola.mapNotNull { porId[it] }) }, onElegirRepeticion = onElegirRepeticion)
+        FilledTonalButton(onClick = { acciones.mezclar(canciones) }, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            Icon(painterResource(R.drawable.ic_shuffle), null, Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Mezclar la biblioteca", style = MaterialTheme.typography.titleSmall)
+        }
+        Spacer(Modifier.height(12.dp))
 
-            LazyColumn(
-                state = estadoLista,
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-                contentPadding = WindowInsets.navigationBars.asPaddingValues(),
-                modifier = Modifier.weight(1f, fill = false)
-            ) {
-                itemsIndexed(cola, key = { i, _ -> claves[i] }) { i, id ->
-                    val c = porId[id]
-                    val actual = i == estado.indiceCola
-                    val desde = arrastrada
-                    val esArrastrada = desde == i
-                    // Las demás filas se hacen a un lado mientras se arrastra una
-                    val corrimiento = when {
-                        desde == null || destino == null || esArrastrada -> 0f
-                        i in (desde + 1)..destino -> -altoFilaPx
-                        i in destino until desde -> altoFilaPx
-                        else -> 0f
+        LazyColumn(
+            state = estadoLista,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+            modifier = Modifier.weight(1f, fill = false)
+        ) {
+            itemsIndexed(cola, key = { i, _ -> claves[i] }) { i, id ->
+                val c = porId[id]
+                val actual = i == estado.indiceCola
+                val desde = arrastrada
+                val esArrastrada = desde == i
+                // Las demás filas se hacen a un lado mientras se arrastra una
+                val corrimiento = when {
+                    desde == null || destino == null || esArrastrada -> 0f
+                    i in (desde + 1)..destino -> -altoFilaPx
+                    i in destino until desde -> altoFilaPx
+                    else -> 0f
+                }
+                val forma = formaDeFila(actual, i, cola.size, grande = esquina(24))
+                val fondo by animateColorAsState(fondoDeFila(actual, seleccionada = false, colorTarjeta()), label = "fondoCola")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .zIndex(if (esArrastrada) 1f else 0f)
+                        .graphicsLayer {
+                            translationY = if (esArrastrada) desplazamiento else corrimiento
+                            shadowElevation = if (esArrastrada) 12f else 0f
+                            shape = forma
+                        }
+                        .fillMaxWidth()
+                        .height(altoFila)
+                        .clip(forma)
+                        .background(fondo)
+                        .clickable { acciones.saltarA(i) }
+                        .padding(start = 16.dp, end = 4.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Caratula(c?.titulo ?: "", tamano = 52.dp, esquinas = 12.dp, id = id, resolucionMax = 144)
+                        if (actual) {
+                            Box(Modifier.size(52.dp).background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(12.dp)))
+                            BarrasEcualizador(animando = estado.reproduciendo, color = Color.White, modifier = Modifier.size(20.dp))
+                        }
                     }
-                    val forma = formaDeFila(actual, i, cola.size, grande = esquina(24))
-                    val fondo by animateColorAsState(fondoDeFila(actual, seleccionada = false, colorTarjeta()), label = "fondoCola")
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .zIndex(if (esArrastrada) 1f else 0f)
-                            .graphicsLayer {
-                                translationY = if (esArrastrada) desplazamiento else corrimiento
-                                shadowElevation = if (esArrastrada) 12f else 0f
-                                shape = forma
-                            }
-                            .fillMaxWidth()
-                            .height(altoFila)
-                            .clip(forma)
-                            .background(fondo)
-                            .clickable { acciones.saltarA(i) }
-                            .padding(start = 16.dp, end = 4.dp)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            c?.titulo ?: "Pista desconocida",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (actual) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (actual) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            c?.artista ?: "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        EtiquetaDeRed(listOf(id))
+                    }
+                    if (i in estado.indiceCola + 1..estado.indiceCola + estado.bloqueadas) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        Icon(painterResource(R.drawable.ic_lock), "Bloqueada", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else Box(
+                        Modifier
+                            .size(48.dp)
+                            .pointerInput(i, cola.size) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        arrastrada = i
+                                        desplazamiento = 0f
+                                    },
+                                    onDrag = { cambio, d ->
+                                        cambio.consume()
+                                        desplazamiento += d.y
+                                    },
+                                    onDragEnd = {
+                                        val inicio = arrastrada
+                                        val fin = inicio?.let(::destinoDe)
+                                        if (inicio != null && fin != null && inicio != fin) acciones.moverEnCola(inicio, fin)
+                                        arrastrada = null
+                                        desplazamiento = 0f
+                                    },
+                                    onDragCancel = {
+                                        arrastrada = null
+                                        desplazamiento = 0f
+                                    }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Caratula(c?.titulo ?: "", tamano = 52.dp, esquinas = 12.dp, id = id, resolucionMax = 144)
-                            if (actual) {
-                                Box(Modifier.size(52.dp).background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(12.dp)))
-                                BarrasEcualizador(animando = estado.reproduciendo, color = Color.White, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                c?.titulo ?: "Pista desconocida",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = if (actual) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (actual) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                c?.artista ?: "",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            EtiquetaDeRed(listOf(id))
-                        }
-                        if (i in estado.indiceCola + 1..estado.indiceCola + estado.bloqueadas) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            Icon(painterResource(R.drawable.ic_lock), "Bloqueada", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else Box(
-                            Modifier
-                                .size(48.dp)
-                                .pointerInput(i, cola.size) {
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            arrastrada = i
-                                            desplazamiento = 0f
-                                        },
-                                        onDrag = { cambio, d ->
-                                            cambio.consume()
-                                            desplazamiento += d.y
-                                        },
-                                        onDragEnd = {
-                                            val inicio = arrastrada
-                                            val fin = inicio?.let(::destinoDe)
-                                            if (inicio != null && fin != null && inicio != fin) acciones.moverEnCola(inicio, fin)
-                                            arrastrada = null
-                                            desplazamiento = 0f
-                                        },
-                                        onDragCancel = {
-                                            arrastrada = null
-                                            desplazamiento = 0f
-                                        }
-                                    )
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(painterResource(R.drawable.ic_drag), "Arrastrar para reordenar", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        Icon(painterResource(R.drawable.ic_drag), "Arrastrar para reordenar", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -786,29 +472,9 @@ private var avisoBreve: Toast? = null
 // Al mantener el botón: los seis, con lo que hace cada uno
 @Composable
 fun HojaRepeticion(actual: ModoRepeticion, onElegir: (ModoRepeticion) -> Unit, onCerrar: () -> Unit) {
-    HojaConTitulo("Repetición", onCerrar = onCerrar, completa = true) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            ModoRepeticion.entries.forEachIndexed { i, m ->
-                val elegido = m == actual
-                val color = if (elegido) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(formaEnGrupo(i, ModoRepeticion.entries.size))
-                        .background(if (elegido) MaterialTheme.colorScheme.primaryContainer else colorTarjeta())
-                        .selectable(selected = elegido, role = androidx.compose.ui.semantics.Role.RadioButton) { onElegir(m); onCerrar() }
-                        .padding(horizontal = 18.dp, vertical = 13.dp)
-                ) {
-                    Icon(painterResource(m.icono), null, tint = color, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.width(18.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(m.titulo, style = MaterialTheme.typography.titleMedium, color = color)
-                        Text(m.detalle, style = MaterialTheme.typography.bodySmall, color = if (elegido) color else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (elegido) Icon(painterResource(R.drawable.ic_check), null, tint = color, modifier = Modifier.size(22.dp))
-                }
-            }
+    HojaConTitulo("Al terminar", onCerrar = onCerrar, completa = true) {
+        GrupoDeFilas(arriba = 0.dp, lados = 0.dp) {
+            ModoRepeticion.entries.forEach { m -> fila(m) { FilaElegible(m.titulo, m.detalle, m == actual, m.icono) { onElegir(m); onCerrar() } } }
         }
     }
 }
@@ -830,17 +496,6 @@ fun compartirArchivo(context: Context, cancion: Cancion) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "Compartir \"${cancion.titulo}\""))
-}
-
-// La letra como texto, para pegarla o mandarla. La misma que se ve en el reproductor; si no hay, se dice
-suspend fun compartirLetra(context: Context, cancion: Cancion) {
-    val texto = (letraRecordada(cancion.id) ?: buscarLetra(context, cancion))?.let { textoParaCompartir(cancion.titulo, cancion.artista, it) }
-    if (texto == null) {
-        android.widget.Toast.makeText(context, "No se encontró la letra de esta canción", android.widget.Toast.LENGTH_SHORT).show()
-        return
-    }
-    val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto).putExtra(Intent.EXTRA_SUBJECT, cancion.titulo)
-    context.startActivity(Intent.createChooser(intent, "Compartir la letra de «${cancion.titulo}»"))
 }
 
 // ---------- Claves de la fila de reproducción ----------

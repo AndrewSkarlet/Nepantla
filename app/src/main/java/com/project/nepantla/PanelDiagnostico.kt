@@ -7,7 +7,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.content.ContentUris
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -22,10 +24,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -41,14 +48,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// ---------- Panel «Diagnóstico de reproducción» ----------
+// ---------- Hoja «Cadena de audio» (antes, «Diagnóstico de reproducción») ----------
 //
-// Se abre al tocar la etiqueta de formato. Muestra lo que informa el motor activo
-// (Nepantla Core) y, si se activó en Nepantla Depuración, permite grabar una sesión.
+// Se abre al tocar la etiqueta de formato. Muestra por dónde pasa la canción según el motor activo
+// (Nepantla Core; los pasos se arman en CadenaDeAudio.kt) y, si se activó en Nepantla Depuración, permite grabar una sesión.
 // Mientras está abierto se actualiza una vez por segundo; cerrado, no consulta nada.
 
 private val RojoGrabar = Color(0xFFD32F2F)
-private const val NO_DISPONIBLE = "No disponible"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,7 +78,8 @@ fun HojaDiagnostico(onCerrar: () -> Unit) {
             runCatching { DetectorSalida.detectar(context) }
         }
     }
-    HojaConTitulo("Diagnóstico de reproducción", onCerrar = onCerrar, abajo = 12.dp) {
+    val hay = instantanea?.let(::haySonido) == true
+    HojaConTitulo("Cadena de audio", if (hay) "Toca un paso para ver sus detalles" else null, onCerrar = onCerrar, abajo = 12.dp) {
         // Grabar se activa en Ajustes › Nepantla Depuración
         if (Depuracion.grabacion) {
             TarjetaGrabacion(onHistorial = { verHistorial = true })
@@ -83,69 +90,20 @@ fun HojaDiagnostico(onCerrar: () -> Unit) {
         if (i == null) {
             Text("Leyendo…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            val dec = i.optJSONObject("decodificador")
-            val mot = i.optJSONObject("motor")
-            val rem = i.optJSONObject("remuestreador")
-            val sal = i.optJSONObject("salida")
-            BloqueDiagnostico("Decodificador", listOf(
-                "Nombre" to texto(dec, "nombre"),
-                "Versión" to texto(dec, "version"),
-                "Códec" to texto(dec, "codec"),
-                "Formato PCM" to texto(dec, "formato_pcm")
-            ))
-            BloqueDiagnostico("Motor", listOf(
-                "Nombre" to texto(mot, "nombre"),
-                "Versión" to texto(mot, "version"),
-                "Versión de la interfaz" to texto(mot, "version_interfaz"),
-                "Commit" to texto(mot, "commit")
-            ))
-            BloqueDiagnostico("Remuestreador", listOf(
-                "Solicitado" to texto(rem, "solicitado"),
-                "Activo" to siNo(rem, "activo"),
-                "Algoritmo" to texto(rem, "algoritmo"),
-                "Calidad" to texto(rem, "calidad"),
-                "Fase" to texto(rem, "fase"),
-                "Filtro empinado" to siNo(rem, "filtro_empinado"),
-                "Entrada" to hz(rem, "entrada_hz"),
-                "Salida" to hz(rem, "salida_hz"),
-                "Motor interno" to texto(rem, "motor_interno")
-            ), nota = rem?.textoONulo("nota"))
-            BloqueDiagnostico("Salida", listOf(
-                "Backend" to texto(sal, "backend"),
-                "Dispositivo" to texto(sal, "dispositivo"),
-                "Frecuencia solicitada" to hz(sal, "frecuencia_solicitada_hz"),
-                "Frecuencia aceptada" to hz(sal, "frecuencia_aceptada_hz"),
-                "Formato solicitado" to texto(sal, "formato_solicitado"),
-                "Formato aceptado" to texto(sal, "formato_aceptado"),
-                "Canales" to texto(sal, "canales"),
-                "Compartido o exclusivo" to texto(sal, "modo"),
-                "Ráfaga" to texto(sal, "rafaga_frames", " frames"),
-                "Capacidad del búfer" to texto(sal, "capacidad_bufer_frames", " frames"),
-                "Latencia (estimación)" to latencia(sal)
-            ))
-            BloqueDiagnostico("Hardware (flujo que suena)", filasHardware(i.optJSONObject("hardware")),
-                nota = "Lo que Android entrega al controlador de audio del dispositivo; lo que recibe el DAC no se puede leer. Desde Android 14.")
-            BloqueDiagnostico("Hardware (sondeo)", filasHardware(i.optJSONObject("hardware_sondeo")),
-                nota = "Un flujo aparte que se abre al cambiar de dispositivo: puede ir por otro mezclador.")
-            BloqueDiagnostico("Perfil de la salida", filasPerfilSalida(i.optJSONObject("perfil_salida")),
-                nota = "Si el flujo y el sondeo no coinciden manda el flujo, desde la siguiente vez que se abre la salida.")
-            val tr = i.optJSONObject("transiciones")
-            BloqueDiagnostico("Transición entre pistas", listOf(
-                "Pista siguiente" to when (tr?.textoONulo("siguiente")) {
-                    null -> NO_DISPONIBLE
-                    "LISTA" -> "Preparada" + (tr?.largoONulo("ms_preparacion")?.let { " en $it ms" } ?: "")
-                    "PREPARANDO" -> "Preparando"
-                    "FALLIDA" -> "No se pudo preparar"
-                    else -> "Ninguna"
-                },
-                "Última transición" to (textoUltimaTransicion(tr) ?: NO_DISPONIBLE),
-                "Bit-perfect (sin remuestreo ni EQ)" to siNo(tr, "ultima_bit_perfecta"),
-                "Encoder delay / padding" to when (tr?.textoONulo("metadatos_gapless")) {
-                    null -> NO_DISPONIBLE
-                    "DECLARADOS_POR_EL_CONTENEDOR" -> "${tr?.largoONulo("retardo_codificador_frames") ?: 0} / ${tr?.largoONulo("relleno_codificador_frames") ?: 0} frames (se recortan)"
-                    else -> "El archivo no los declara"
-                }
-            ))
+            if (!hay) Text(
+                "No hay nada sonando. Pon una canción para ver por dónde pasa.", Modifier.padding(start = 6.dp, end = 6.dp, bottom = 14.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            val pasos = pasosDeCadena(i)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(esquina(24))).background(colorTarjeta()).padding(vertical = 6.dp)) {
+                pasos.forEachIndexed { n, p -> key(p.clave) { FilaDePaso(p, primero = n == 0, ultimo = n == pasos.lastIndex) } }
+            }
+            if (llegaIntacta(i) == true) Text(
+                "Nada cambia la música: el DAC la recibe tal como está en el archivo.", Modifier.padding(start = 6.dp, end = 6.dp, top = 12.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.height(12.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(esquina(24))).background(colorTarjeta())) { FilaDePaso(masDatosDeCadena(i), primero = true, ultimo = true, conPunto = false) }
         }
     }
     if (verHistorial) HistorialDiagnostico(onCerrar = { verHistorial = false })
@@ -252,49 +210,53 @@ fun tiempoGrabacion(): String {
     return "%02d:%02d".format(s / 60, s % 60)
 }
 
+// Un paso: su punto en la línea, el nombre y un solo dato. Al tocarlo se abre lo técnico ahí mismo
 @Composable
-private fun BloqueDiagnostico(titulo: String, filas: List<Pair<String, String>>, nota: String? = null) {
-    Text(titulo, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 6.dp))
+private fun FilaDePaso(p: PasoDeCadena, primero: Boolean, ultimo: Boolean, conPunto: Boolean = true) {
+    val c = MaterialTheme.colorScheme
+    var abierto by rememberSaveable { mutableStateOf(false) }
+    val seAbre = p.detalles.isNotEmpty()
+    val giro by animateFloatAsState(if (abierto) 180f else 0f, label = "flechaDePaso")
+    val apagado = c.onSurfaceVariant
+    val linea = c.outlineVariant
+    val punto = if (p.trabaja) c.primary else apagado
     Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(bottom = 14.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(colorTarjeta())
-            .padding(horizontal = 18.dp, vertical = 12.dp)
-    ) {
-        filas.forEach { (etiqueta, valor) ->
-            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
-                Text(etiqueta, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.45f))
-                Text(
-                    valor,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (valor == NO_DISPONIBLE) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(0.55f)
-                )
+        Modifier.fillMaxWidth()
+            .then(if (seAbre) Modifier.clickable(onClickLabel = if (abierto) "Ocultar los detalles" else "Ver los detalles") { abierto = !abierto } else Modifier)
+            .drawBehind {
+                if (!conPunto) return@drawBehind
+                val x = 28.dp.toPx(); val y = ALTO_DE_PASO.toPx() / 2; val r = 6.dp.toPx(); val aire = r + 4.dp.toPx(); val grueso = 2.dp.toPx()
+                if (!primero) drawLine(linea, Offset(x, 0f), Offset(x, y - aire), grueso)
+                if (!ultimo) drawLine(linea, Offset(x, y + aire), Offset(x, size.height), grueso)
+                if (p.trabaja) drawCircle(punto, r, Offset(x, y)) else drawCircle(punto, r - grueso / 2, Offset(x, y), style = Stroke(grueso))
             }
+            .padding(start = if (conPunto) 50.dp else 18.dp, end = 14.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = ALTO_DE_PASO), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(p.nombre, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = if (p.trabaja) c.onSurface else apagado)
+            Text(p.dato, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = apagado, textAlign = TextAlign.End)
+            if (seAbre) Icon(painterResource(R.drawable.ic_expand_more), null, Modifier.size(20.dp).rotate(giro), tint = apagado)
+            else Spacer(Modifier.width(20.dp))
         }
-        nota?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+        AnimatedVisibility(abierto && seAbre) {
+            Column(Modifier.padding(bottom = 12.dp)) { p.detalles.forEach { DetallesTecnicos(it) } }
         }
     }
 }
 
-// ---------- Formato de valores (null = «No disponible», nunca 0) ----------
+private val ALTO_DE_PASO = 52.dp
 
-private fun texto(o: JSONObject?, clave: String, unidad: String = ""): String =
-    if (o == null || o.isNull(clave)) NO_DISPONIBLE else o.opt(clave)?.toString() + unidad
-
-private fun siNo(o: JSONObject?, clave: String): String =
-    if (o == null || o.isNull(clave)) NO_DISPONIBLE else if (o.optBoolean(clave)) "Sí" else "No"
-
-private fun hz(o: JSONObject?, clave: String): String =
-    o?.largoONulo(clave)?.takeIf { it > 0 }?.let { "${textoKhz(it.toInt())} ($it Hz)" } ?: NO_DISPONIBLE
-
-private fun latencia(o: JSONObject?): String =
-    o?.decimalONulo("latencia_estimada_ms")?.let { String.format(Locale.US, "≈ %.1f ms", it) } ?: NO_DISPONIBLE
+@Composable
+private fun DetallesTecnicos(b: BloqueTecnico) {
+    b.titulo?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)) }
+    b.filas.forEach { (etiqueta, valor) ->
+        Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+            Text(etiqueta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.45f))
+            Text(valor, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(0.55f))
+        }
+    }
+    b.nota?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
+}
 
 // ---------- Historial propio del diagnóstico ----------
 
@@ -305,41 +267,20 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
     val archivos = remember(version) { DiagnosticoReproduccion.listar(context) }
     var exportando by remember { mutableStateOf<File?>(null) }
     var confirmarBorrado by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onCerrar,
-        title = { BarrasDeHoja(ajustarBordes = false); Text("Historial de diagnósticos") },
-        text = {
-            if (archivos.isEmpty()) {
-                Text("Aún no hay grabaciones. Se graban desde Nepantla Depuración.")
-            } else Column(Modifier.verticalScroll(rememberScrollState())) {
+    HojaConTitulo("Sesiones guardadas", if (archivos.isEmpty()) "Aún no hay. Se graban desde Nepantla Depuración" else "Toca una para compartirla", onCerrar = onCerrar, completa = true) {
+        if (archivos.isNotEmpty()) {
+            GrupoDeFilas(arriba = 0.dp, lados = 0.dp) {
                 archivos.forEach { archivo ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { exportando = archivo }
-                            .padding(vertical = 8.dp)
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(fechaDe(archivo), style = MaterialTheme.typography.bodyLarge)
-                            Text("${archivo.length() / 1024} KB", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    fila(archivo.name) {
+                        FilaAjuste(fechaDe(archivo), "${archivo.length() / 1024} KB", icono = R.drawable.ic_stats, onClick = { exportando = archivo }) {
+                            IconButton({ DiagnosticoReproduccion.borrar(archivo) }) { Icon(painterResource(R.drawable.ic_delete), "Borrar la del ${fechaDe(archivo)}", tint = MaterialTheme.colorScheme.error) }
                         }
-                        TextButton(onClick = { exportando = archivo }) { Text("Exportar") }
-                        TextButton(onClick = { DiagnosticoReproduccion.borrar(archivo) }) { Text("Borrar", color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onCerrar) { Text("Listo") } },
-        dismissButton = {
-            if (archivos.isNotEmpty()) TextButton(onClick = { confirmarBorrado = true }) {
-                Icon(painterResource(R.drawable.ic_delete), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.width(6.dp))
-                Text("Borrar todo", color = MaterialTheme.colorScheme.error)
-            }
+            BotonReiniciar("Borrar todas") { confirmarBorrado = true }
         }
-    )
+    }
     if (confirmarBorrado) {
         DialogoPregunta(
             "¿Borrar todos los diagnósticos?", "Se borran los informes guardados. No se puede deshacer.",

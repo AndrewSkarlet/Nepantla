@@ -59,14 +59,15 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
     "nepantla_biblioteca" to deTipo(TipoAjuste.TEXTO, "orden_albumes", "orden_canciones", "orden_artistas") +
         deTipo(TipoAjuste.ENTERO, "col_albumes", "col_canciones", "col_artistas"),
     "nepantla_artistas" to deTipo(TipoAjuste.SI_NO, "portadasDeAlbum"),
-    "nepantla_carpetas" to deTipo(TipoAjuste.SI_NO, "omitir_grabaciones"),
+    "nepantla_carpetas" to deTipo(TipoAjuste.SI_NO, "omitir_grabaciones", "portada_de_carpeta"),
     "nepantla_analisis" to deTipo(TipoAjuste.SI_NO, "solo_cargando"),
-    "nepantla_radio" to deTipo(TipoAjuste.TEXTO, "estaciones"),
-    COLECCIONES_NEP to deTipo(TipoAjuste.CONJUNTO, "favoritos", "listas_avanzadas") + deTipo(TipoAjuste.TEXTO, "listas", "ordenes", "sonido_listas"),
+    "nepantla_radio" to deTipo(TipoAjuste.TEXTO, "estaciones", "escuchadas") + deTipo(TipoAjuste.SI_NO, "directorio") + deTipo(TipoAjuste.ENTERO, "integradas"),
+    COLECCIONES_NEP to deTipo(TipoAjuste.CONJUNTO, "favoritos", "no_gustan", "listas_avanzadas") +
+        deTipo(TipoAjuste.TEXTO, "listas", "ordenes", "sonido_listas", "puntuar", "estrellas", "tempo_canciones"),
     // Las claves que acaban en «*» llevan detrás un id o un mes
     HISTORIAL_NEP to deTipo(TipoAjuste.TEXTO, "recientes", "mes_*") + deTipo(TipoAjuste.ENTERO, "veces_*"),
     CORRECCIONES_NEP to deTipo(TipoAjuste.TEXTO, "*"),
-    AUDIOLIBROS_NEP to deTipo(TipoAjuste.CONJUNTO, "marcados", "quitados")
+    AUDIOLIBROS_NEP to deTipo(TipoAjuste.CONJUNTO, "marcados", "quitados") + deTipo(TipoAjuste.TEXTO, LibrosEnCurso.CLAVE_PUNTOS, LibrosEnCurso.CLAVE_MARCAS)
 )
 
 // Lo que se queda fuera, y por qué
@@ -79,13 +80,16 @@ val AJUSTES_FUERA: Map<String, String> = mapOf(
     "nepantla_artistas/datosMoviles" to "va con MusicBrainz",
     "nepantla_artistas/fotosDeInternet" to "sale a internet: se acepta en cada teléfono",
     "nepantla_carpetas/arboles" to "el permiso de Android no se puede pasar",
+    "nepantla_audiolibros/carpetas" to "el permiso de Android no se puede pasar",
     "nepantla_carpetas/solo_estas" to "sin sus carpetas, la biblioteca saldría vacía",
     "nepantla_analisis/activo" to "analizar gasta batería: se empieza a mano",
     "nepantla_temas/fuente_pruebas" to "cuántas veces no abrió la app con una fuente, en este teléfono",
+    "nepantla_respaldo/*" to "la carpeta del respaldo automático es de este teléfono",
     "nepantla_red/*" to "la llave de los teléfonos emparejados no sale del teléfono",
     "nepantla_depuracion/*" to "diagnóstico",
     "nepantla_consumo/*" to "diagnóstico",
-    "nepantla_privacidad/*" to "los nombres Bluetooth que se quitan de los informes"
+    "nepantla_privacidad/*" to "los nombres Bluetooth que se quitan de los informes",
+    "nepantla_widget/*" to "lo último que sonó en este teléfono: solo es para dibujar el widget"
 )
 
 internal const val COLECCIONES_NEP = "nepantla_colecciones"
@@ -217,7 +221,9 @@ fun emparejar(
 // Los ids de canciones que aparecen en lo guardado
 fun idsEnAjustes(a: AjustesGuardados): Set<Long> = buildSet {
     val c = a[COLECCIONES_NEP].orEmpty()
-    (c["favoritos"] as? Set<*>)?.forEach { (it as? String)?.toLongOrNull()?.let(::add) }
+    listOf("favoritos", "no_gustan").forEach { k -> (c[k] as? Set<*>)?.forEach { (it as? String)?.toLongOrNull()?.let(::add) } }
+    addAll(leerEstrellas(c["estrellas"] as? String).keys)
+    addAll(leerTempos(c["tempo_canciones"] as? String).keys)
     leerListas(c["listas"] as? String).values.forEach(::addAll)
     for ((k, v) in a[HISTORIAL_NEP].orEmpty()) when {
         k == "recientes" -> (v as String).split(',').forEach { t -> t.toLongOrNull()?.let(::add) }
@@ -225,7 +231,10 @@ fun idsEnAjustes(a: AjustesGuardados): Set<Long> = buildSet {
         k.startsWith("mes_") -> addAll(Historial.leerMes(v as String).keys)
     }
     a[CORRECCIONES_NEP].orEmpty().keys.forEach { k -> k.toLongOrNull()?.let(::add) }
-    a[AUDIOLIBROS_NEP].orEmpty().values.forEach { v -> (v as? Set<*>)?.forEach { (it as? String)?.toLongOrNull()?.let(::add) } }
+    val libros = a[AUDIOLIBROS_NEP].orEmpty()
+    libros.values.forEach { v -> (v as? Set<*>)?.forEach { (it as? String)?.toLongOrNull()?.let(::add) } }
+    addAll(leerPuntos(libros[LibrosEnCurso.CLAVE_PUNTOS] as? String).keys)
+    addAll(leerMarcasDeLibro(libros[LibrosEnCurso.CLAVE_MARCAS] as? String).keys)
 }
 
 internal fun leerListas(texto: String?): Map<String, List<Long>> = runCatching {
@@ -243,7 +252,9 @@ fun conIdsDeAqui(a: AjustesGuardados, id: (Long) -> Long?): AjustesGuardados = a
     when (archivo) {
         COLECCIONES_NEP -> valores.mapValues { (k, v) ->
             when (k) {
-                "favoritos" -> conjunto(v)
+                "favoritos", "no_gustan" -> conjunto(v)
+                "estrellas" -> escribirEstrellas(leerEstrellas(v as String).entries.mapNotNull { (i, n) -> id(i)?.let { it to n } }.toMap())
+                "tempo_canciones" -> escribirTempos(leerTempos(v as String).entries.mapNotNull { (i, t) -> id(i)?.let { it to t } }.toMap())
                 "listas" -> escribirListas(leerListas(v as String).mapValues { (_, l) -> l.mapNotNull(id).distinct() })
                 else -> v
             }
@@ -257,7 +268,13 @@ fun conIdsDeAqui(a: AjustesGuardados, id: (Long) -> Long?): AjustesGuardados = a
             }
         }
         CORRECCIONES_NEP -> valores.entries.mapNotNull { (k, v) -> k.toLongOrNull()?.let(id)?.let { "$it" to v } }.toMap()
-        AUDIOLIBROS_NEP -> valores.mapValues { (_, v) -> conjunto(v) }
+        AUDIOLIBROS_NEP -> valores.mapValues { (k, v) ->
+            when (k) {
+                LibrosEnCurso.CLAVE_PUNTOS -> escribirPuntos(leerPuntos(v as String).entries.mapNotNull { (i, p) -> id(i)?.let { it to p } }.toMap())
+                LibrosEnCurso.CLAVE_MARCAS -> escribirMarcasDeLibro(leerMarcasDeLibro(v as String).entries.mapNotNull { (i, m) -> id(i)?.let { it to m } }.toMap())
+                else -> conjunto(v)
+            }
+        }
         else -> valores
     }
 }

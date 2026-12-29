@@ -103,6 +103,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- El respaldo automático, si se enciende -->
+        <service
+            android:name=".TrabajoRespaldo"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Conectar teléfonos: solo mientras está encendido -->
         <service
             android:name=".red.ServicioRed"
@@ -124,6 +130,19 @@
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
+        </receiver>
+
+        <!-- El widget de la pantalla de inicio. Android le avisa aunque no esté exportado, y así otra app no puede mandarle órdenes -->
+        <receiver
+            android:name=".WidgetNepantla"
+            android:label="Nepantla"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_nepantla" />
         </receiver>
 
         <!-- Por aquí Shizuku se da a conocer a la app (AvisoDac). El permiso lo tienen el sistema y adb, no otras apps -->

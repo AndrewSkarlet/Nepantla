@@ -264,7 +264,7 @@ fun PantallaArtista(
                         FilaDeArtista(fondo) {
                             FilaCancionAgrupada(
                                 c, posicion = i, total = populares.canciones.size, numero = i + 1, colorFondo = colorFila,
-                                favorito = colecciones.esFavorito(c.id),
+                                favorito = colecciones.esFavorito(c.id), estrellas = colecciones.estrellasEnFila(c.id),
                                 seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                                 onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(populares.canciones, i) },
                                 onMantener = { seleccion.mantener(claveCancion(c)) },
@@ -329,11 +329,11 @@ fun PantallaArtista(
                 Spacer(Modifier.weight(1f))
                 Box {
                     BotonCirculoAlbum(R.drawable.ic_more, "Más opciones") { menuAbierto = true }
-                    // El mismo menú flotante del álbum
-                    MenuFlotante(menuAbierto, { menuAbierto = false }) {
-                        @Composable
-                        fun opcion(texto: String, icono: Int, peligro: Boolean = false, hacer: () -> Unit) =
-                            ItemMenuFlotante(texto, icono, peligro) { menuAbierto = false; hacer() }
+                    // La misma hoja del álbum
+                    if (menuAbierto) HojaConTitulo(artista.nombre, textoPistas(paraReproducir.size), onCerrar = { menuAbierto = false }, completa = true) {
+                        GrupoTarjetas(buildList {
+                        fun opcion(texto: String, icono: Int, hacer: () -> Unit) =
+                            add(TarjetaOpcion(texto, icono, iconoFinal = null) { menuAbierto = false; hacer() })
                         opcion("Reproducir siguiente", R.drawable.ic_play_next) {
                             acciones.reproducirSiguiente(paraReproducir)
                             Toast.makeText(context, acciones.avisoDeSiguiente(varias = true), Toast.LENGTH_SHORT).show()
@@ -342,17 +342,16 @@ fun PantallaArtista(
                             acciones.agregarAFila(paraReproducir)
                             Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
                         }
-                        SeparadorMenu()
-                        opcion("Agregar a la lista", R.drawable.ic_playlist_add) { anadiendo = true }
-                        SeparadorMenu()
+                        opcion("Agregar a una lista", R.drawable.ic_playlist_add) { anadiendo = true }
                         opcion("Cambiar imagen", R.drawable.ic_edit) {
                             elegirImagen.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }
                         if (artista.id in ImagenesArtistaPropias.ids) {
-                            opcion("Quitar imagen personalizada", R.drawable.ic_delete, peligro = true) {
+                            opcion("Quitar imagen personalizada", R.drawable.ic_delete) {
                                 ImagenesArtistaPropias.quitar(context, artista.id)
                             }
                         }
+                        }, separacion = 2.dp)
                     }
                 }
             }
@@ -396,7 +395,7 @@ fun PantallaCancionesDeArtista(
         itemsIndexed(todas, key = { _, c -> c.id }) { i, c ->
             FilaCancionAgrupada(
                 c, posicion = i, total = todas.size, numero = i + 1,
-                favorito = colecciones.esFavorito(c.id),
+                favorito = colecciones.esFavorito(c.id), estrellas = colecciones.estrellasEnFila(c.id),
                 seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                 onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(todas, i) },
                 onMantener = { seleccion.mantener(claveCancion(c)) },

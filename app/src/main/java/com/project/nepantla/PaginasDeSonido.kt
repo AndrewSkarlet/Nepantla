@@ -1,13 +1,12 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.produceState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Slider
 import androidx.compose.material3.HorizontalDivider
@@ -38,10 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-// ---------- Ajustes › Audio y salida (Interfaz 1.2.0 #17) ----------
+// ---------- Las páginas de Sonido ----------
 //
-// Simple: tres estilos y lo básico. A tu gusto: el remuestreador y su nivel. Avanzado (se activa en el inicio de Ajustes):
-// todo. Los textos salen de la cadena REAL que reporta el motor. Todo cambio se oye ya (reaplicarConfiguracion, agrupado).
+// Lo que solo se ve en Avanzado se enciende en Ajustes › Opciones avanzadas. Los textos salen de la cadena REAL que reporta el motor. Todo cambio se oye ya (reaplicarConfiguracion, agrupado).
 
 // Lo detectado de la salida (del caché del detector; se vuelve a leer al cambiar de dispositivo)
 private class SalidaDetectada(val mezcladorHz: Int?, val formato: FormatoHardware, val nombre: String?)
@@ -63,106 +61,114 @@ private fun rememberSalidaDetectada(perfil: PerfilAudio?): SalidaDetectada {
     return salida
 }
 
-@Composable
-fun AjustesAudioPestana() {
-    val contexto = LocalContext.current
-    val avanzado = AjustesAudio.modoAudio == ModoAudio.AVANZADO
-    val perfil = remember { PerfilesAudio.delDispositivo(contexto) }
-    val salida = rememberSalidaDetectada(perfil)
-    // Al entrar: en Simple, salvo que lo puesto no sea ninguno de los estilos
-    var aTuGusto by rememberSaveable { mutableStateOf(EstiloSonido.de(AjustesAudio.remuestreo) == null) }
-    var reiniciando by remember { mutableStateOf(false) }
-    val simple = !avanzado && !aTuGusto
+private val avanzado: Boolean get() = AjustesAudio.modoAudio == ModoAudio.AVANZADO
 
-    if (!avanzado) GrupoConectado(
-        listOf("Simple", "A tu gusto"), if (aTuGusto) 1 else 0, { aTuGusto = it == 1 }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-    )
-    Ajolote(simple, avanzado, salida)
-    if (!MotorNepantla.disponible) {
-        TarjetaFuncion("Motor no disponible") { Text("Nepantla Core no se pudo cargar en este teléfono, así que no puede reproducir música.") }
-        return
+@Composable
+internal fun PaginaEstilo() {
+    val puesto = EstiloSonido.de(AjustesAudio.remuestreo)
+    GrupoDeFilas {
+        EstiloSonido.entries.forEach { e ->
+            fila(e) {
+                FilaElegible(e.titulo, e.ayuda + if (e == EstiloSonido.EXACTO) " Recomendado." else "", e == puesto, iconoDeEstilo(e)) { AjustesAudio.elegirEstilo(e) }
+            }
+        }
     }
-    SalidasDirectas()
-    if (simple) {
-        Text(
-            "Estás usando el motor nativo de Nepantla para escuchar tu música :)",
-            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()
-                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(28.dp)).padding(horizontal = 18.dp, vertical = 10.dp)
-        )
-        Estilos()
-    } else {
-        FormatoYFrecuencia(salida)
-        Remuestreador(avanzado)
-        if (avanzado) BitsYFrecuencia(perfil, salida.formato)
-        SalidaDelMotor()
-    }
-    if (!avanzado) { CambioDeCancion(conDetalles = !simple); VolumenParejo(simple) }
-    FundidoAlPausar()
-    BalanceYMono()
-    Crossfeed(salida.nombre)
-    if (!simple) CadenaReal(salida)
-    AjustesSalidas()
-    if (!simple) BotonReiniciar(if (avanzado) "Restaurar todo a automático" else "Restablecer a automático") { AjustesAudio.reiniciarSalida() }
-    if (!avanzado) BotonReiniciar("Reiniciar valores a predeterminados") { reiniciando = true }
-    if (reiniciando) DialogoPregunta(
-        "¿Reiniciar los valores de audio?",
-        "Vuelven a los de fábrica el estilo, la salida, el cambio de canción, el volumen parejo, el fundido al pausar, el balance, el mono y lo que muestra el reproductor. El ecualizador y sus efectos no cambian.",
-        "Reiniciar", "Cancelar", peligro = true, onRechazar = { reiniciando = false }
-    ) { reiniciando = false; AjustesAudio.reiniciarAudio(); aTuGusto = false }
+    NotaDeSeccion((if (puesto == null) "Ahora usas lo que elegiste en Detalles técnicos. " else "") + "Si la canción ya viene a la frecuencia de la salida, los tres suenan igual.")
+    NotaDeSeccion("Estás usando el motor nativo de Nepantla para escuchar tu música :)")
+}
+
+private fun iconoDeEstilo(e: EstiloSonido) = when (e) {
+    EstiloSonido.EXACTO -> R.drawable.ic_waveform
+    EstiloSonido.CALIDO -> R.drawable.ic_nota
+    EstiloSonido.FLEXIBLE -> R.drawable.ic_speed
 }
 
 @Composable
-private fun Ajolote(simple: Boolean, avanzado: Boolean, salida: SalidaDetectada) {
+internal fun PaginaVolumenParejo() {
+    VolumenParejo()
+    AjusteFinoDeVolumen(avanzado)
+}
+
+@Composable
+internal fun PaginaCambioDeCancion() {
+    CambioDeCancion()
+    if (avanzado && AjustesAudio.crossfadeS > 0) CurvaDeMezcla()
+    FundidoAlPausar()
+}
+
+@Composable
+internal fun PaginaAudifonos(onMisAudifonos: () -> Unit) {
+    val salida = rememberSalidaDetectada(rememberPerfilDeAudio())
+    BalanceYMono()
+    Crossfeed(salida.nombre)
+    GrupoDeFilas { fila("mis_audifonos") { FilaQueAbre("Mis audífonos", "Un ajuste del ecualizador hecho para tu modelo", R.drawable.ic_headphones, onMisAudifonos) } }
+}
+
+@Composable
+private fun rememberPerfilDeAudio(): PerfilAudio? {
     val contexto = LocalContext.current
-    val estado = LocalEstadoReproductor.current
-    val info by produceState<InfoAudio?>(null, estado?.idActual) { value = estado?.idActual?.let { infoDeAudio(contexto, it) } }
+    return remember { PerfilesAudio.delDispositivo(contexto) }
+}
+
+@Composable
+internal fun PaginaTecnica() {
+    val perfil = rememberPerfilDeAudio()
+    val salida = rememberSalidaDetectada(perfil)
+    var reiniciando by remember { mutableStateOf(false) }
+    Ajolote(salida)
+    FormatoYFrecuencia(salida)
+    // Cada fila dice lo que está puesto; al tocarla se abren sus opciones
+    var abierta by rememberSaveable { mutableStateOf<String?>(null) }
+    val r = if (AjustesAudio.modoAudio == ModoAudio.AUTOMATICO) AjustesAudio.remuestreo else AjustesAudio.remuestreoElegido
+    GrupoDeFilas {
+        fila("bits") { FilaAjuste("Bits del motor", onClick = { abierta = "bits" }) { ValorYFlecha(AjustesAudio.bitsSalida.titulo) } }
+        fila("frecuencia") { FilaAjuste("Frecuencia de muestreo", onClick = { abierta = "frecuencia" }) { ValorYFlecha(textoDeFrecuencia(if (sinRemuestrear()) FRECUENCIA_PISTA else AjustesAudio.frecuenciaSalida)) } }
+        fila("remuestreador") { FilaAjuste("Remuestreador", onClick = { abierta = "remuestreador" }) { ValorYFlecha(resumenDeRemuestreo(r)) } }
+        fila("salida") { FilaAjuste("Salida de Android", onClick = { abierta = "salida" }) { ValorYFlecha(AjustesAudio.backendSalida.titulo) } }
+    }
+    when (abierta) {
+        "bits" -> HojaConTitulo("Bits del motor", onCerrar = { abierta = null }, completa = true) { BitsDelMotor(perfil, salida.formato); Listo { abierta = null } }
+        "frecuencia" -> HojaConTitulo("Frecuencia de muestreo", onCerrar = { abierta = null }, completa = true) { FrecuenciaDelMotor(); Listo { abierta = null } }
+        "remuestreador" -> HojaConTitulo("Remuestreador", "Ajusta la frecuencia a la de tu salida", onCerrar = { abierta = null }, completa = true) { Remuestreador(avanzado); Listo { abierta = null } }
+        "salida" -> HojaConTitulo("Salida de Android", onCerrar = { abierta = null }) { SalidaDelMotor(); Listo { abierta = null } }
+    }
+    if (avanzado) { FilasDelMotor(); MargenAntesDeSaturar() }
+    SeccionDeFilas("Al abrir Nepantla") {
+        fila("recordar-directo") {
+            FilaInterruptor(
+                "Recordar el modo", "Al abrir con el DAC conectado, vuelve a BitPerfect o a BitperfectXMixed, el que hayas dejado. Empieza con el volumen bajo",
+                AjustesAudio.recordarDirecto, icono = R.drawable.ic_usb
+            ) { AjustesAudio.cambiarRecordarDirecto(it) }
+        }
+        // Para los teléfonos con un DAC interno dedicado. Se ve, y todavía no hace nada
+        fila("nativo") { FilaAjuste("Nativo", "Próximamente. Para teléfonos con un DAC interno dedicado", icono = R.drawable.ic_waveform, habilitada = false) }
+    }
+    CadenaReal(salida)
+    BotonTonal("Volver a lo recomendado", Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE)) { AjustesAudio.reiniciarSalida() }
+    BotonReiniciar("Reiniciar todo lo de Sonido") { reiniciando = true }
+    if (reiniciando) DialogoPregunta(
+        "¿Reiniciar los valores de sonido?",
+        "Vuelven a los de fábrica el estilo, la salida, el cambio de canción, el volumen parejo, el fundido al pausar, el balance, el mono y lo que muestra el reproductor. El ecualizador y sus efectos no cambian.",
+        "Reiniciar", "Cancelar", peligro = true, onRechazar = { reiniciando = false }
+    ) { reiniciando = false; AjustesAudio.reiniciarAudio() }
+}
+
+@Composable
+private fun Ajolote(salida: SalidaDetectada) {
     val nombre = salida.nombre ?: RutaSalidaActual.dispositivo
     val pedida = AjustesAudio.frecuenciaSalida
-    val doble = avanzado && UsbDac.exclusivo == null && conversionDoble(pedida, RutaSalidaActual.cadena?.frecuenciaEntregada, salida.mezcladorHz)
+    val doble = UsbDac.exclusivo == null && conversionDoble(pedida, RutaSalidaActual.cadena?.frecuenciaEntregada, salida.mezcladorHz)
     when {
-        estado?.reproduciendo != true -> TarjetaAjolote(AJOLOTE_DORMIDO, "Zzz… pon una canción", "Así veo qué está sonando.", enFila = !simple, anchoDibujo = if (simple) 182.dp else 84.dp)
+        LocalEstadoReproductor.current?.reproduciendo != true -> TarjetaAjolote(AJOLOTE_DORMIDO, "Zzz… pon una canción", "Así veo qué está sonando.", enFila = true, anchoDibujo = 84.dp)
         doble -> TarjetaAjolote(
             AJOLOTE_SORPRENDIDO, "¡Ojo! Se va a convertir dos veces", "Pediste ${textoKhz(pedida)} y la salida usa ${textoKhz(salida.mezcladorHz ?: 0)}.",
             enFila = true, anchoDibujo = 84.dp
         )
         avanzado -> TarjetaAjolote(AJOLOTE_DE_VACACIONES, "¡Tienes el control completo! ¡Buena suerte!", listOfNotNull(nombre, "por ${if (UsbDac.exclusivo != null) "USB directo" else AjustesAudio.backendSalida.titulo}").joinToString(" · "), anchoDibujo = 228.dp)
-        simple -> TarjetaAjolote(
-            AJOLOTE_FELIZ, "Estoy optimizando el audio para aprovechar al máximo la salida",
-            listOfNotNull(textoCalidadSimple(info), nombre).joinToString(" · ").ifEmpty { null }, anchoDibujo = 182.dp
-        )
         else -> TarjetaAjolote(
             AJOLOTE, "Te ayudo con la salida, ¡tú puedes!", "Elige quién convierte la frecuencia y por dónde sale el audio.", enFila = true, anchoDibujo = 84.dp
         )
     }
-}
-
-@Composable
-private fun Estilos() {
-    val c = MaterialTheme.colorScheme
-    val puesto = EstiloSonido.de(AjustesAudio.remuestreo)
-    TituloSeccion("¿Cómo quieres que suene tu música?")
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        EstiloSonido.entries.forEachIndexed { i, e ->
-            val elegido = e == puesto
-            val forma = if (elegido) RoundedCornerShape(34.dp) else formaEnGrupo(i, EstiloSonido.entries.size, interior = 8.dp)
-            val color = if (elegido) c.onPrimary else c.onSurface
-            Column(
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.fillMaxWidth().presionable(onClick = { AjustesAudio.elegirEstilo(e) }, escalaPresion = 0.97f, forma = forma)
-                    .background(if (elegido) c.primary else colorTarjeta(), forma).semantics { selected = elegido; role = Role.RadioButton }
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-            ) {
-                Text(e.titulo, color = color, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(e.ayuda, color = color, style = MaterialTheme.typography.bodyMedium)
-                if (e == EstiloSonido.EXACTO) Text("Recomendado", color = color.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-    Text(
-        (if (puesto == null) "Ahora usas lo que elegiste en «A tu gusto». " else "") + "Si la canción ya viene a la frecuencia de la salida, los tres suenan igual.",
-        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp)
-    )
 }
 
 // Lo que entrega Core, en grande, y lo que se detecta de la salida
@@ -194,7 +200,7 @@ private fun Remuestreador(avanzado: Boolean) {
     val esSoxr = r.tipo == MotorNepantla.TipoRemuestreo.SOXR
     val esSinc = r.tipo == MotorNepantla.TipoRemuestreo.RUBATO_SINC
     val tipos = if (avanzado) REMUESTREADORES_AVANZADO else REMUESTREADORES_REPRODUCTOR
-    TarjetaFuncion(
+    ParteDeHoja(
         "Remuestreador",
         if (r.tipo == MotorNepantla.TipoRemuestreo.NINGUNO) "Core no convierte: la salida sigue la frecuencia de cada canción y Android reconvierte si hace falta" else r.tipo.descripcion
     ) {
@@ -205,7 +211,7 @@ private fun Remuestreador(avanzado: Boolean) {
     if (avanzado && esSoxr) {
         // Las cinco calidades de SoXR, de menos a más
         val todas = MotorNepantla.CalidadSoxr.entries
-        TarjetaFuncion(
+        ParteDeHoja(
             "Calidad",
             when (r.calidad) {
                 MotorNepantla.CalidadSoxr.MUY_ALTA -> "Muy alta: 28 bits. La más exacta"
@@ -217,7 +223,7 @@ private fun Remuestreador(avanzado: Boolean) {
         ) { GrupoOpciones(todas.map { Opcion(it.nombre) }, todas.indexOf(r.calidad)) { AjustesAudio.elegirRemuestreo(r.copy(calidad = todas[it])) } }
     } else if (esSoxr || esSinc) {
         val calidades = listOf(MotorNepantla.CalidadSoxr.ALTA, MotorNepantla.CalidadSoxr.MUY_ALTA)
-        TarjetaFuncion(
+        ParteDeHoja(
             "Calidad",
             when {
                 esSinc -> "Alto: interpolación cuadrática. Muy alto: cúbica (${r.longitudSinc} puntos)"
@@ -225,22 +231,22 @@ private fun Remuestreador(avanzado: Boolean) {
                 else -> "Muy alto: SoXR a 28 bits, lo más exacto. Usa más batería"
             }
         ) {
-            GrupoConectado(listOf("Alto", "Muy alto"), calidades.indexOf(r.calidad), { AjustesAudio.elegirRemuestreo(r.copy(calidad = calidades[it])) }, fondoSinElegir = colorSobreTarjeta())
+            GrupoConectado(listOf("Alto", "Muy alto"), calidades.indexOf(r.calidad), { AjustesAudio.elegirRemuestreo(r.copy(calidad = calidades[it])) }, fondoSinElegir = colorTarjeta())
         }
-    } else if (r.tipo == MotorNepantla.TipoRemuestreo.RUBATO_FFT) TarjetaFuncion("Calidad") {
+    } else if (r.tipo == MotorNepantla.TipoRemuestreo.RUBATO_FFT) ParteDeHoja("Calidad") {
         Text("Rubato FFT tiene un solo nivel.", style = MaterialTheme.typography.bodyMedium)
     }
     if (avanzado && esSoxr) {
         val fases = MotorNepantla.FaseSoxr.entries
-        TarjetaFuncion(
+        ParteDeHoja(
             "Fase",
             when (r.fase) {
                 MotorNepantla.FaseSoxr.LINEAL -> "Sin distorsión de fase; un pequeño eco antes de los golpes (pre-ringing)"
                 MotorNepantla.FaseSoxr.INTERMEDIA -> "Punto medio entre lineal y mínima"
                 MotorNepantla.FaseSoxr.MINIMA -> "Sin eco previo a los golpes; desplaza la fase en agudos"
             }
-        ) { GrupoConectado(fases.map { it.nombre }, fases.indexOf(r.fase), { AjustesAudio.elegirRemuestreo(r.copy(fase = fases[it])) }, fondoSinElegir = colorSobreTarjeta()) }
-        GrupoDeFilas {
+        ) { GrupoConectado(fases.map { it.nombre }, fases.indexOf(r.fase), { AjustesAudio.elegirRemuestreo(r.copy(fase = fases[it])) }, fondoSinElegir = colorTarjeta()) }
+        GrupoDeFilas(lados = 0.dp) {
             fila("empinado") {
                 FilaInterruptor("Filtro empinado", "Conserva más agudos cerca del límite; un poco más de CPU", r.empinado, icono = R.drawable.ic_waveform) {
                     AjustesAudio.elegirRemuestreo(r.copy(empinado = it))
@@ -248,7 +254,7 @@ private fun Remuestreador(avanzado: Boolean) {
             }
         }
     }
-    if (avanzado && esSinc) TarjetaFuncion(
+    if (avanzado && esSinc) ParteDeHoja(
         "Longitud del filtro",
         when {
             r.longitudSinc >= 512 -> "512 puntos: el filtro más empinado; casi el doble de CPU que 256"
@@ -258,22 +264,52 @@ private fun Remuestreador(avanzado: Boolean) {
     ) {
         GrupoConectado(
             LONGITUDES_SINC_AVANZADO.map { "$it" }, LONGITUDES_SINC_AVANZADO.indexOf(r.longitudSinc),
-            { AjustesAudio.elegirRemuestreo(r.copy(longitudSinc = LONGITUDES_SINC_AVANZADO[it])) }, fondoSinElegir = colorSobreTarjeta()
+            { AjustesAudio.elegirRemuestreo(r.copy(longitudSinc = LONGITUDES_SINC_AVANZADO[it])) }, fondoSinElegir = colorTarjeta()
         )
     }
 }
 
+private fun sinRemuestrear() = AjustesAudio.remuestreoElegido.tipo == MotorNepantla.TipoRemuestreo.NINGUNO
+
+internal fun textoDeFrecuencia(hz: Int): String = when (hz) {
+    FRECUENCIA_AUTOMATICA -> "Automática"
+    FRECUENCIA_PISTA -> "Seguir pista"
+    else -> textoKhz(hz)
+}
+
+// «SoXr · Muy alta». Rubato FFT tiene un solo nivel
+internal fun resumenDeRemuestreo(r: MotorNepantla.ConfigRemuestreo): String = when (r.tipo) {
+    MotorNepantla.TipoRemuestreo.NINGUNO -> "Desactivado"
+    MotorNepantla.TipoRemuestreo.RUBATO_FFT -> r.tipo.nombre
+    else -> "${r.tipo.nombre} · ${r.calidad.nombre}"
+}
+
+// Dentro de una hoja: el título fuera, las opciones y, debajo, qué hace lo elegido
 @Composable
-private fun BitsYFrecuencia(perfil: PerfilAudio?, formato: FormatoHardware) {
+private fun ParteDeHoja(titulo: String?, ayuda: String? = null, contenido: @Composable () -> Unit) = Column {
+    titulo?.let { TituloDeHoja(it) }
+    contenido()
+    ayuda?.let { Text(it, Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
+@Composable
+private fun Listo(onCerrar: () -> Unit) = BotonGrande("Listo", Modifier.padding(top = 20.dp), onClick = onCerrar)
+
+@Composable
+private fun BitsDelMotor(perfil: PerfilAudio?, formato: FormatoHardware) {
     val bits = AjustesAudio.bitsSalida
-    val hz = AjustesAudio.frecuenciaSalida
-    val desactivado = AjustesAudio.remuestreoElegido.tipo == MotorNepantla.TipoRemuestreo.NINGUNO
-    TarjetaFuncion("Bits del motor", detalleBits(bits, perfil, formato)) {
+    ParteDeHoja(null, detalleBits(bits, perfil, formato)) {
         GrupoOpciones(BitsSalida.entries.map { Opcion(it.titulo, it.disponible) }, bits.ordinal) { AjustesAudio.cambiarBitsSalida(BitsSalida.entries[it]) }
     }
-    val opciones = listOf(FRECUENCIA_AUTOMATICA to "Automática", FRECUENCIA_PISTA to "Seguir pista") + FRECUENCIAS_AVANZADO.map { it to textoKhz(it) }
-    TarjetaFuncion(
-        "Frecuencia de muestreo",
+}
+
+@Composable
+private fun FrecuenciaDelMotor() {
+    val hz = AjustesAudio.frecuenciaSalida
+    val desactivado = sinRemuestrear()
+    val opciones = listOf(FRECUENCIA_AUTOMATICA, FRECUENCIA_PISTA) + FRECUENCIAS_AVANZADO
+    ParteDeHoja(
+        null,
         when {
             desactivado -> "Seguir pista: con el remuestreador desactivado, Core no puede convertir"
             hz == FRECUENCIA_AUTOMATICA -> "Automática: la del mezclador de Android (detectada)"
@@ -281,45 +317,42 @@ private fun BitsYFrecuencia(perfil: PerfilAudio?, formato: FormatoHardware) {
             else -> "Core convierte a ${textoKhz(hz)}. Si el mezclador va a otra, Android vuelve a convertir; si Android no abre ${textoKhz(hz)}, se usa la del mezclador"
         }
     ) {
-        GrupoOpciones(opciones.map { Opcion(it.second) }, opciones.indexOfFirst { it.first == if (desactivado) FRECUENCIA_PISTA else hz }, habilitado = !desactivado) {
-            AjustesAudio.cambiarFrecuenciaSalida(opciones[it].first)
+        GrupoOpciones(opciones.map { Opcion(textoDeFrecuencia(it)) }, opciones.indexOf(if (desactivado) FRECUENCIA_PISTA else hz), habilitado = !desactivado) {
+            AjustesAudio.cambiarFrecuenciaSalida(opciones[it])
         }
     }
 }
 
 @Composable
-private fun SalidaDelMotor() = TarjetaFuncion("Salida", AjustesAudio.backendSalida.detalle) {
+private fun SalidaDelMotor() = ParteDeHoja(null, AjustesAudio.backendSalida.detalle) {
     GrupoOpciones(BackendSalida.entries.map { Opcion(it.titulo, it.disponible) }, AjustesAudio.backendSalida.ordinal) {
         BackendSalida.entries.getOrNull(it)?.let(AjustesAudio::cambiarBackendSalida)
     }
 }
 
 @Composable
-private fun CambioDeCancion(conDetalles: Boolean) {
+private fun CambioDeCancion() {
     val segundos = AjustesAudio.crossfadeS
-    TarjetaFuncion(
-        "Cambio de canción",
+    TituloSeccion("De una a otra")
+    GrupoConectado(listOf("Sin pausas", "Mezclar"), if (segundos == 0) 0 else 1, {
+        if (it == 0) AjustesAudio.cambiarCrossfade(segundos = 0) else if (segundos == 0) AjustesAudio.cambiarCrossfade(segundos = MEZCLA_PREDETERMINADA_S)
+    }, Modifier.padding(horizontal = 16.dp), fondoSinElegir = colorTarjeta())
+    NotaDeSeccion(
         when {
             segundos == 0 -> "Pasa a la siguiente sin silencios."
             AjustesAudio.bitPerfect -> "No se mezclan mientras esté encendido bit perfect."
             else -> "El final de una canción se mezcla con el inicio de la otra."
         } + avisoDeLista(AjustesAudio.sonidoDeLista.crossfadeS != null)
-    ) {
-        GrupoConectado(listOf("Sin pausas", "Mezclar"), if (segundos == 0) 0 else 1, {
-            if (it == 0) AjustesAudio.cambiarCrossfade(segundos = 0) else if (segundos == 0) AjustesAudio.cambiarCrossfade(segundos = MEZCLA_PREDETERMINADA_S)
-        }, fondoSinElegir = colorSobreTarjeta())
-        if (conDetalles && segundos > 0) {
-            HorizontalDivider()
-            DuracionDeMezcla("Duración de la mezcla", minimo = 1)
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.alternable(AjustesAudio.crossfadeRespetaAlbumes) { AjustesAudio.cambiarCrossfade(respetaAlbumes = it) }) {
-                Text("No mezclar dentro de un álbum", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Interruptor(AjustesAudio.crossfadeRespetaAlbumes, null)
-            }
+    )
+    if (segundos > 0) GrupoDeFilas {
+        fila("duracion") { Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) { DuracionDeMezcla("Duración", minimo = 1) } }
+        fila("albumes") {
+            FilaInterruptor("Respetar álbumes", "Los discos seguidos no se mezclan", AjustesAudio.crossfadeRespetaAlbumes) { AjustesAudio.cambiarCrossfade(respetaAlbumes = it) }
         }
     }
 }
 
-// También en Motor y mezcla. Se aplica al soltarlo: cada paso volvía a preparar la canción siguiente
+// Se aplica al soltarlo: cada paso volvía a preparar la canción siguiente
 @Composable
 internal fun DuracionDeMezcla(
     titulo: String, detalle: String? = null, minimo: Int = 0, elegidos: Int = AjustesAudio.crossfadeS, onCambio: (Int) -> Unit = { AjustesAudio.cambiarCrossfade(segundos = it) }
@@ -352,17 +385,12 @@ private fun avisoDeLista(tieneSuyo: Boolean): String =
 private const val SIN_VOLUMEN_PAREJO = "No se usa mientras esté encendido bit perfect."
 
 @Composable
-private fun VolumenParejo(simple: Boolean) {
-    val modo = AjustesAudio.modoRg
-    if (simple) TarjetaFuncion("Volumen parejo", if (AjustesAudio.bitPerfect) SIN_VOLUMEN_PAREJO else "Para que unas canciones no suenen mucho más fuerte que otras." + avisoDeLista(AjustesAudio.sonidoDeLista.modoRg != null)) {
-        // Encendido conserva «por álbum» o «por canción» si ya estaba así
-        GrupoConectado(listOf("Encendido", "Apagado"), if (modo == ModoRg.APAGADO) 1 else 0, {
-            if (it == 1) AjustesAudio.cambiarModoRg(ModoRg.APAGADO) else if (modo == ModoRg.APAGADO) AjustesAudio.cambiarModoRg(ModoRg.AUTOMATICO)
-        }, fondoSinElegir = colorSobreTarjeta())
-    } else TarjetaFuncion("Volumen parejo", "${if (AjustesAudio.bitPerfect) "$SIN_VOLUMEN_PAREJO " else ""}${ayudaModoRg(modo)}. ReplayGain no modifica tus archivos.${avisoDeLista(AjustesAudio.sonidoDeLista.modoRg != null)}") { OpcionesReplayGain() }
-}
+private fun VolumenParejo() = TarjetaFuncion(
+    "Para que unas canciones no suenen mucho más fuerte que otras",
+    "${if (AjustesAudio.bitPerfect) "$SIN_VOLUMEN_PAREJO " else ""}${ayudaModoRg(AjustesAudio.modoRg)}. No modifica tus archivos: si no traen la medida, Nepantla la hace en segundo plano.${avisoDeLista(AjustesAudio.sonidoDeLista.modoRg != null)}"
+) { OpcionesReplayGain() }
 
-// También en Motor y mezcla (Avanzado)
+// También en los ajustes de una lista
 @Composable
 internal fun OpcionesReplayGain() {
     val modos = ModoRg.entries - ModoRg.APAGADO
@@ -385,15 +413,13 @@ private fun Crossfeed(salida: String?) {
     // `salida` cambia al conectar otra; `version`, al marcarla
     val (clave, nombre) = remember(salida, Audifonos.version) { Audifonos.salidaActual() } ?: (null to null)
     val marca = Audifonos.marca(clave)
-    TarjetaFuncion(
-        "Crossfeed para audífonos",
-        listOfNotNull(nivel.ayuda, textoCrossfeed(nivel, nombre, clave, marca, AjustesAudio.bitPerfect)).joinToString("\n")
-    ) {
-        GrupoConectado(
-            NivelCrossfeed.entries.map { it.titulo }, nivel.ordinal, { AjustesAudio.cambiarCrossfeed(NivelCrossfeed.entries[it]) }, fondoSinElegir = colorSobreTarjeta()
-        )
-        if (clave != null) SonAudifonos(clave, nombre ?: "Esta salida")
-    }
+    TituloSeccion("Como si fueran bocinas")
+    GrupoConectado(
+        NivelCrossfeed.entries.map { it.titulo }, nivel.ordinal, { AjustesAudio.cambiarCrossfeed(NivelCrossfeed.entries[it]) },
+        Modifier.padding(horizontal = 16.dp), fondoSinElegir = colorTarjeta()
+    )
+    NotaDeSeccion("Crossfeed: un poco de cada lado llega al otro oído.\n" + listOfNotNull(nivel.ayuda, textoCrossfeed(nivel, nombre, clave, marca, AjustesAudio.bitPerfect)).joinToString("\n"))
+    if (clave != null) GrupoDeFilas { fila("son") { Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) { SonAudifonos(clave, nombre ?: "Esta salida") } } }
 }
 
 // También en Perfil › Mis dispositivos

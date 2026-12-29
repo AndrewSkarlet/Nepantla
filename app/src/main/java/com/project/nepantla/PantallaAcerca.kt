@@ -54,7 +54,7 @@ val COMMIT_SYMPHONIA: String? = "a0fded4"
 
 // Nuestras librerías, con la versión que lleva el motor: la de motor/Cargo.lock (lo comprueba AcercaTest)
 const val VERSION_CODECS = "0.2.0"
-const val VERSION_CUICLATL = "0.4.0"
+const val VERSION_CUICLATL = "0.5.0"
 
 // Lo de otros que usan la app y el motor, con su licencia. Al añadir o subir una dependencia, va aquí, y se corre
 // tools/licencias/generar.py para su texto. Sin `version`: la pone el sistema, o son varias piezas y cada una lleva la suya
@@ -95,6 +95,103 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Interfaz 0.36.0" to listOf(
+        "Inicio: al deslizar las tarjetas de arriba, una se encoge mientras la otra crece, y el botón se queda en su lugar.",
+        "La fila del reproductor sube y baja con la misma portada, sin cambiar de color ni cargarla otra vez.",
+        "Al elegir varias canciones o listas, sus opciones vuelven a salir desde abajo.",
+        "En los menús, el título se queda arriba y solo se mueve lo de abajo. Al deslizar los temas, lo demás ya no cambia de lugar.",
+        "En un álbum de varios discos, «Disco 1» va en una burbuja unida a sus canciones.",
+        "Los ajustes rápidos del ecualizador son botones unidos, como las demás opciones.",
+        "Al tocar el formato en el reproductor se abre «Cadena de audio»: por dónde pasa la canción, del archivo a la salida, con un dato por paso. Lo técnico sale al tocar cada uno.",
+        "Compartir el perfil o la letra: cada opción dice qué cambia, y el fondo con la portada ya no se ve con cuadros."
+    ),
+    "Nepantla 0.31.0 Beta" to listOf(
+        "Radio: suenan las estaciones que transmiten en HLS (los enlaces que terminan en .m3u8).",
+        "Más estaciones para empezar, con música de México y de Japón.",
+        "Busca estaciones por nombre, entre las tuyas o en Radio Browser, un directorio de internet. La app avisa antes de buscar ahí."
+    ),
+    "Motor 0.43.0" to listOf(
+        "Mide hasta qué tono llega cada canción y si pasó antes por un formato que recorta el sonido, como el MP3."
+    ),
+    "Interfaz 0.35.0" to listOf(
+        "En el modo oscuro ya se ven las opciones que no están elegidas.",
+        "Sonido queda en medio de la barra.",
+        "Inicio: el cuadro de arriba tiene varias mezclas que se deslizan, y tocarlas las abre. Las de «Hechas para ti» llevan cuatro portadas.",
+        "Tu foto lleva la misma forma que los artistas.",
+        "En Sonido, «Bits y frecuencia» tiene su propia fila. Ya no hace falta encender las opciones avanzadas para verlos.",
+        "«Ordenar y filtrar» tiene los géneros a la vista, y el orden, la forma de ver y los filtros en una sola hoja.",
+        "Ajustes es más corto: los temas están en Apariencia, el visualizador y el video en «Mientras suena», y tus carpetas en Biblioteca.",
+        "Apariencia enseña cómo queda el reproductor antes de salir, y los temas se escogen viéndolos.",
+        "Las páginas de Sonido, «Dónde suena», «Al terminar», Analizar mi música, Acerca de y las opciones de un álbum, una lista o un artista tienen el mismo estilo.",
+        "Juntos está en páginas: compartir tu música, controlar otro teléfono, modo fiesta y tus teléfonos."
+    ),
+    "Nepantla 0.30.0 Beta" to listOf(
+        "Si puntúas con estrellas, solo las de 5 son favoritas. Las de 4 tienen su propia lista, Preferentes, debajo de Favoritas.",
+        "Tocar la insignia de calidad en el reproductor revisa la canción: su espectro, hasta dónde llega el sonido y, en palabras sencillas, si de verdad es de alta calidad.",
+        "Widget para tu pantalla de inicio: lo que suena y sus botones, con los colores, las esquinas y la letra de tu tema. Un tema tuyo puede traer su propio widget. Está en Ajustes › Temas.",
+        "Los audiolibros siguen donde te quedaste, los abras desde donde los abras, y dicen cuánto te falta. Mientras suena uno puedes ponerle marcas, darles nombre y volver a ellas: están en el menú del reproductor y en las opciones del libro.",
+        "Los bits y la frecuencia que escojas en Sonido valen aunque no tengas encendidas las opciones avanzadas.",
+        "Respaldo automático cada día, cada semana o cada mes, en la carpeta que escojas. Conserva los últimos 3, 5 o 10. Viene apagado: está en Ajustes › Respaldo.",
+        "En Ajustes › Biblioteca, «Preferir la imagen de la carpeta» pone cover.jpg o folder.jpg antes que la que trae la canción.",
+        "El temporizador ya no se quita ni pausa la música si controlas otro teléfono y escoges otro álbum, y cuenta también los minutos que el teléfono pasó dormido.",
+        "En Android 10, borrar varias canciones no se queda a medias si Android cierra la pantalla mientras pregunta."
+    ),
+    "Nepantla 0.29.0 Beta" to listOf(
+        "Marca estaciones de radio como favoritas: van primero en el dial. También verás las que escuchaste hace poco.",
+        "Escoge una carpeta para tus audiolibros. Cada carpeta de adentro, o cada archivo suelto, es un libro, y quedan aparte de tu música."
+    ),
+    "Interfaz 0.34.0" to listOf(
+        "En Radio, tus estaciones pasan como tarjetas y el dial se mueve con ellas. Si ya sonaba la radio, al soltarlo cambia de estación.",
+        "Los géneros están arriba de las estaciones, y los audiolibros tienen su lugar en la pestaña Radio."
+    ),
+    "Nepantla 0.28.0 Beta" to listOf(
+        "Mira tu música por carpetas: el botón está arriba, en Canciones.",
+        "Ordena y filtra tus canciones por estrellas, si puntúas con ellas.",
+        "Busca un ajuste con la lupa de Ajustes. También encuentra los de Sonido.",
+        "Comparte tu perfil como imagen: escoges qué enseñar, la forma y el fondo.",
+        "Las estaciones de radio salen en la búsqueda.",
+        "Al quitar canciones de una lista aparece «Deshacer»."
+    ),
+    "Interfaz 0.33.0" to listOf(
+        "En tu perfil, las barras alrededor de tu foto siguen la música, y el color de cada cifra dice qué tan cerca está de tu mejor mes.",
+        "Las listas llevan juntas las portadas de sus cuatro primeros álbumes, y por dentro dicen qué tienen distinto: su ecualizador, su mezcla o su velocidad.",
+        "Los filtros puestos se ven arriba de la biblioteca, y cada uno se quita tocándolo."
+    ),
+    "Nepantla 0.27.0 Beta" to listOf(
+        "Comparte la letra como imagen: escoges hasta cinco líneas, el fondo, la forma y el tamaño. También la puedes guardar, o mandar solo el texto.",
+        "Los detalles de la canción dicen también su ritmo y su tono."
+    ),
+    "Interfaz 0.32.0" to listOf(
+        "Desliza el reproductor hacia arriba y sale la fila. Bajando desde arriba, vuelve. El botón sigue en su lugar.",
+        "Detalles de la canción por grupos, con la portada en forma de galleta."
+    ),
+    "Nepantla 0.26.0 Beta" to listOf(
+        "Temporizador a tu gusto: de 5 minutos a 3 horas, y te dice a qué hora se pausa.",
+        "Velocidad por ritmo: súbela o bájala de un pulso en un pulso, o toca con el dedo al ritmo que quieras.",
+        "«Recordar para esta canción» guarda la velocidad y el tono solo para ella. Manda sobre los de su lista y los generales. Al pasar a una canción con otra velocidad no hay mezcla ni unión sin pausas.",
+        "El ecualizador de un álbum se asigna desde su menú, y el de una lista, también al mantenerla presionada."
+    ),
+    "Interfaz 0.31.0" to listOf(
+        "El ecualizador dice arriba qué estás ajustando: el global, una lista, una pista, un álbum o un dispositivo. El de Sonido es solo el global; el de una pista está en su menú, en «Asignar EQ».",
+        "En el modo gráfico, la curva pasa por encima de las barras, y cada barra lleva bolitas cada 6 dB.",
+        "El temporizador y la velocidad, con las opciones juntas y la grande abajo."
+    ),
+    "Nepantla 0.25.0 Beta" to listOf(
+        "Puntúa tus canciones con «Me gusta» y «No me gusta», o con estrellas. Se elige en Ajustes › Biblioteca › Puntuar canciones; de fábrica siguen solo las favoritas.",
+        "Las que te gustan, y las de 4 y 5 estrellas, entran en Favoritas. La mezcla de hoy deja fuera las que no te gustan."
+    ),
+    "Interfaz 0.30.0" to listOf("La puntuación, en pequeño, encima del título del reproductor y en el menú de cada canción. Con estrellas, las listas de canciones dicen cuántas lleva cada una."),
+    "Nepantla 0.24.0 Beta" to listOf(
+        "Pestaña Sonido: arriba ves cómo suena de verdad la canción de ahora, y abajo eliges BitperfectXMixed, BitPerfect o Automática. Ahí están también el ecualizador, el volumen parejo y todo lo que estaba en Audio y salida y en Motor y mezcla.",
+        "Tus listas están ahora en Biblioteca, junto a álbumes, canciones y artistas.",
+        "«Conectar teléfonos» se llama «Juntos», y se abre desde Inicio y desde Ajustes.",
+        "La lupa de Inicio busca en toda tu música."
+    ),
+    "Interfaz 0.29.0" to listOf(
+        "El mini reproductor y las pestañas son una sola pieza. Un tema que pide los suyos los conserva aparte.",
+        "Ajustes más corto, y un solo interruptor de «Opciones avanzadas» para toda la app.",
+        "El ajolote y su familia, con las branquias más definidas."
+    ),
     "Interfaz 0.28.1" to listOf("«Tu imagen»: vuelven las chispas de antes, con menos en pantalla, y la letra va al centro."),
     "Nepantla 0.23.0 Beta" to listOf(
         "Al pausar, la música baja suave y al seguir vuelve igual. Se cambia o se apaga en Ajustes › Audio y salida. La radio todavía se corta de golpe.",
@@ -400,6 +497,10 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
     var error by remember { mutableStateOf(RegistroErrores.leer(context)) }
     var viendoError by remember { mutableStateOf(false) }
 
+    if (PreferenciasVisuales.ajolote) TarjetaAjolote(AJOLOTE_MEXICANO, "Nepantla ${BuildConfig.VERSION_NAME}", "Una app de México para el mundo.", anchoDibujo = 200.dp)
+    GrupoDeFilas {
+        fila("novedades") { FilaQueAbre("Novedades", "Lo nuevo y lo corregido", R.drawable.ic_sparkle) { onAbrir(SeccionAjustes.NOVEDADES) } }
+    }
     SeccionDeFilas("Ecosistema Nepantla") {
         fila("app") {
             // 7 toques seguidos: Nepantla Depuración
@@ -422,10 +523,7 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
         fila("motor") { FilaDato("Motor", versionMotor ?: "No incluido", "Nepantla Core: el sonido") }
         fila("interfaz") { FilaDato("Interfaz", BuildConfig.VERSION_INTERFAZ, "Las pantallas") }
         fila("codecs") { FilaDato("Nepantla Codecs", VERSION_CODECS, "AC-3, E-AC-3, DTS, ADPCM, Matroska, ISO de SACD y más\nMPL 2.0") }
-        fila("cuiclatl") { FilaDato("Nepantla Cuiclatl", VERSION_CUICLATL, "BPM, tonalidad y golpes") }
-    }
-    SeccionDeFilas("Novedades") {
-        fila("novedades") { FilaAjuste("Qué cambió en esta versión", "Lo nuevo y lo corregido", icono = R.drawable.ic_sparkle, onClick = { onAbrir(SeccionAjustes.NOVEDADES) }) }
+        fila("cuiclatl") { FilaDato("Nepantla Cuiclatl", VERSION_CUICLATL, "BPM, tonalidad, golpes y calidad") }
     }
     SeccionDeFilas("Creador y desarrollador principal") { fila("creador") { Creador { onAbrir(SeccionAjustes.DESARROLLO) } } }
     SeccionDeFilas("Ayuda y privacidad") {
@@ -439,23 +537,23 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
         fila("privacidad") { FilaAjuste("Política de privacidad", "Qué se guarda y qué sale de tu teléfono", icono = R.drawable.ic_shield, onClick = { onAbrir(SeccionAjustes.PRIVACIDAD) }) }
     }
     SeccionDeFilas("Código y licencias") {
+        fila("tecnologias") { FilaQueAbre("Tecnologías", "Lo que otras personas hicieron y Nepantla usa", R.drawable.ic_vinyl) { onAbrir(SeccionAjustes.TECNOLOGIAS) } }
         fila("codigo") { FilaAjuste("Código fuente", "Dónde descargar el código de las librerías", icono = R.drawable.ic_code, onClick = { onAbrir(SeccionAjustes.CODIGO) }) }
         fila("licencias") { FilaAjuste("Ver licencias", "Textos completos y autores", icono = R.drawable.ic_check, onClick = { onAbrir(SeccionAjustes.LICENCIAS) }) }
     }
-    SeccionDeFilas("Tecnologías externas · Interfaz") { CREDITOS_INTERFAZ.forEach { c -> fila(c.nombre) { FilaExterna(c) } } }
-    SeccionDeFilas("Tecnologías externas · Motor") { CREDITOS_MOTOR.forEach { c -> fila(c.nombre) { FilaExterna(c) } } }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp, start = 24.dp, end = 24.dp)
-    ) {
-        if (PreferenciasVisuales.ajolote) Dibujo(AJOLOTE_MEXICANO, Modifier.width(220.dp))
-        Text("Nepantla", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        Text("Una app de México para el mundo.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-    }
+    if (!PreferenciasVisuales.ajolote) Text(
+        "Una app de México para el mundo.", Modifier.fillMaxWidth().padding(24.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
+    )
     if (viendoError) error?.let { texto ->
         DialogoError(texto, onCerrar = { viendoError = false }) { RegistroErrores.borrar(context); error = null; viendoError = false }
     }
+}
+
+@Composable
+internal fun AjustesTecnologias() {
+    SeccionDeFilas("En las pantallas") { CREDITOS_INTERFAZ.forEach { c -> fila(c.nombre) { FilaExterna(c) } } }
+    SeccionDeFilas("En el motor") { CREDITOS_MOTOR.forEach { c -> fila(c.nombre) { FilaExterna(c) } } }
+    NotaDeSeccion("Sus textos completos están en Licencias.")
 }
 
 @Composable
@@ -472,7 +570,7 @@ internal fun FilaDato(nombre: String, dato: String, nota: String? = null, onClic
             Text(nombre, style = MaterialTheme.typography.bodyLarge)
             nota?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        Text(dato, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(dato, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -524,7 +622,13 @@ internal fun Parrafo(texto: String) = Text(texto, style = MaterialTheme.typograp
 
 @Composable
 internal fun AjustesNovedades() = NOVEDADES.forEach { (version, cambios) ->
-    TarjetaFuncion(version) { cambios.forEach { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("•"); Parrafo(it) } } }
+    SeccionDeFilas(version) {
+        fila(version) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                cambios.forEach { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("•"); Text(it, style = MaterialTheme.typography.bodyMedium) } }
+            }
+        }
+    }
 }
 
 @Composable
@@ -554,20 +658,25 @@ internal fun AjustesDesarrollo() {
 internal fun AjustesReportar() {
     val copiar = rememberCopiar()
     var viendoSesiones by remember { mutableStateOf(false) }
-    TarjetaFuncion("Cuéntanos qué falló") {
-        Parrafo("Anota qué estabas haciendo y qué pasó. Si puedes, agrega una captura y estos datos.")
-        BotonGrande("Copiar datos del equipo") {
-            copiar(
-                "Equipo", datosDelEquipo(BuildConfig.VERSION_NAME, MotorNepantla.version(), BuildConfig.VERSION_INTERFAZ, "${Build.MANUFACTURER} ${Build.MODEL}", Build.VERSION.RELEASE),
-                "Datos copiados"
-            )
-        }
-        Text("$PROXIMAMENTE: mandarlo desde aquí.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val context = LocalContext.current
+    TarjetaAjolote(AJOLOTE_DETECTIVE, "Cuéntanos qué falló", "Anota qué estabas haciendo y qué pasó. Si puedes, agrega una captura y estos datos.", enFila = true, anchoDibujo = 110.dp)
+    val motor = remember { MotorNepantla.version() }
+    val error = remember { RegistroErrores.leer(context) }
+    SeccionDeFilas("Datos que ayudan") {
+        fila("app") { FilaDato("Nepantla", BuildConfig.VERSION_NAME) }
+        fila("motor") { FilaDato("Motor", motor ?: "No disponible") }
+        fila("telefono") { FilaDato("Teléfono", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}") }
+        fila("error") { FilaDato("Último error", if (error == null) "Ninguno" else "Está en Acerca de") }
     }
-    SeccionDeFilas("Informes") {
-        fila("sesiones") {
-            FilaAjuste("Diagnóstico de reproducción", "Las sesiones grabadas, para compartirlas", icono = R.drawable.ic_stats, onClick = { viendoSesiones = true })
-        }
+    BotonGrande("Copiar los datos", Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE)) {
+        copiar(
+            "Equipo", datosDelEquipo(BuildConfig.VERSION_NAME, motor, BuildConfig.VERSION_INTERFAZ, "${Build.MANUFACTURER} ${Build.MODEL}", Build.VERSION.RELEASE),
+            "Datos copiados"
+        )
     }
+    GrupoDeFilas {
+        fila("sesiones") { FilaQueAbre("Sesiones guardadas", "Lo que grabaste del motor, para compartirlo", R.drawable.ic_stats) { viendoSesiones = true } }
+    }
+    NotaDeSeccion("$PROXIMAMENTE: mandarlo desde aquí.")
     if (viendoSesiones) HistorialDiagnostico(onCerrar = { viendoSesiones = false })
 }

@@ -207,7 +207,7 @@ fun panelSalida(c: CadenaCore?, mezcladorDetectado: Int?, mezclador16: Boolean, 
 }
 
 // ---------- Modo Avanzado: bits, frecuencia y salida (0.15.0 #6) ----------
-// Solo cambian algo en Avanzado. Lo que el motor no hace todavía se ve como «Próximamente».
+// Cambian la salida en todos los modos. Lo que el motor no hace todavía se ve como «Próximamente».
 
 enum class BitsSalida(val titulo: String, val disponible: Boolean = true, val detalle: String) {
     AUTOMATICO("Automático", detalle = "El de la salida: 16 bits con dither si trabaja a 16; si no, float"),
@@ -234,7 +234,7 @@ fun detalleBits(bits: BitsSalida, perfil: PerfilAudio?, salida: FormatoHardware?
     else -> "El formato del mezclador: float (sin perfil medido para este teléfono)"
 }
 
-// Frecuencia en Avanzado: automática (la del mezclador), seguir la pista o una fija (Hz)
+// Frecuencia: automática (la del mezclador), seguir la pista o una fija (Hz)
 const val FRECUENCIA_AUTOMATICA = 0
 const val FRECUENCIA_PISTA = -1
 // Todas las que el motor convierte (SoXR y Rubato); hasta 384 kHz
@@ -262,12 +262,12 @@ fun textoBackend(clave: String?): String? = when (clave) {
     else -> "AAudio"
 }
 
-// El plan del detector con lo elegido en Avanzado. En Automático y Manual no cambia nada.
+// El plan del detector con los bits y la frecuencia elegidos. Desde la 0.30.0 valen con o sin opciones avanzadas,
+// porque siempre están a la vista en Sonido; en automático no cambian nada.
 // Remuestreador «Desactivado» obliga a seguir la frecuencia de la pista (sin convertir).
 fun planDelModo(
-    plan: ReglaSalida.Plan, modo: ModoAudio, bits: BitsSalida, frecuencia: Int, remuestreo: MotorNepantla.ConfigRemuestreo
+    plan: ReglaSalida.Plan, bits: BitsSalida, frecuencia: Int, remuestreo: MotorNepantla.ConfigRemuestreo
 ): ReglaSalida.Plan {
-    if (modo != ModoAudio.AVANZADO) return plan
     val conBits = when (bits) {
         BitsSalida.AUTOMATICO -> plan
         BitsSalida.PISTA -> plan.copy(bitsPista = true)
@@ -281,4 +281,15 @@ fun planDelModo(
         frecuencia > 0 -> conBits.copy(frecuenciaFija = frecuencia)
         else -> conBits
     }
+}
+
+// «Automáticos», o lo elegido: «24 bits · 96 kHz». Para la fila de Sonido
+fun resumenDeBitsYFrecuencia(bits: BitsSalida, frecuencia: Int): String {
+    if (bits == BitsSalida.AUTOMATICO && frecuencia == FRECUENCIA_AUTOMATICA) return "Automáticos"
+    val hz = when (frecuencia) {
+        FRECUENCIA_AUTOMATICA -> "frecuencia automática"
+        FRECUENCIA_PISTA -> "la frecuencia de cada pista"
+        else -> textoKhz(frecuencia)
+    }
+    return "${if (bits == BitsSalida.AUTOMATICO) "Bits automáticos" else bits.titulo} · $hz"
 }

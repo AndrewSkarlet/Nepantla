@@ -3,13 +3,19 @@ package com.project.nepantla
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.text.SimpleDateFormat
@@ -55,19 +61,15 @@ internal fun AjustesRespaldo() {
         if (uri != null) abrir { RespaldosNep.abrir(context, uri) }
     }
 
-    SeccionDeFilas("Archivo .nep") {
-        fila("guardar") {
-            FilaAjuste("Guardar un respaldo", ocupado ?: "Tú eliges dónde se guarda", icono = R.drawable.ic_file_upload, habilitada = ocupado == null, onClick = {
-                guardar.launch("Nepantla ${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}$EXTENSION_NEP")
-            })
-        }
-        fila("restaurar") {
-            FilaAjuste("Restaurar un respaldo", "Antes de cambiar nada te digo qué trae", icono = R.drawable.ic_file_download, habilitada = ocupado == null, onClick = {
-                // Ninguna app de archivos conoce el tipo de un .nep
-                elegir.launch(arrayOf("*/*"))
-            })
-        }
-        if (antes != null) fila("deshacer") {
+    TarjetaAjolote(AJOLOTE, "Tu Nepantla en un archivo", ocupado ?: "Favoritas, listas, historial, ajustes y temas. No tu música.", enFila = true, anchoDibujo = 104.dp)
+    Column(Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BotonGrande("Guardar un respaldo", habilitado = ocupado == null) { guardar.launch("Nepantla ${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}$EXTENSION_NEP") }
+        // Ninguna app de archivos conoce el tipo de un .nep
+        BotonTonal("Restaurar un respaldo", habilitado = ocupado == null) { elegir.launch(arrayOf("*/*")) }
+    }
+    RespaldoSolo()
+    if (antes != null) SeccionDeFilas("Por si te arrepientes") {
+        fila("deshacer") {
             FilaAjuste(
                 "Deshacer la última restauración", "Vuelve a como estaba todo el ${fecha(antes)}", icono = R.drawable.ic_restablecer, habilitada = ocupado == null,
                 onClick = { abrir { RespaldosNep.abrirAntes(context) } }
@@ -75,7 +77,7 @@ internal fun AjustesRespaldo() {
         }
     }
     TarjetaFuncion("Qué guarda") {
-        Parrafo("Tus ajustes, ecualizadores, favoritos, listas, historial, estaciones de radio, audiolibros marcados, y el BPM y la tonalidad que corregiste a mano.")
+        Parrafo("Tus ajustes, ecualizadores, favoritos, puntuaciones, velocidades por canción, listas, historial, estaciones de radio, audiolibros con sus marcas y dónde ibas, y el BPM y la tonalidad que corregiste a mano.")
         Parrafo("También tu nombre y tu foto de perfil, y las imágenes que pusiste a listas y artistas.")
     }
     TarjetaFuncion("Qué no guarda") {
@@ -101,6 +103,77 @@ internal fun AjustesRespaldo() {
                 RespaldosNep.restaurar(context, l)
                 ocupado = null
                 avisar("No se pudo restaurar. No se cambió nada")
+            }
+        }
+    }
+}
+
+// Cada cuánto, en qué carpeta y cuántos se quedan. Sin carpeta no se enciende: no habría dónde guardarlo
+@Composable
+private fun RespaldoSolo() {
+    val context = LocalContext.current
+    val alcance = rememberCoroutineScope()
+    val auto = RespaldoAutomatico
+    var cada by remember { mutableStateOf(auto.cada(context)) }
+    var conservar by remember { mutableStateOf(auto.conservar(context)) }
+    var carpeta by remember { mutableStateOf(auto.carpeta(context)) }
+    var ultimo by remember { mutableStateOf(auto.ultimo(context)) }
+    var fallo by remember { mutableStateOf(auto.fallo(context)) }
+    var haciendo by remember { mutableStateOf(false) }
+    // Lo que se tocó antes de tener carpeta: se enciende al elegirla
+    var pendiente by rememberSaveable { mutableStateOf<CadaCuanto?>(null) }
+
+    fun hacer(si: suspend () -> Boolean) {
+        if (haciendo) return
+        haciendo = true
+        alcance.launch {
+            si()
+            haciendo = false
+            ultimo = auto.ultimo(context)
+            fallo = auto.fallo(context)
+        }
+    }
+    fun poner(nuevo: CadaCuanto?) {
+        cada = nuevo
+        auto.cambiarCada(context, nuevo)
+        if (nuevo != null) hacer { auto.siToca(context.applicationContext) } else fallo = false
+    }
+    val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { arbol ->
+        if (arbol != null) {
+            if (auto.elegirCarpeta(context, arbol)) {
+                carpeta = arbol
+                (pendiente ?: cada)?.let(::poner)
+            } else Toast.makeText(context, "Android no dejó guardar en esa carpeta. Prueba con otra", Toast.LENGTH_LONG).show()
+        }
+        pendiente = null
+    }
+
+    TarjetaFuncion(
+        "Respaldo automático",
+        when {
+            haciendo -> "Guardando…"
+            cada == null -> "Nepantla puede guardar uno solo, cada cierto tiempo, en la carpeta que escojas."
+            carpeta == null -> "Falta elegir la carpeta."
+            fallo -> "El último intento falló. Revisa que la carpeta siga ahí y que haya espacio."
+            else -> (ultimo?.let { "El último, el ${fecha(it)}. " } ?: "") + "Android escoge el momento. Si reinicias el teléfono, sigue al abrir Nepantla."
+        }
+    ) {
+        GrupoConDesactivado(CadaCuanto.entries.map { Opcion(it.titulo) }, cada?.ordinal ?: -1) { i ->
+            val nuevo = CadaCuanto.entries.getOrNull(i)
+            if (nuevo != null && carpeta == null) { pendiente = nuevo; elegir.launch(null) } else poner(nuevo)
+        }
+    }
+    if (cada != null) {
+        TarjetaFuncion("Cuántos conservar", "Al pasar de ahí se borra el automático más antiguo. Los que guardas tú no se tocan.") {
+            GrupoConectado(CUANTOS_CONSERVAR.map { "$it" }, CUANTOS_CONSERVAR.indexOf(conservar), {
+                conservar = CUANTOS_CONSERVAR[it]
+                auto.cambiarConservar(context, conservar)
+            }, fondoSinElegir = colorSobreTarjeta())
+        }
+        GrupoDeFilas {
+            fila("carpeta") { FilaQueAbre("Carpeta", carpeta?.let(auto::nombreDeCarpeta) ?: "Sin elegir", R.drawable.ic_folder) { elegir.launch(carpeta) } }
+            fila("ahora") {
+                FilaAjuste("Hacer uno ahora", if (haciendo) "Guardando…" else "Cuenta como el de esta vez", icono = R.drawable.ic_file_download, habilitada = !haciendo && carpeta != null, onClick = { hacer { auto.ahora(context) } })
             }
         }
     }

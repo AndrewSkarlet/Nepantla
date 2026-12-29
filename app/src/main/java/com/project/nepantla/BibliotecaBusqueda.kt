@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import com.project.nepantla.busqueda.Normalizacion
 import com.project.nepantla.artistas.Artista
 import com.project.nepantla.artistas.BibliotecaArtistas
 import com.project.nepantla.busqueda.Acceso
@@ -65,6 +66,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -77,6 +79,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -110,7 +113,7 @@ import androidx.compose.ui.unit.dp
 
 // ---------- Búsqueda ----------
 
-// Píldora de búsqueda: "Busca en tu biblioteca" + botón Cancelar al activarse
+// Píldora de búsqueda, con una flecha para salir mientras se busca
 @Composable
 fun BarraBusqueda(
     consulta: String,
@@ -118,10 +121,6 @@ fun BarraBusqueda(
     buscando: Boolean,
     onActivar: () -> Unit,
     onCancelar: () -> Unit,
-    // Botón(es) a un lado de la píldora (p. ej. el filtro); se esconden al buscar
-    acciones: @Composable () -> Unit = {},
-    // Flotante: la píldora lleva sombra para despegarse del contenido que pasa detrás
-    flotante: Boolean = false,
     indicacion: String = "Busca en tu biblioteca"
 ) {
     val colores = MaterialTheme.colorScheme
@@ -134,10 +133,12 @@ fun BarraBusqueda(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
+        AnimatedVisibility(visible = buscando) {
+            IconButton(onClick = onCancelar, modifier = Modifier.padding(end = 4.dp)) { Icon(painterResource(R.drawable.ic_back), "Dejar de buscar") }
+        }
         Surface(
             shape = CircleShape,
             color = colores.surfaceContainerHigh,
-            shadowElevation = if (flotante) 6.dp else 0.dp,
             modifier = Modifier
                 .weight(1f)
                 .height(48.dp)
@@ -183,15 +184,6 @@ fun BarraBusqueda(
                             .padding(6.dp)
                     )
                 }
-            }
-        }
-        AnimatedVisibility(visible = buscando) {
-            TextButton(onClick = onCancelar) { Text("Cancelar") }
-        }
-        AnimatedVisibility(visible = !buscando) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.width(10.dp))
-                acciones()
             }
         }
     }
@@ -308,13 +300,16 @@ fun ResultadosBusqueda(
     bibliotecaArtistas: BibliotecaArtistas,
     colecciones: Colecciones,
     listas: List<ListaBuscable>,
-    onAbrirLista: (String) -> Unit    // clave de la lista
+    onAbrirLista: (String) -> Unit,   // clave de la lista
+    onMenu: (Cancion) -> Unit         // sus tres puntos
 ) {
     val q = consulta.trim()
     if (q.isEmpty()) {
-        MensajeSuave("Busca canciones, álbumes, artistas o un trozo de la letra")
+        MensajeSuave("Busca canciones, álbumes, artistas, listas, estaciones de radio o un trozo de la letra")
         return
     }
+    val context = LocalContext.current
+    remember { Radio.iniciar(context) }
     // El filtrado ya no corre en el hilo principal en cada tecla (ver rememberResultadosBusqueda)
     val resultado = rememberResultadosBusqueda(q, canciones, albumes, artistas, listas).value
     if (resultado == null) {
@@ -325,8 +320,9 @@ fun ResultadosBusqueda(
         MensajeSuave("No se pudo completar la búsqueda. Intenta de nuevo.")
         return
     }
-    if (resultado.vacio) {
-        MensajeSuave("Sin resultados para \"${resultado.consulta}\"")
+    val estaciones = remember(resultado.consulta, Radio.estaciones) { buscarEstaciones(Radio.estaciones, resultado.consulta) }
+    if (resultado.vacio && estaciones.isEmpty()) {
+        MensajeSuave("Sin resultados para \"${resultado.consulta}\"", AJOLOTE_DETECTIVE)
         return
     }
     val rArtistas = resultado.artistas
@@ -335,110 +331,143 @@ fun ResultadosBusqueda(
     val rListas = resultado.listas
     val rLetras = resultado.letras
     LaunchedEffect(rCanciones) { seleccion.alcance = rCanciones.map { claveCancion(it) } }
+    val cuantos = mapOf(
+        ClaseEncontrada.CANCIONES to rCanciones.size, ClaseEncontrada.ALBUMES to rAlbumes.size, ClaseEncontrada.ARTISTAS to rArtistas.size,
+        ClaseEncontrada.LISTAS to rListas.size, ClaseEncontrada.LETRA to rLetras.size, ClaseEncontrada.RADIO to estaciones.size
+    )
+    var pedida by rememberSaveable { mutableStateOf(ClaseEncontrada.TODO) }
+    // Si al seguir escribiendo ya no hay de esa clase, se vuelve a ver todo
+    val clase = if (pedida == ClaseEncontrada.TODO || cuantos.getValue(pedida) > 0) pedida else ClaseEncontrada.TODO
+    fun ver(k: ClaseEncontrada) = clase == ClaseEncontrada.TODO || clase == k
+    // En «Todo», unos cuantos de cada clase; en la suya, todos
+    fun <T> List<T>.losQueCaben() = if (clase == ClaseEncontrada.TODO) take(CUANTOS_EN_TODO) else this
+    val nombreDeAlbum: (GrupoAlbum) -> String = { it.nombre }
+    val mejor = remember(resultado) {
+        mejorResultado(resultado.consulta, rArtistas.map { it.first }, rAlbumes.map(nombreDeAlbum), rCanciones.map { it.titulo })
+    }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = EspacioFinal)) {
-        if (rArtistas.isNotEmpty()) {
-            item { EncabezadoResultados("Artistas") }
-            // Tarjetas pegadas, como la lista de artistas (imagen de 9 lados).
-            // Tocar abre la ficha del artista (no reproduce).
-            val mostrados = rArtistas.take(5)
-            itemsIndexed(mostrados, key = { _, a -> "ar:" + a.first }) { i, (nombre, pistas) ->
-                // El mismo artista y la misma imagen que en la lista de Artistas
-                val artista = bibliotecaArtistas.porNombre[nombre]
-                val imagen = artista?.let { rememberImagenArtista(it) }
-                FilaTarjeta(nombre, artista?.let { detalleArtista(it) } ?: textoPistas(pistas.size),
-                    imagen?.idCancion ?: pistas.first().id, FormaArtista,
-                    primera = i == 0, ultima = i == mostrados.lastIndex, imagen = imagen?.bitmap
-                ) { artista?.let { onAbrirArtista(it.id) } }
-                if (i < mostrados.lastIndex) Spacer(Modifier.height(3.dp))
+    @Composable
+    fun Artista(i: Int, primera: Boolean, ultima: Boolean, conTipo: Boolean = false) {
+        val (nombre, pistas) = rArtistas[i]
+        // El mismo artista y la misma imagen que en la lista de Artistas. Tocarlo abre su página, no reproduce
+        val artista = bibliotecaArtistas.porNombre[nombre]
+        val imagen = artista?.let { rememberImagenArtista(it) }
+        val detalle = artista?.let { a -> if (a.albumes.isEmpty()) textoCanciones(a.canciones.size) else textoAlbumes(a.albumes.size) } ?: textoPistas(pistas.size)
+        FilaTarjeta(
+            nombre, if (conTipo) "Artista · $detalle" else detalle, imagen?.idCancion ?: pistas.first().id, FormaArtista, primera, ultima, imagen = imagen?.bitmap
+        ) { artista?.let { onAbrirArtista(it.id) } }
+    }
+
+    @Composable
+    fun Album(i: Int, primera: Boolean, ultima: Boolean, conTipo: Boolean = false) {
+        val g = rAlbumes[i]
+        FilaTarjeta(g.nombre, if (conTipo) "Álbum · ${g.artista}" else g.artista, g.pistas.first().id, null, primera, ultima) { onAbrirAlbum(g.clave) }
+    }
+
+    @Composable
+    fun LaCancion(i: Int, posicion: Int, total: Int) {
+        val c = rCanciones[i]
+        FilaCancionAgrupada(
+            c, posicion = posicion, total = total, favorito = colecciones.esFavorito(c.id), estrellas = colecciones.estrellasEnFila(c.id),
+            seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
+            onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(rCanciones, i) },
+            onMantener = { seleccion.mantener(claveCancion(c)) }, onAlternar = acciones.alternar,
+            onMenu = { onMenu(c) }, eligiendo = seleccion.activa
+        )
+    }
+
+    Column {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(ClaseEncontrada.entries.filter { it == ClaseEncontrada.TODO || cuantos.getValue(it) > 0 }, key = { it.name }) { k ->
+                FilterChip(selected = k == clase, onClick = { pedida = k }, label = { Text(k.titulo) }, shape = CircleShape)
             }
         }
-        if (rAlbumes.isNotEmpty()) {
-            item { EncabezadoResultados("Álbumes") }
-            // Tocar abre el álbum para elegir una canción (no reproduce)
-            val mostrados = rAlbumes.take(5)
-            itemsIndexed(mostrados, key = { _, g -> "al:" + g.clave }) { i, grupo ->
-                FilaTarjeta(grupo.nombre, grupo.artista, grupo.pistas.first().id, null,
-                    primera = i == 0, ultima = i == mostrados.lastIndex) { onAbrirAlbum(grupo.clave) }
-                if (i < mostrados.lastIndex) Spacer(Modifier.height(3.dp))
+        LazyColumn(contentPadding = PaddingValues(bottom = EspacioFinal), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            fun titulo(k: ClaseEncontrada) = item(key = "t:" + k.name) {
+                TituloDeInicio(k.titulo, if (clase == ClaseEncontrada.TODO && cuantos.getValue(k) > CUANTOS_EN_TODO) ({ pedida = k }) else null)
             }
-        }
-        if (rListas.isNotEmpty()) {
-            item { EncabezadoResultados("Listas") }
-            // Tocar abre la lista (tuya o automática); no reproduce
-            val mostradas = rListas.take(5)
-            itemsIndexed(mostradas, key = { _, l -> "li:" + l.clave }) { i, lista ->
-                // La misma portada que en Playlist: la imagen que le pusiste, o la de su primera canción
-                val propia = if (lista.automatica) null else rememberPortadaLista(lista.clave)
-                FilaTarjeta(
-                    lista.titulo,
-                    if (lista.automatica) "Lista automática · ${textoPistas(lista.cantidad)}" else "Lista · ${textoPistas(lista.cantidad)}",
-                    lista.idPortada, null, primera = i == 0, ultima = i == mostradas.lastIndex,
-                    onClick = { onAbrirLista(lista.clave) },
-                    imagen = propia
-                )
-                if (i < mostradas.lastIndex) Spacer(Modifier.height(3.dp))
-            }
-        }
-        if (rCanciones.isNotEmpty()) {
-            item { EncabezadoResultados("Canciones") }
-            // Mismas filas agrupadas que la lista de canciones de la biblioteca
-            itemsIndexed(rCanciones, key = { _, c -> "c:" + c.id }) { i, c ->
-                FilaCancionAgrupada(
-                    c, posicion = i, total = rCanciones.size,
-                    favorito = colecciones.esFavorito(c.id),
-                    seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
-                    onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(rCanciones, i) },
-                    onMantener = { seleccion.mantener(claveCancion(c)) },
-                    onAlternar = acciones.alternar
-                )
-                if (i < rCanciones.lastIndex) Spacer(Modifier.height(3.dp))
-            }
-        }
-        if (rLetras.isNotEmpty()) {
-            item { EncabezadoResultados("Letras") }
-            // Tocar reproduce esa canción desde la línea encontrada (si la letra está sincronizada)
-            itemsIndexed(rLetras, key = { _, l -> "le:" + l.cancion.id }) { i, l ->
-                FilaLetraEncontrada(l, primera = i == 0, ultima = i == rLetras.lastIndex) {
-                    acciones.reproducir(rLetras.map { it.cancion }, i, l.ms ?: 0L)
+            if (clase == ClaseEncontrada.TODO && mejor != null) {
+                item(key = "t:mejor") { TituloDeInicio("Mejor resultado") }
+                item(key = "mejor") {
+                    when (mejor.clase) {
+                        ClaseEncontrada.ARTISTAS -> Artista(mejor.indice, true, true, conTipo = true)
+                        ClaseEncontrada.ALBUMES -> Album(mejor.indice, true, true, conTipo = true)
+                        else -> LaCancion(mejor.indice, 0, 1)
+                    }
                 }
-                if (i < rLetras.lastIndex) Spacer(Modifier.height(3.dp))
+            }
+            if (rCanciones.isNotEmpty() && ver(ClaseEncontrada.CANCIONES)) {
+                titulo(ClaseEncontrada.CANCIONES)
+                // Mismas filas agrupadas que la lista de canciones de la biblioteca
+                val m = rCanciones.losQueCaben()
+                itemsIndexed(m, key = { _, c -> "c:" + c.id }) { i, _ -> LaCancion(i, i, m.size) }
+            }
+            if (rLetras.isNotEmpty() && ver(ClaseEncontrada.LETRA)) {
+                titulo(ClaseEncontrada.LETRA)
+                // Tocar reproduce esa canción desde la línea encontrada (si la letra está sincronizada)
+                val m = rLetras.losQueCaben()
+                itemsIndexed(m, key = { _, l -> "le:" + l.cancion.id }) { i, l ->
+                    FilaLetraEncontrada(l, primera = i == 0, ultima = i == m.lastIndex) { acciones.reproducir(rLetras.map { it.cancion }, i, l.ms ?: 0L) }
+                }
+            }
+            if (rListas.isNotEmpty() && ver(ClaseEncontrada.LISTAS)) {
+                titulo(ClaseEncontrada.LISTAS)
+                val m = rListas.losQueCaben()
+                itemsIndexed(m, key = { _, l -> "li:" + l.clave }) { i, lista ->
+                    // La misma portada que en Listas: la imagen que le pusiste, o la de su primera canción (aquí son muy chicas para cuatro)
+                    val propia = if (lista.automatica) null else rememberPortadaLista(lista.clave)
+                    FilaTarjeta(
+                        lista.titulo, textoCanciones(lista.cantidad), lista.idPortada, null, primera = i == 0, ultima = i == m.lastIndex, imagen = propia,
+                        onClick = { onAbrirLista(lista.clave) }
+                    )
+                }
+            }
+            if (rAlbumes.isNotEmpty() && ver(ClaseEncontrada.ALBUMES)) {
+                titulo(ClaseEncontrada.ALBUMES)
+                val m = rAlbumes.losQueCaben()
+                itemsIndexed(m, key = { _, g -> "al:" + g.clave }) { i, _ -> Album(i, i == 0, i == m.lastIndex) }
+            }
+            if (rArtistas.isNotEmpty() && ver(ClaseEncontrada.ARTISTAS)) {
+                titulo(ClaseEncontrada.ARTISTAS)
+                val m = rArtistas.losQueCaben()
+                itemsIndexed(m, key = { _, a -> "ar:" + a.first }) { i, _ -> Artista(i, i == 0, i == m.lastIndex) }
+            }
+            if (estaciones.isNotEmpty() && ver(ClaseEncontrada.RADIO)) {
+                titulo(ClaseEncontrada.RADIO)
+                // Como en su pestaña: tocarla la pone y abre su reproductor
+                val m = estaciones.losQueCaben()
+                itemsIndexed(m, key = { _, e -> "ra:" + e.id }) { i, e -> FilaEstacionEncontrada(e, i, m.size) }
             }
         }
     }
 }
 
-// TEMPORAL, sin diseño (Andrew): la canción y, debajo, la línea encontrada
-@Composable
-private fun FilaLetraEncontrada(l: LetraEncontrada, primera: Boolean, ultima: Boolean, onClick: () -> Unit) {
-    val colores = MaterialTheme.colorScheme
-    val (grande, chica) = 28.dp to 6.dp
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .padding(horizontal = 12.dp)
-            .fillMaxWidth()
-            .clip(
-                RoundedCornerShape(
-                    topStart = if (primera) grande else chica, topEnd = if (primera) grande else chica,
-                    bottomStart = if (ultima) grande else chica, bottomEnd = if (ultima) grande else chica
-                )
-            )
-            .background(colores.surfaceContainer)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        Caratula(l.cancion.titulo, tamano = 48.dp, esquinas = 12.dp, forma = null, id = l.cancion.id, resolucionMax = 144)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text("«${l.linea}»", style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(
-                listOfNotNull(l.cancion.titulo, l.cancion.artista, l.ms?.let { textoDuracion(it) }).joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium, color = colores.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
+private const val CUANTOS_EN_TODO = 5
+
+internal enum class ClaseEncontrada(val titulo: String) {
+    TODO("Todo"), CANCIONES("Canciones"), ALBUMES("Álbumes"), ARTISTAS("Artistas"), LISTAS("Listas"), LETRA("En la letra"), RADIO("Radio")
 }
+
+internal class MejorResultado(val clase: ClaseEncontrada, val indice: Int)
+
+// Lo que casi seguro se buscaba: algo que se llama igual o, si no, que empieza así. Primero artistas: suelen ser lo que se escribe entero.
+// null: nada se parece tanto, y decir «mejor» sería adivinar
+internal fun mejorResultado(consulta: String, artistas: List<String>, albumes: List<String>, canciones: List<String>): MejorResultado? {
+    val q = Normalizacion.normalizar(consulta)
+    if (q.isEmpty()) return null
+    val clases = listOf(ClaseEncontrada.ARTISTAS to artistas, ClaseEncontrada.ALBUMES to albumes, ClaseEncontrada.CANCIONES to canciones)
+        .map { (k, nombres) -> k to nombres.map(Normalizacion::normalizar) }
+    for (sirve in listOf<(String) -> Boolean>({ it == q }, { it.startsWith("$q ") }, { it.startsWith(q) })) {
+        for ((k, nombres) in clases) nombres.indexOfFirst(sirve).let { if (it >= 0) return MejorResultado(k, it) }
+    }
+    return null
+}
+
+// La canción y, debajo, la línea encontrada
+@Composable
+private fun FilaLetraEncontrada(l: LetraEncontrada, primera: Boolean, ultima: Boolean, onClick: () -> Unit) = FilaTarjeta(
+    l.cancion.titulo, listOfNotNull("«${l.linea}»", l.ms?.let { textoDuracion(it) }).joinToString(" · "), l.cancion.id, null, primera, ultima, onClick = onClick
+)
 
 // Un indicador discreto que solo aparece si la búsqueda tarda más de un momento
 @Composable
@@ -452,23 +481,14 @@ private fun IndicadorDeCarga() {
 }
 
 @Composable
-internal fun EncabezadoResultados(texto: String) {
-    Text(
-        texto,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)
-    )
-}
-
-@Composable
-internal fun MensajeSuave(texto: String) {
-    Box(
-        contentAlignment = Alignment.TopCenter,
+internal fun MensajeSuave(texto: String, dibujo: DibujoPixel? = null) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
         modifier = Modifier
             .fillMaxSize()
             .padding(top = 48.dp, start = 32.dp, end = 32.dp)
     ) {
+        if (dibujo != null && PreferenciasVisuales.ajolote) Dibujo(dibujo, Modifier.width(144.dp))
         Text(
             texto,
             style = MaterialTheme.typography.bodyLarge,

@@ -1,14 +1,19 @@
 package com.project.nepantla
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 // Pedidos de una pantalla a la estructura general de la app (NepantlaApp)
 object EstadoUI {
-    // true mientras Biblioteca está en modo selección: se esconden el mini
-    // reproductor y la barra de pestañas para dar lugar al panel de acciones
+    // true mientras se eligen varias canciones. Al cambiar de pestaña se pone en false, y Biblioteca deja de elegir
     var seleccionActiva by mutableStateOf(false)
+
+    // El panel de lo elegido (DesdeAbajo): cuántos hay, si enseña sus opciones y cuánto mide, en pixeles
+    var panelesAbiertos by mutableIntStateOf(0)
+    var panelExpandido by mutableStateOf(true)
+    var altoDelPanel by mutableIntStateOf(0)
 
     // Íconos de la barra de notificaciones que pide la pantalla actual
     // (true = claros, false = oscuros, null = los del tema)
@@ -68,4 +73,13 @@ object EstadoUI {
 
     // Identidad del álbum que Biblioteca debe abrir (lo pide "Ir al álbum" del reproductor)
     var albumPorAbrir by mutableStateOf<String?>(null)
+
+    // Lo que se acaba de quitar y se puede devolver (AvisoDeshacer.kt)
+    var avisoDeshacer by mutableStateOf<AvisoDeshacer?>(null)
+
+    // Una página de Sonido (PaginaSonido) que pidió la lupa de Ajustes
+    var paginaDeSonidoPedida by mutableStateOf<String?>(null)
+
+    // La lupa de Inicio: Biblioteca abre su búsqueda al aparecer
+    var buscarPedido by mutableStateOf(false)
 }

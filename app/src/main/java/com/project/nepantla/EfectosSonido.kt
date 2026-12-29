@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
@@ -15,7 +16,7 @@ import kotlin.math.abs
 
 // ---------- Efectos de sonido (app 0.23.0) ----------
 //
-// Los hace Core (motor/src/efectos.rs). Fundido, balance y mono van en Audio y salida; el compresor, el sonido más abierto y la
+// Los hace Core (motor/src/efectos.rs). Fundido, balance y mono van en Sonido (Cambio de canción y Audífonos); el compresor, el sonido más abierto y la
 // reverberación, debajo del ecualizador. Con bit perfect no rige ninguno, y lo elegido se queda guardado.
 
 // Cuánto tarda en bajar al pausar y en volver al seguir. De fábrica, corto (Andrew, 27 dic 2026)
@@ -78,32 +79,34 @@ private const val SIN_EFECTOS = "No se usa mientras esté encendido bit perfect.
 
 private fun ayudaConBitPerfect(ayuda: String) = if (AjustesAudio.bitPerfect) "$SIN_EFECTOS $ayuda" else ayuda
 
-// ---------- En Audio y salida ----------
+// ---------- En las páginas de Sonido ----------
 
 @Composable
 fun FundidoAlPausar() {
     val e = AjustesAudio.efectos
-    TarjetaFuncion("Fundido al pausar", ayudaConBitPerfect(e.fundidoPausa.ayuda)) {
-        GrupoConectado(
-            FundidoPausa.entries.map { it.titulo }, e.fundidoPausa.ordinal, { AjustesAudio.cambiarEfectos(e.copy(fundidoPausa = FundidoPausa.entries[it])) },
-            fondoSinElegir = colorSobreTarjeta()
-        )
-    }
+    TituloSeccion("Al pausar")
+    GrupoConectado(
+        FundidoPausa.entries.map { it.titulo }, e.fundidoPausa.ordinal, { AjustesAudio.cambiarEfectos(e.copy(fundidoPausa = FundidoPausa.entries[it])) },
+        Modifier.padding(horizontal = 16.dp), fondoSinElegir = colorTarjeta()
+    )
+    NotaDeSeccion("Fundido al pausar. " + ayudaConBitPerfect(e.fundidoPausa.ayuda))
 }
 
 @Composable
 fun BalanceYMono() {
     val e = AjustesAudio.efectos
-    TarjetaFuncion("Balance y mono", ayudaConBitPerfect("Muévelo si de un lado oyes menos. En mono, los dos lados suenan igual: sirve con un solo audífono.")) {
-        ControlDeSonido("Balance", textoBalance(e.balance), e.balance.toFloat(), -100f..100f) { v ->
-            val nuevo = pasoDeBalance(v)
-            if (nuevo != e.balance) AjustesAudio.cambiarEfectos(e.copy(balance = nuevo))
+    SeccionDeFilas("Balance") {
+        fila("balance") {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                ControlDeSonido("Izquierda y derecha", textoBalance(e.balance), e.balance.toFloat(), -100f..100f, pasos = 39) { v ->
+                    val nuevo = pasoDeBalance(v)
+                    if (nuevo != e.balance) AjustesAudio.cambiarEfectos(e.copy(balance = nuevo))
+                }
+            }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.alternable(e.mono) { AjustesAudio.cambiarEfectos(e.copy(mono = it)) }) {
-            Text("Sonido mono", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Interruptor(e.mono, null)
-        }
+        fila("mono") { FilaInterruptor("Sonido mono", "Los dos lados suenan igual: sirve con un solo audífono", e.mono) { AjustesAudio.cambiarEfectos(e.copy(mono = it)) } }
     }
+    NotaDeSeccion(ayudaConBitPerfect("Muévelo si de un lado oyes menos."))
 }
 
 // ---------- Debajo del ecualizador ----------
@@ -134,7 +137,7 @@ fun EfectosDelEcualizador() {
             GrupoConectado(
                 TipoSala.entries.map { it.titulo }, e.sala.ordinal, { AjustesAudio.cambiarEfectos(e.copy(sala = TipoSala.entries[it])) }, fondoSinElegir = colorSobreTarjeta()
             )
-            if (e.sala != TipoSala.APAGADA) ControlDeSonido("Cuánta", "${e.reverberacion} %", e.reverberacion.toFloat(), 5f..100f) { v ->
+            if (e.sala != TipoSala.APAGADA) ControlDeSonido("Cuánta", "${e.reverberacion} %", e.reverberacion.toFloat(), 5f..100f, pasos = 18) { v ->
                 val nuevo = Math.round(v / 5f) * 5
                 if (nuevo != e.reverberacion) AjustesAudio.cambiarEfectos(e.copy(reverberacion = nuevo))
             }
@@ -143,12 +146,12 @@ fun EfectosDelEcualizador() {
 }
 
 @Composable
-private fun ControlDeSonido(titulo: String, valor: String, posicion: Float, rango: ClosedFloatingPointRange<Float>, onCambio: (Float) -> Unit) {
+private fun ControlDeSonido(titulo: String, valor: String, posicion: Float, rango: ClosedFloatingPointRange<Float>, pasos: Int = 19, onCambio: (Float) -> Unit) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             ValorEnPastilla(valor)
         }
-        Slider(posicion.coerceIn(rango), onCambio, Modifier.semantics { contentDescription = "$titulo: $valor" }, valueRange = rango)
+        Slider(posicion.coerceIn(rango), onCambio, Modifier.semantics { contentDescription = "$titulo: $valor" }, valueRange = rango, steps = pasos)
     }
 }

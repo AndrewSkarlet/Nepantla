@@ -28,7 +28,9 @@ class AnalisisBibliotecaTest {
         """{"estado":"DANADO","motivo":"DATOS_DANADOS","detalles":["Datos dañados en 5851 ms: se perdieron 105 ms","otro"],"danos":2,"parcial":false,
         "lufs":-9.5,"rango_sonoridad_lu":4.25,"pico_real":1.02,"pico_muestra":0.99,"muestras_recortadas":12,"rango_dinamico_db":7.5,"energia":0.81,
         "huella":"AQAA_-","bpm":119.98,"bpm_confianza":0.42,"tonalidad":"Am","tonalidad_confianza":0.65,"detector":"stratum-dsp 2.2.0",
-        "bpm_otro":59.99,"bpm_confianza_cuenta":0.8,"bpm_etiqueta":null,"tonalidad_etiqueta":"C"}"""
+        "bpm_otro":59.99,"bpm_confianza_cuenta":0.8,"bpm_etiqueta":null,"tonalidad_etiqueta":"C",
+        "bits":16,"bits_con_musica":16,"suma_md5":true,"frecuencia":44100,"canales":2,"sin_perdida":true,
+        "calidad":{"tonos":[-20,-30],"momentos":[[-10,-20,-30]],"llega_hz":21000,"corte_hz":null,"marcas":"NINGUNA"}}"""
     )
 
     @Test
@@ -45,6 +47,7 @@ class AnalisisBibliotecaTest {
         assertEquals(listOf("12", "7.5", "0.81", "AQAA_-"), listOf(ClaseAnalisis.RECORTE, ClaseAnalisis.RANGO, ClaseAnalisis.ENERGIA, ClaseAnalisis.HUELLA).map { a[it] })
         assertEquals(Deteccion(119.98, 0.42, null, "stratum-dsp 2.2.0", 59.99, 0.8), leerBpm(a.getValue(ClaseAnalisis.BPM)))
         assertEquals(Deteccion(Tonalidad(9, true), 0.65, Tonalidad(0, false), "stratum-dsp 2.2.0"), leerTonalidad(a.getValue(ClaseAnalisis.TONALIDAD)))
+        assertEquals(listOf(-20, -30), leerCalidad(a.getValue(ClaseAnalisis.CALIDAD))?.tonos)
         assertEquals(listOf(1L to MotivoDano.DATOS_DANADOS), tablas.danados().map { (f, r) -> f.id to r.motivo })
         assertEquals(mapOf(1L to "0.81"), tablas.analisis(ClaseAnalisis.ENERGIA))
         // Cambió mientras se analizaba: no se guarda
@@ -81,7 +84,7 @@ class AnalisisBibliotecaTest {
         // La que se dejó sin analizar no cuenta como buena
         assertEquals(1, tablas.cuantasEnEstado(EstadoArchivo.SIN_ANALIZAR))
         assertTrue(tablas.cuantasEnEstado(EstadoArchivo.BIEN) <= 1)
-        assertEquals(setOf(ClaseAnalisis.DANADO), tablas.analisisDe(1).filterKeys { it !in setOf(ClaseAnalisis.SONORIDAD, ClaseAnalisis.BPM, ClaseAnalisis.TONALIDAD) }.keys)
+        assertEquals(setOf(ClaseAnalisis.DANADO), tablas.analisisDe(1).filterKeys { it !in setOf(ClaseAnalisis.SONORIDAD, ClaseAnalisis.BPM, ClaseAnalisis.TONALIDAD, ClaseAnalisis.CALIDAD) }.keys)
         assertEquals(EstadoArchivo.NO_COMPATIBLE, leerRevision(tablas.analisisDe(1).getValue(ClaseAnalisis.DANADO))?.estado)
         assertEquals(EstadoArchivo.SIN_ANALIZAR, leerRevision(tablas.analisisDe(2).getValue(ClaseAnalisis.DANADO))?.estado)
         assertNull(leerBpm(tablas.analisisDe(1).getValue(ClaseAnalisis.BPM)).valor)
@@ -107,6 +110,17 @@ class AnalisisBibliotecaTest {
         base.ejecutar("UPDATE analisis SET version = 0 WHERE id = 2 AND clase = 'BPM'")
         assertEquals(listOf(2L, 1L), tablas.porAnalizar().map { it.id })
         assertEquals(1, tablas.analisis(ClaseAnalisis.BPM).size)
+    }
+
+    @Test
+    fun lo_analizado_antes_de_la_revision_de_calidad_no_se_repite() {
+        guardar(fila(1))
+        tablas.ponerVista("x", listOf(1), emptyList())
+        tablas.guardarAnalisis(fila(1), filasDeInforme(informe) - ClaseAnalisis.CALIDAD, 9)
+        assertEquals(0, tablas.cuantasPorAnalizar())
+        assertTrue(tablas.porAnalizar().isEmpty())
+        // Se mide al abrir la hoja de esa canción
+        assertFalse(ClaseAnalisis.CALIDAD in tablas.analisisDe(1))
     }
 
     @Test

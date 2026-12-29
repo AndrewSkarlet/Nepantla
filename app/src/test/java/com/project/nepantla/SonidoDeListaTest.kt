@@ -15,6 +15,7 @@ class SonidoDeListaTest {
     @After
     fun comoEstaba() {
         AjustesAudio.alCambiarTempoDeLista = null
+        AjustesAudio.alCambiarTempoDeCancion = null
         AjustesAudio.fijarSonidoDeLista(null, SonidoDeLista.GENERAL)
         AjustesAudio.fijarBitPerfect(false)
         AjustesAudio.cambiarTempo(AjusteTempo())
@@ -117,6 +118,41 @@ class SonidoDeListaTest {
         AjustesAudio.cambiarTempo(AjusteTempo(1.5f))
         assertNull(pedido)
         assertEquals(AjusteTempo(1.5f), AjustesAudio.tempoPedido)
+    }
+
+    // «Recordar para esta canción»: lo que suena no cambia, y lo demás vuelve a su velocidad
+    @Test
+    fun recordarParaUnaCancionLaApartaDeLoDemas() {
+        val pedidos = mutableListOf<Pair<Long, AjusteTempo?>>()
+        AjustesAudio.alCambiarTempoDeCancion = { id, t -> pedidos += id to t }
+        AjustesAudio.cambiarTempo(AjusteTempo(1.5f))
+        AjustesAudio.recordarTempo(7, true)
+        assertEquals(AjusteTempo(1.5f), AjustesAudio.tempo)
+        assertEquals(AjusteTempo(), AjustesAudio.tempoPedido)
+        AjustesAudio.cambiarTempo(AjusteTempo(1.25f))
+        AjustesAudio.recordarTempo(7, false)
+        assertEquals(listOf(7L to AjusteTempo(1.5f), 7L to AjusteTempo(1.25f), 7L to null), pedidos)
+        // En una lista con la suya, la de la lista no se toca
+        AjustesAudio.cambiarTempoGeneral(AjusteTempo(0.75f))
+        AjustesAudio.fijarSonidoDeLista("Correr", propio)
+        AjustesAudio.recordarTempo(8, true)
+        assertEquals(propio.tempo, AjustesAudio.tempo)
+        assertEquals(AjusteTempo(0.75f), AjustesAudio.tempoPedido)
+    }
+
+    @Test
+    fun loDeUnaCancionSeGuardaYLaSigueSiCambiaDeId() {
+        val prefs = PrefsEnMemoria()
+        val c = Colecciones(prefs)
+        c.fijarTempo(1, AjusteTempo(1.1f, 2f, false)); c.fijarTempo(2, AjusteTempo(0.8f)); c.fijarTempo(2, null)
+        c.mudar(mapOf(1L to 10L))
+        assertEquals(mapOf(10L to AjusteTempo(1.1f, 2f, false)), Colecciones(prefs).tempos)
+        assertTrue(leerTempos("no es json").isEmpty())
+        assertTrue(leerTempos("""{"x":{},"5":3}""").isEmpty())
+        // En un respaldo, cada una pasa a su id de aquí, y la que no está se quita
+        val guardado = mapOf(COLECCIONES_NEP to mapOf<String, Any>("tempo_canciones" to escribirTempos(mapOf(1L to AjusteTempo(1.1f), 2L to AjusteTempo(0.8f)))))
+        assertEquals(setOf(1L, 2L), idsEnAjustes(guardado))
+        assertEquals(mapOf(100L to AjusteTempo(1.1f)), leerTempos(conIdsDeAqui(guardado) { id -> 100L.takeIf { id == 1L } }.getValue(COLECCIONES_NEP)["tempo_canciones"] as String))
     }
 
     // Si suenan igual, las canciones se encadenan sin cortes

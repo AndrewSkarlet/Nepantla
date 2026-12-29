@@ -58,7 +58,11 @@ diciembre); de «Compartir letra» y del ecualizador por dispositivo no ha dicho
 - **Pedido de Andrew, 25 de diciembre de 2026:** la pantalla de la radio se queda como está, y se minimiza deslizándola como el reproductor principal. La radio va en
   el mini reproductor, sin tiempos: un toque vuelve a su pantalla y deslizarla la quita. Usa el ecualizador y el remuestreador que él eligió. Hecho, sin probar en un teléfono.
 
-- **De la radio falta:** HLS (`.m3u8`), y mostrar el título cuando se oye y no cuando llega. Entre canciones de una estación en Ogg se vuelve a conectar, y
+- **Pedido de Andrew, 29 de diciembre de 2026:** HLS (`FlujoHls.kt`), más estaciones integradas (de música de México y de Japón), buscarlas por su nombre, y también
+  en un directorio de internet, con aviso y con la privacidad al día. Se escogió Radio Browser (`DirectorioRadio.kt`): abierto, sin cuenta y con sus datos de dominio
+  público. Los enlaces integrados de Japón y Suiza son los que publica cada estación; los del IMER (México) salen de una lista de GitHub. **Ninguno de los nuevos se
+  ha oído:** HLS está probado con tonos generados, y el directorio, con respuestas inventadas.
+- **De la radio falta:** mostrar el título cuando se oye y no cuando llega. Entre canciones de una estación en Ogg se vuelve a conectar, y
   puede haber un corte.
 - **Se quitó el corazón** del reproductor de radio («Guardar en tus estaciones»): todas las que hay ya son suyas.
 - **«Otras TV y bocinas»** (DLNA y FCast) espera un plan.

@@ -58,7 +58,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private val acciones = AccionesReproductor(
-        reproducirDesde = { lista, indice, playlist -> reproducir(lista, indice, playlist) },
+        // Un audiolibro sigue donde se quedó, se abra desde donde se abra
+        reproducirDesde = { lista, indice, playlist -> reproducir(lista, indice, playlist, LibrosEnCurso.dondeIba(lista.getOrNull(indice)?.id)) },
         mezclarDesde = { lista, playlist -> mezclar(lista, playlist) },
         alternar = {
             controller?.let { if (sonandoOCargando(it.isPlaying, it.playWhenReady, it.playbackState)) it.pause() else if (motorListo()) it.play() }
@@ -138,6 +139,7 @@ class MainActivity : ComponentActivity() {
         AjustesArtistas.iniciar(this)
         FichasInternet.iniciar(this) // fotos y descripciones ya bajadas; no consulta nada
         PreferenciasBiblioteca.iniciar(this)
+        LibrosEnCurso.iniciar(this)
         ImagenesArtistaPropias.iniciar(this)
         PerfilUsuario.iniciar(this)
         MotorNepantla.iniciar(this)
@@ -147,7 +149,10 @@ class MainActivity : ComponentActivity() {
         Depuracion.iniciar(this)
         Consumo.iniciar(this) // medidor de consumo de Nepantla Depuración
         Telefonos.iniciar(this)
-        // Si la vez anterior se cerró de golpe con el DAC tomado. El detalle queda en Audio y salida
+        // El automático que esté atrasado. Sin prisa: que primero se vea la app
+        if (savedInstanceState == null) lifecycleScope.launch { kotlinx.coroutines.delay(20_000); RespaldoAutomatico.alAbrir(this@MainActivity) }
+        lifecycleScope.launch { WidgetEnUso.seguirElAspecto(applicationContext) }
+        // Si la vez anterior se cerró de golpe con el DAC tomado. El detalle queda en Sonido
         val cierre = UsbDac.revisarCierre(this)
         lifecycleScope.launch {
             // Primero se vuelve al modo directo, si se pidió: entonces no hay nada que avisar
@@ -313,7 +318,7 @@ class MainActivity : ComponentActivity() {
         val c = controller ?: return
         if (lista.isEmpty()) return
         if (c.mediaItemCount == 0) {
-            reproducir(lista, 0, playlist)
+            reproducir(lista, 0, playlist, LibrosEnCurso.dondeIba(lista.first().id))
             return
         }
         val items = aMediaItems(lista, playlist)

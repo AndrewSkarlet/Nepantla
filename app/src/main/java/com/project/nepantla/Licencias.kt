@@ -153,7 +153,7 @@ internal fun AjustesCodigoFuente() {
 //
 // El texto lo escribió Andrew (25 dic 2026): no se cambia lo que dice sin preguntarle. Si algo nuevo sale del teléfono, se guarda o
 // pide un permiso, se cambia aquí en el mismo commit. Lo que empieza con «- » se dibuja como viñeta
-const val FECHA_PRIVACIDAD = "27 de diciembre de 2026"
+const val FECHA_PRIVACIDAD = "28 de diciembre de 2026"
 const val LEMA_PRIVACIDAD = "Tu música, tu dispositivo, tu privacidad."
 
 // El público de Nepantla: lo dio Andrew para esto
@@ -164,16 +164,17 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "Nepantla no requiere cuentas, no contiene publicidad y no incorpora sistemas de seguimiento publicitario.",
         "Tu biblioteca musical, tu historial y tus preferencias se almacenan localmente en tu dispositivo.",
         "Nepantla no necesita conocer tu identidad para funcionar.",
-        "Algunas funciones pueden conectarse a internet para consultar información musical o reproducir estaciones de radio, y otras conectan tus dispositivos entre sí dentro de tu red local. Cuando utilizas estas funciones, se transmite únicamente la información necesaria para realizar la operación correspondiente.",
+        "Algunas funciones pueden conectarse a internet para consultar información musical, buscar o reproducir estaciones de radio, y otras conectan tus dispositivos entre sí dentro de tu red local. Cuando utilizas estas funciones, se transmite únicamente la información necesaria para realizar la operación correspondiente.",
         "Tú decides cuándo y cómo utilizar estas funciones.",
         "En pocas palabras, eres responsable de su uso y no recopilo tus datos: todo se procesa de forma interna."
     ),
     "Lo que se guarda en tu teléfono" to listOf(
         "Nepantla almacena localmente información necesaria para ofrecerte una experiencia musical personalizada:",
         "- Los datos de tu biblioteca: títulos, artistas, álbumes y letras disponibles.",
-        "- El historial de reproducción, favoritos y listas de reproducción.",
+        "- El historial de reproducción, favoritos, lo que puntúas y listas de reproducción.",
+        "- Por dónde vas en cada audiolibro, y las marcas que les pones.",
         "- Tus ecualizadores, ajustes de audio y preferencias.",
-        "- Las estaciones de radio y sus enlaces.",
+        "- Las estaciones de radio y sus enlaces, y cuáles escuchaste hace poco.",
         "- Los temas que creas o abres, con el nombre de autor que les pongas y su fuente, si le agregas una. Solo salen de tu teléfono si los compartes.",
         "- El nombre y la fotografía de tu perfil, si los configuras.",
         "- Las imágenes de artistas, álbumes y otros elementos que eliges.",
@@ -214,7 +215,9 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Información técnica de la conexión.",
         "- El nombre de la aplicación (Nepantla) y otros datos de la solicitud.",
         "Algunas estaciones utilizan conexiones sin cifrar (HTTP). En esas circunstancias, otros dispositivos o intermediarios con acceso a la red podrían observar información sobre las solicitudes de reproducción.",
+        "Algunas estaciones mandan el audio en pedazos (HLS): mientras suenan, Nepantla los va pidiendo a su servidor o a donde él diga.",
         "Nepantla no controla las políticas de privacidad ni las prácticas de almacenamiento de las estaciones de radio.",
+        "Buscar entre tus estaciones se hace en tu teléfono. Solo si tocas «Buscar en internet», lo que escribiste se envía a Radio Browser (radio-browser.info), un directorio abierto de estaciones, que también puede recibir tu dirección IP y el nombre de la aplicación. La primera vez se te avisa y tú decides. No se le dice qué estación escoges.",
         "No se envía tu historial musical a las estaciones como parte de una función de seguimiento de Nepantla."
     ),
     "Conectar dispositivos" to listOf(
@@ -253,6 +256,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Nombre de la canción y artista.",
         "- Portada o imágenes asociadas.",
         "- Información del álbum.",
+        "- Si compartes tu perfil: tu nombre, tu foto, cuánto escuchas, lo que más escuchas y cuánta música tienes. Tú escoges qué partes lleva la imagen.",
         "- Datos del informe de reproducción.",
         "- Información técnica del dispositivo, cuando corresponda.",
         "La información que recibe la aplicación de destino depende de sus propias funciones y políticas de privacidad.",
@@ -266,8 +270,9 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "Puedes administrar o desactivar los respaldos desde los ajustes de Android."
     ),
     "Respaldos .nep" to listOf(
-        "Puedes guardar un archivo .nep con tus ajustes, ecualizadores, favoritos, listas, historial, estaciones de radio, perfil e imágenes elegidas.",
-        "Solo se crea cuando tú lo pides, en el lugar que eliges. Nepantla no lo envía a nadie.",
+        "Puedes guardar un archivo .nep con tus ajustes, ecualizadores, favoritos, puntuaciones, velocidades por canción, marcas y avance de tus audiolibros, listas, historial, estaciones de radio, perfil e imágenes elegidas.",
+        "Se crea cuando tú lo pides o, si enciendes el respaldo automático, cada cierto tiempo, y siempre en el lugar que eliges. Nepantla no lo envía a nadie; si escoges una carpeta que otra app sube a internet, esa app sí puede hacerlo.",
+        "El respaldo automático viene apagado. Conserva los últimos que indiques y borra los más antiguos de los que él mismo creó. Los que guardas tú no los toca.",
         "El archivo no va cifrado. Incluye los nombres y las carpetas de las canciones que aparecen en tus listas, favoritos e historial, y los nombres de los dispositivos de audio con ecualizador propio.",
         "No incluye tus archivos de música ni los dispositivos vinculados.",
         "Al restaurar, Nepantla conserva en tu teléfono una copia de lo que tenías, para que puedas deshacerlo."
@@ -314,6 +319,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- MusicBrainz, para consultar información musical.",
         "- Wikipedia, Wikidata, Wikimedia Commons y Cover Art Archive, para las fotos, las descripciones y las portadas.",
         "- Estaciones de radio, para recibir transmisiones de audio.",
+        "- Radio Browser, para buscar estaciones cuando tú lo pides.",
         "- Servicios de respaldo proporcionados por Android.",
         "Cada servicio externo tiene sus propias condiciones y políticas de privacidad.",
         "Nepantla no controla las prácticas de tratamiento de datos de estos proveedores."

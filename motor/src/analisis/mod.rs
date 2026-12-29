@@ -3,6 +3,7 @@
 //! de fondo, de uno en uno.
 
 mod a44;
+mod calidad;
 mod cuiclatl;
 mod huella;
 pub mod medidas;
@@ -66,6 +67,15 @@ pub struct InformeArchivo {
     pub rango_dinamico_db: Option<f64>,
     /// 0 a 1
     pub energia: Option<f64>,
+    /// null = no se llegó a abrir
+    pub sin_perdida: Option<bool>,
+    /// Los que dice el archivo, y cuántos llevan música. Solo en lo entero y sin pérdida
+    pub bits: Option<u32>,
+    pub bits_con_musica: Option<u32>,
+    /// Si el audio es el que dice el MD5 del FLAC. null = no trae, o no se pudo comprobar
+    pub suma_md5: Option<bool>,
+    /// El espectro, hasta dónde llega y si tiene marcas de compresión
+    pub calidad: Option<calidad::CalidadMedida>,
     /// Chromaprint de los primeros 2 minutos, como la da fpcalc (AcoustID)
     pub huella: Option<String>,
     /// Lo detectado y su confianza (0 a 1), y con qué librería
@@ -89,7 +99,7 @@ impl InformeArchivo {
         Self {
             estado, motivo, detalles, danos: 0, parcial: false, frecuencia: None, canales: None, duracion_ms: None, lufs: None,
             rango_sonoridad_lu: None, pico_real: None, pico_muestra: None, muestras_recortadas: None, rango_dinamico_db: None, energia: None,
-            huella: None, bpm: None, bpm_confianza: None, bpm_otro: None, bpm_confianza_cuenta: None, tonalidad: None, tonalidad_confianza: None, detector: None, bpm_etiqueta: None,
+            sin_perdida: None, bits: None, bits_con_musica: None, suma_md5: None, calidad: None, huella: None, bpm: None, bpm_confianza: None, bpm_otro: None, bpm_confianza_cuenta: None, tonalidad: None, tonalidad_confianza: None, detector: None, bpm_etiqueta: None,
             tonalidad_etiqueta: None, ms_analisis: 0,
         }
     }
@@ -102,6 +112,8 @@ struct Medidores {
     recorte: medidas::Recorte,
     rango: medidas::RangoDinamico,
     energia: medidas::Energia,
+    bits: Option<medidas::BitsConMusica>,
+    calidad: Option<calidad::Medidor>,
     /// None = no se pudo calcular: no impide medir lo demás
     huella: Option<huella::Huella>,
     tramo: Option<musical::Tramo>,
@@ -109,13 +121,15 @@ struct Medidores {
 }
 
 impl Medidores {
-    fn nuevos(canales: usize, frecuencia: u32, bits_enteros: Option<u32>, duracion_ms: Option<u64>) -> Result<Self, String> {
+    fn nuevos(canales: usize, frecuencia: u32, bits_enteros: Option<u32>, duracion_ms: Option<u64>, sin_perdida: bool) -> Result<Self, String> {
         Ok(Self {
             canales,
             r128: EbuR128::new(canales as u32, frecuencia, Mode::I | Mode::LRA | Mode::TRUE_PEAK | Mode::SAMPLE_PEAK).map_err(|e| format!("EBU R128: {e:?}"))?,
             recorte: medidas::Recorte::nuevo(bits_enteros),
             rango: medidas::RangoDinamico::nuevo(frecuencia),
             energia: medidas::Energia::nuevo(frecuencia),
+            bits: medidas::BitsConMusica::nuevo(bits_enteros.filter(|_| sin_perdida)),
+            calidad: calidad::Medidor::nuevo(frecuencia, canales, sin_perdida),
             huella: huella::Huella::nueva(frecuencia, canales).ok(),
             tramo: musical::Tramo::nuevo(frecuencia, duracion_ms).ok(),
             mono: Vec::new(),
@@ -126,6 +140,8 @@ impl Medidores {
         self.r128.add_frames_f64(m).map_err(|e| format!("EBU R128: {e:?}"))?;
         self.recorte.agregar(m, self.canales);
         self.rango.agregar(m, self.canales);
+        if let Some(b) = &mut self.bits { b.agregar(m) }
+        if let Some(c) = &mut self.calidad { c.agregar(m) }
         self.mono.clear();
         self.mono.extend(m.chunks_exact(self.canales).map(|f| f.iter().sum::<f64>() / self.canales as f64));
         self.energia.agregar(&self.mono);
@@ -138,8 +154,8 @@ impl Medidores {
         Ok(())
     }
 
-    /// Devuelve el tramo para buscar BPM y tonalidad: es lo que más tarda, y va cuando ya se soltó lo demás
-    fn terminar(self, i: &mut InformeArchivo) -> Option<Vec<f32>> {
+    /// Devuelve el tramo para buscar BPM y tonalidad, y lo que falta de la calidad: es lo que más tarda, y va cuando ya se soltó lo demás
+    fn terminar(self, i: &mut InformeArchivo) -> (Option<Vec<f32>>, Option<calidad::Medidor>) {
         let pico = |f: &dyn Fn(u32) -> Result<f64, ebur128::Error>| (0..self.canales as u32).filter_map(|c| f(c).ok()).reduce(f64::max);
         // El silencio no tiene sonoridad (−∞)
         i.lufs = self.r128.loudness_global().ok().filter(|x| x.is_finite());
@@ -150,7 +166,8 @@ impl Medidores {
         i.rango_dinamico_db = self.rango.terminar();
         i.energia = self.energia.terminar(i.lufs);
         i.huella = self.huella.and_then(|h| h.terminar());
-        self.tramo.and_then(|t| t.terminar())
+        i.bits_con_musica = self.bits.and_then(|b| b.terminar());
+        (self.tramo.and_then(|t| t.terminar()), self.calidad)
     }
 }
 
@@ -213,6 +230,7 @@ pub fn analizar(
         return no_abrio(ErrorMotor::fatal("FRECUENCIA_DESCONOCIDA", "El archivo no declara su frecuencia de muestreo"));
     };
     let bits = bits_enteros(&abierto);
+    let sin_perdida = abierto.info.codec.as_deref().is_some_and(|c| !decodificador::codec_con_perdida(c));
     let dicha = abierto.info.duracion_ms;
     let metricas = crate::diagnostico::metricas::Metricas::nuevas();
     let mut medidores: Option<Medidores> = None;
@@ -225,7 +243,7 @@ pub fn analizar(
         let r = match &mut medidores {
             Some(x) if x.canales != c => Err("El número de canales cambia a mitad del archivo".to_string()),
             Some(x) => x.agregar(m),
-            nada => Medidores::nuevos(c, frecuencia, bits, dicha).and_then(|mut x| { x.agregar(m)?; *nada = Some(x); Ok(()) }),
+            nada => Medidores::nuevos(c, frecuencia, bits, dicha, sin_perdida).and_then(|mut x| { x.agregar(m)?; *nada = Some(x); Ok(()) }),
         };
         frames += (m.len() / c.max(1)) as u64;
         r.map_err(|e| fallo = Some(e)).is_ok()
@@ -234,6 +252,7 @@ pub fn analizar(
     let danos = metricas.paquetes_danados.load(Relaxed);
     let mut motivo = (danos > 0).then_some(MotivoDano::DatosDanados);
     let mut parcial = false;
+    let mut suma_md5 = None;
     match fin {
         _ if fallo.is_some() => {
             motivo = Some(MotivoDano::NoSeDecodifica);
@@ -258,7 +277,8 @@ pub fn analizar(
             parcial = true;
         }
         FinDecodificacion::FinNormal => {
-            if motivo.is_none() && abierto.suma_coincide() == Some(false) {
+            suma_md5 = abierto.suma_coincide().filter(|_| motivo.is_none());
+            if suma_md5 == Some(false) {
                 motivo = Some(MotivoDano::SumaDistinta);
                 detalles.push("El audio no coincide con el MD5 que guarda el FLAC".into());
             }
@@ -271,16 +291,28 @@ pub fn analizar(
     let mut i = InformeArchivo::nuevo(if motivo.is_some() { EstadoArchivo::Danado } else { EstadoArchivo::Bien }, motivo, detalles);
     i.danos = danos;
     i.parcial = parcial;
+    i.suma_md5 = suma_md5;
     i.frecuencia = Some(frecuencia);
+    i.sin_perdida = Some(sin_perdida);
+    i.bits = bits.filter(|_| sin_perdida);
     i.canales = medidores.as_ref().map(|m| m.canales as u16);
     i.duracion_ms = Some(frames * 1000 / frecuencia as u64);
-    // El silencio no tiene ni una cosa ni la otra
-    if let Some(tramo) = medidores.and_then(|m| m.terminar(&mut i)).filter(|_| i.lufs.is_some()) {
-        ceder();
-        if parar.load(Relaxed) {
-            return Err(ErrorMotor::fatal("ANALISIS_CANCELADO", "Se canceló el análisis"));
+    if let Some(m) = medidores {
+        let (tramo, calidad) = m.terminar(&mut i);
+        // Las dos cosas tardan: entre una y otra se puede cancelar. El silencio no tiene BPM ni tonalidad
+        let seguir = || {
+            ceder();
+            if parar.load(Relaxed) { Err(ErrorMotor::fatal("ANALISIS_CANCELADO", "Se canceló el análisis")) } else { Ok(()) }
+        };
+        if let Some(tramo) = tramo.filter(|_| i.lufs.is_some()) {
+            seguir()?;
+            detectar_musica(&tramo, &mut i);
         }
-        detectar_musica(&tramo, &mut i);
+        if let Some(c) = calidad {
+            seguir()?;
+            // Un pánico de la librería no debe tirar lo que ya se midió
+            i.calidad = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.terminar())).ok().flatten();
+        }
     }
     i.ms_analisis = t.elapsed().as_millis() as u64;
     Ok(i)

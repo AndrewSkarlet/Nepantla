@@ -308,6 +308,17 @@ object InstantaneaAudio {
             // baja latencia y puede pasar por otro mezclador
             put("hardware", hardware(sal?.optJSONObject("hardware"), sal))
             put("hardware_sondeo", hardware(sondeo?.optJSONObject("hardware"), sondeo))
+            // Lo que Core le hace a la música, para «Cadena de audio» (CadenaDeAudio.kt)
+            put("proceso", JSONObject().apply {
+                val eq = foto?.optJSONObject("ecualizador")
+                put("ganancia", n(foto?.optJSONObject("ganancia")))
+                put("ecualizador", if (eq == null) JSONObject.NULL else JSONObject().apply {
+                    listOf("activo", "plano", "modo", "bandas", "origen", "preamp_total_db").forEach { put(it, n(eq.opt(it))) }
+                })
+                listOf("downmix" to "a_estereo", "margen_db" to "margen_db", "crossfeed" to "crossfeed", "efectos" to "efectos", "limitador" to "limitador", "muestras_limitadas" to "muestras_limitadas")
+                    .forEach { (de, a) -> put(a, n(rem?.opt(de))) }
+                put("cambios", n(foto?.optJSONObject("cadena")?.optJSONArray("cambios")))
+            })
             // 0.20.0: solo si la pista que suena es DSD. Tal cual la da el motor (cifras de la pista)
             foto?.optJSONObject("dsd")?.let { put("dsd", it) }
             // 0.23.0: velocidad y tono, y lo que cuestan en este teléfono (solo si están puestos)

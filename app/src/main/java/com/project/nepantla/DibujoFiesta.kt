@@ -41,12 +41,12 @@ private fun caminoDe(trazo: String): Path {
 
 class PintorFiesta {
     private val pincel = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val cuerpo = Trazo(caminoDe(AJOLOTE.capas[0].trazo), 0xFFED93B0.toInt())
-    private val izquierda = caminoDe("M1 0h1v1h-1zM0 1h1v1h-1zM2 1h1v1h-1zM1 2h1v1h-1zM0 3h1v1h-1z")
-    private val derecha = caminoDe("M12 0h1v1h-1zM11 1h1v1h-1zM13 1h1v1h-1zM12 2h1v1h-1zM13 3h1v1h-1z")
-    private val feliz = caminoDe(AJOLOTE_FELIZ.capas[2].trazo)
-    private val normal = caminoDe(AJOLOTE.capas[2].trazo)
-    private val dormida = caminoDe(AJOLOTE_DORMIDO.capas[2].trazo)
+    private val cuerpo = Trazo(caminoDe(CUERPO), 0xFFED93B0.toInt())
+    private val izquierda = listOf(Trazo(caminoDe(TALLOS_IZQUIERDA), COLOR_TALLOS.toInt()), Trazo(caminoDe(FLECO_IZQUIERDA), COLOR_FLECO.toInt()))
+    private val derecha = listOf(Trazo(caminoDe(TALLOS_DERECHA), COLOR_TALLOS.toInt()), Trazo(caminoDe(FLECO_DERECHA), COLOR_FLECO.toInt()))
+    private val feliz = caminoDe(CARA_FELIZ)
+    private val normal = caminoDe(CARA)
+    private val dormida = caminoDe(CARA_DORMIDA)
     private val gorro = listOf(
         Trazo(caminoDe("M6 -5h2v1h-2z"), 0xFFFFE08A.toInt()), Trazo(caminoDe("M6 -4h2v1h-2zM5 -2h4v1h-4z"), 0xFF4FC3F7.toInt()),
         Trazo(caminoDe("M5 -3h4v1h-4zM4 -1h6v1h-6z"), 0xFFFFC83D.toInt())
@@ -69,8 +69,8 @@ class PintorFiesta {
         }
         c.translate(-7f, -8f)
         val aletea = if (dormido) 0f else 9f * sin(a * 2)
-        c.save(); c.rotate(aletea, 3f, 2.5f); c.pinta(izquierda, 0xFFD4537E.toInt()); c.restore()
-        c.save(); c.rotate(-aletea, 11f, 2.5f); c.pinta(derecha, 0xFFD4537E.toInt()); c.restore()
+        c.save(); c.rotate(aletea, 3f, 2.5f); izquierda.forEach { c.pinta(it.camino, it.color) }; c.restore()
+        c.save(); c.rotate(-aletea, 11f, 2.5f); derecha.forEach { c.pinta(it.camino, it.color) }; c.restore()
         c.pinta(cuerpo.camino, cuerpo.color)
         val vuelta = t % VUELTA_FIESTA
         val cara = when { dormido || vuelta in 1.4f..1.5f -> dormida; brinco > 0f || t % 1f < 0.5f -> feliz; else -> normal }

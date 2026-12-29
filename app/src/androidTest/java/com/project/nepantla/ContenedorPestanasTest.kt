@@ -76,12 +76,12 @@ class ContenedorPestanasTest {
         montar()
         regla.waitForIdle()
         regla.mainClock.autoAdvance = false
-        regla.runOnIdle { pestana = Pestana.PLAYLIST }
+        regla.runOnIdle { pestana = Pestana.SONIDO }
         regla.mainClock.advanceTimeBy(80) // a mitad de los 220 ms
         regla.runOnIdle {
-            assertTrue("deben convivir las dos pestañas", compuestas.containsAll(listOf(Pestana.INICIO, Pestana.PLAYLIST)))
+            assertTrue("deben convivir las dos pestañas", compuestas.containsAll(listOf(Pestana.INICIO, Pestana.SONIDO)))
             regla.activity.onBackPressedDispatcher.onBackPressed()
-            assertEquals(listOf(Pestana.PLAYLIST), atendidos)
+            assertEquals(listOf(Pestana.SONIDO), atendidos)
         }
         regla.mainClock.autoAdvance = true
     }
