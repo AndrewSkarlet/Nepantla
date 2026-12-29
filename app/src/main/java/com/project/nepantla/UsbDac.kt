@@ -86,6 +86,8 @@ object UsbDac {
     // Lo más que da su propio volumen, en dB. null = no tiene
     var maximoDb: Double? = null
         private set
+    // Quién lo baja, el DAC o Nepantla, y por qué: para el registro
+    private var volumenAlEntrar: String? = null
     // La ficha del que se tomó, para que la pantalla no siga con la de otro
     private var ficha: List<String> = emptyList()
     // El DAC que se le quitó a Android y no se ha reconectado. Al reconectarlo, Android le pone otro nombre
@@ -205,7 +207,7 @@ object UsbDac {
             porDevolver = false
             porBitPerfect = conBitPerfect
             if (conBitPerfect) AjustesAudio.fijarBitPerfect(true)
-            DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_EXCLUSIVO", "$nombre: directo, ${formato?.let(::textoFormatoDac) ?: "formato desconocido"}")
+            DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_EXCLUSIVO", "$nombre: directo, ${formato?.let(::textoFormatoDac) ?: "formato desconocido"}. Volumen: ${volumenAlEntrar ?: "no se sabe"}")
             reproductor()?.alCambiarUsb()
         } finally {
             ocupado = false
@@ -233,6 +235,7 @@ object UsbDac {
             estado?.optJSONObject("error")?.let { return null to "${it.optString("mensaje")}. $RECONECTAR" }
             formato = estado?.let(::formatoDe) ?: return null to "El motor no contestó. $RECONECTAR"
             maximoDb = estado.optDouble("volumen_maximo_db").takeIf { it.isFinite() }
+            volumenAlEntrar = estado.textoONulo("volumen_quien")
             estado.optJSONArray("originales")?.let { o -> conexion?.copy(originales = o.toString())?.let { RegistroDac.guardar(app, it) } }
             bien = true
             val oyente = object : BroadcastReceiver() {
@@ -257,8 +260,8 @@ object UsbDac {
         runCatching { con.close() }
     }
 
-    // `seFue`: se desconectó el cable. En el hilo principal
-    fun salir(seFue: Boolean = false) {
+    // `seFue`: se desconectó el cable, o ya no acepta música (`motivo`: lo que se sabe). En el hilo principal
+    fun salir(seFue: Boolean = false, motivo: String? = null) {
         val t = tomado ?: return
         tomado = null
         val nombre = exclusivo
@@ -266,10 +269,10 @@ object UsbDac {
         reproductor()?.pausarPorUsb()
         exclusivo = null
         val avisar = !seFue && quedaMudo && AvisoDac.listo()
-        aviso = if (seFue) "Se desconectó $nombre" else if (avisar) AVISANDO else if (quedaMudo) RECONECTAR else DEVUELTO
+        aviso = if (seFue && motivo?.startsWith(SIGUE_CONECTADO) == true) "$nombre dejó de aceptar música. $RECONECTAR" else if (seFue) "Se desconectó $nombre" else if (avisar) AVISANDO else if (quedaMudo) RECONECTAR else DEVUELTO
         val reiniciar = reiniciarAlSalir && !seFue
         runCatching { t.app.unregisterReceiver(t.oyente) }
-        DiagnosticoReproduccion.registrar("USB", if (seFue) NivelDiag.ADVERTENCIA else NivelDiag.INFO, "USB_EXCLUSIVO", if (seFue) "$nombre se desconectó: en pausa" else "$nombre: se soltó")
+        DiagnosticoReproduccion.registrar("USB", if (seFue) NivelDiag.ADVERTENCIA else NivelDiag.INFO, "USB_EXCLUSIVO", if (seFue) "$nombre: en pausa. ${motivo ?: "Android avisó que se desconectó"}" else "$nombre: se soltó")
         // Que no se vuelva a tomar a medias
         val conTurno = turno.tryLock()
         ocupado = true
@@ -317,8 +320,11 @@ object UsbDac {
 
     // Core dice que ya no lo encuentra, aunque Android todavía no avise
     fun siSePerdio(): Boolean {
-        if (exclusivo == null || MotorNepantla.usbEstado()?.optBoolean("perdido") != true) return false
-        salir(seFue = true)
+        val t = tomado ?: return false
+        val estado = MotorNepantla.usbEstado()?.takeIf { it.optBoolean("perdido") } ?: return false
+        // Puede seguir conectado y haber dejado de aceptar música: no es lo mismo, y así se dice
+        val sigue = runCatching { manager(t.app)?.deviceList?.containsKey(t.dispositivo.deviceName) == true }.getOrDefault(false)
+        salir(seFue = true, motivo = textoPerdida(sigue, estado.textoONulo("motivo")))
         return true
     }
 
@@ -382,6 +388,9 @@ object UsbDac {
 
 private fun JSONArray?.lista(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 private fun dB(v: Double) = String.format(Locale.US, "%.1f dB", v).replace('-', '−')
+
+const val SIGUE_CONECTADO = "Sigue conectado, pero dejó de aceptar música"
+fun textoPerdida(sigue: Boolean, motivo: String?): String = (if (sigue) SIGUE_CONECTADO else "Ya no está conectado") + motivo?.let { " ($it)" }.orEmpty()
 
 const val RECONECTAR = "Desconecta el DAC y vuelve a conectarlo para oírlo otra vez con Android"
 const val AVISANDO = "Devolviéndole el DAC a Android…"

@@ -4,6 +4,12 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.32.1
+
+- Directo al DAC, saltar de canción o cambiar de frecuencia ya no corta el sonido de golpe.
+- Un envío que el DAC no acepta ya no se toma por una desconexión: se prepara otra vez y la música sigue.
+- Depuración dice por qué una canción va por BitperfectXMixed, quién baja el volumen y por qué se perdió el DAC.
+
 ## 0.32.0
 
 - BitPerfect manda cada canción con los bits y la frecuencia de su archivo, sin suavizar nada, y dice cuánto se comprobó de lo entregado al DAC.

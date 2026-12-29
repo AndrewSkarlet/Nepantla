@@ -95,6 +95,14 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.32.1 Beta" to listOf("Depuración anota de cada canción si llega intacta al DAC y, si no, por qué; quién baja el volumen, y qué dijo el USB si el DAC se pierde."),
+    "Motor 0.44.1" to listOf(
+        "Directo al DAC, saltar de canción ya no la corta de golpe, y entre una y otra el DAC sigue recibiendo silencio.",
+        "Al cambiar la frecuencia o los bits, el DAC recibe un momento de silencio antes de la música.",
+        "Si el DAC no acepta un envío pero sigue conectado, se vuelve a preparar y la música sigue. Antes se tomaba por desconectado.",
+        "Si el DAC no contesta su volumen a la primera, se le vuelve a preguntar."
+    ),
+    "Interfaz 0.37.1" to listOf("BitPerfect explica mejor cuándo el volumen lo baja Nepantla, y si el DAC se desconectó o solo dejó de aceptar música."),
     "Nepantla 0.32.0 Beta" to listOf(
         "BitPerfect: si tu DAC no acepta la frecuencia o los bits de una canción, solo esa va por BitperfectXMixed y la app te avisa. En Sonido › Detalles técnicos puedes hacer que la música se detenga ahí.",
         "BitperfectXMixed: puedes elegir una misma frecuencia de salida para todas las canciones.",

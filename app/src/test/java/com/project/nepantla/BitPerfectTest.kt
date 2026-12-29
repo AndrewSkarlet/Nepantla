@@ -65,6 +65,11 @@ class BitPerfectTest {
         assertTrue("NUEVO" in motivo("""["NUEVO"]""")!!)
     }
 
+    @Test fun `perder el DAC no es siempre una desconexión`() {
+        assertEquals("Ya no está conectado (enviar: No such device)", textoPerdida(false, "enviar: No such device"))
+        assertTrue(textoPerdida(true, null).startsWith(SIGUE_CONECTADO))
+    }
+
     @Test fun `avisa solo si es cosa del DAC`() {
         assertEquals("Tu DAC no acepta 192 kHz: esta canción va por BitperfectXMixed, a 96 kHz", avisoPorElDac(cadena("""["REMUESTREO"]""")!!))
         assertEquals("Tu DAC no acepta los 24 bits de esta canción: va por BitperfectXMixed", avisoPorElDac(cadena("""["FORMATO"]""")!!))

@@ -139,6 +139,21 @@ En Ajustes › Audio y salida. **Sin probar en un teléfono.**
   no está comprobado**. El reporte lleva ahora `volumen_rechazos`, `volumen_leido_db` y `volumen_de_nepantla`.
 - **Burbuja del reproductor** (Andrew): directo al DAC, solo el nombre del modo, en su color. Una que BitPerfect tuvo que convertir dice BitperfectXMixed.
 
+### Tres fallos con un MoonDrop Echo-BP en el Motorola (motor 0.44.1, app 0.32.1; 29 dic 2026)
+
+Los encontró Andrew con la 0.32.0. **Corregido y probado solo con un DAC simulado.** El registro de entonces no decía los motivos: lo que sigue es lo que se dedujo.
+
+- **Decía siempre BitperfectXMixed.** No había remuestreo, ecualizador ni ReplayGain, y con FLAC de 24/96 y 16/48 las muestras entregadas salen iguales. Queda el volumen: **por descarte, lo baja Nepantla
+  y no el DAC**, y entonces sí se tocan las muestras. Había tres maneras de quedarse sin el volumen del DAC por un detalle, y se corrigieron: no contestar una vez al entrar, un canal con un rango imposible, y
+  un primer control que no sirve con otro detrás que sí. Si de verdad no tiene, o no baja tanto, sigue siendo BitperfectXMixed: la música intacta saldría a todo volumen. En 100 no hay nada que bajar y va intacta.
+- **Tronaba al saltar y al cambiar de frecuencia.** La música se cortaba en seco y el DAC se quedaba sin nada hasta la siguiente. Ahora termina en lo más callado de los siguientes 20 ms (en BitPerfect, sin
+  cambiar una muestra; en BitperfectXMixed se apaga en ese rato), y sigue el silencio, por el mismo flujo, hasta la canción que viene o 2.5 s. Tras cambiarle la frecuencia o los bits van 100 ms de silencio antes de
+  la música: el hueco entre dos de distinta frecuencia crece otro tanto. **Los 20 y los 100 ms no están medidos en ningún DAC.**
+- **«Se desconectó».** Cualquier envío que fallara se tomaba por una desconexión, aunque el DAC siguiera ahí. Ahora se le pregunta a Linux: si sigue, se pone todo otra vez, hasta 3 veces seguidas, y la música
+  continúa; lo que iba en camino (hasta 200 ms) se pierde y se cuenta como paquetes perdidos. Si el DAC de verdad se apaga solo, esto no lo arregla, pero queda dicho.
+- **Registro**: `BITPERFECT` (por canción: intacta, o qué la cambia y quién baja el volumen), `USB_RECUPERADO`, y el error de Linux en `ERROR_SALIDA` y `USB_EXCLUSIVO`. El estado lleva `volumen_quien`,
+  `volumen_minimo_db`, `motivo` y `recuperados`.
+
 ## Cómo suena (bloque 2)
 
 - `motor/src/usb/exclusivo.rs`: entrar, mandar el audio y el volumen. `usbfs.rs`: hablar con Linux. `UsbDac.kt`: el permiso, tomar el DAC y soltarlo.

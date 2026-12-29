@@ -57,7 +57,7 @@ private fun motivoDeCambio(clave: String, c: CadenaCore, dac: String): String = 
             else -> "Se redondea a $a, lo que recibe $dac."
         }
     }
-    "VOLUMEN" -> "Este volumen lo baja Nepantla, porque $dac no puede bajarlo solo."
+    "VOLUMEN" -> "El volumen lo baja Nepantla, porque $dac no lo baja tanto o no deja cambiar el suyo. En 100 llegaría intacta, pero puede sonar muy fuerte: quítate los audífonos antes de probar."
     "CANALES" -> "Tiene más de dos canales: Nepantla los junta en estéreo."
     // Lo demás se apaga con el botón: solo se ve mientras termina de aplicarse
     "VOLUMEN_PAREJO" -> "Todavía lleva el volumen parejo."
