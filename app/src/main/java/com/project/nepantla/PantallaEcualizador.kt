@@ -211,15 +211,13 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = espacioFinal),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    PaginaFija({
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Volver", onClick = onAtras)
             Text(if (destino?.seAsigna == true) "Asignar EQ" else "Ecualizador", Modifier.weight(1f).padding(horizontal = 14.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1)
             Interruptor(perfil.activo, { mover(perfil.copy(activo = it)) }, Modifier.semantics { contentDescription = "Activar ecualizador" }, enabled = d != null)
         }
+    }, Modifier.padding(horizontal = 16.dp), abajo = espacioFinal, separacion = 12.dp) {
         AvisoAjustando(destino, tieneSuyo = borrador != null || d?.asignado != null) { reemplazar { asignar(null) } }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
             val manda by produceState<EqDePista?>(null, pista, guardados, salida) { value = pista?.let { p -> AlmacenEq.enHilo { AlmacenEq.eqSinPrueba(context, p) } } }
@@ -237,8 +235,12 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
             onPerfiles = { hoja = HojaEq.PERFILES }, onImportar = { hoja = HojaEq.IMPORTAR }, onAudifonos = { hoja = HojaEq.AUDIFONOS }, onDescartar = ::descartar, onCambio = { mover(it) }
         )
         if (perfil.modo == ModoEq.GRAFICO) SoloEncendido(perfil.activo, tenue = true) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AJUSTES_RAPIDOS_EQ.forEach { (nombre, db) -> Pildora(nombre, perfil.graficoDb == db) { mover(perfil.copy(graficoDb = db)) } }
+            // Como los demás grupos de opciones: arriba las que cambian algo, y abajo en grande la que lo quita (Andrew, 29 dic 2026)
+            val (plano, conSabor) = AJUSTES_RAPIDOS_EQ.partition { (_, db) -> db.all { it == 0.0 } }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                listOf(conSabor, plano).forEach { grupo ->
+                    GrupoConectado(grupo.map { it.first }, grupo.indexOfFirst { it.second == perfil.graficoDb }, { mover(perfil.copy(graficoDb = grupo[it].second)) }, fondoSinElegir = colorTarjeta())
+                }
             }
         }
         TarjetaEq(perfil.activo) {
@@ -414,17 +416,6 @@ private fun SoloEncendido(activo: Boolean, tenue: Boolean = false, contenido: @C
         modifier = Modifier.fillMaxWidth().alpha(if (activo || !tenue) 1f else 0.5f).then(if (activo) Modifier else Modifier.clearAndSetSemantics {}), content = contenido
     )
     if (!activo) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {} })
-}
-
-@Composable
-private fun Pildora(texto: String, elegida: Boolean, onClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    val forma = RoundedCornerShape(if (elegida) 14.dp else 22.dp)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.height(44.dp).presionable(onClick = onClick, forma = forma).background(if (elegida) c.secondaryContainer else colorTarjeta(), forma)
-            .semantics { selected = elegida; role = Role.RadioButton }.padding(horizontal = 16.dp)
-    ) { Text(texto, color = if (elegida) c.onSecondaryContainer else c.onSurface, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
 }
 
 // Lo que dice Core del perfil: apagado, plano (lo salta) o cuánto baja el preamp
