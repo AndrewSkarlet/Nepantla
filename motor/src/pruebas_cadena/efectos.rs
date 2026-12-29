@@ -8,7 +8,7 @@ fn con(s: Arc<Sesion>, a: Ajuste) -> Arc<Sesion> {
     s
 }
 
-fn todo() -> Ajuste { Ajuste { balance: 40, mono: false, compresor: Compresor::Medio, ancho: 60, sala: Sala::Sala, reverberacion: 40 } }
+fn todo() -> Ajuste { Ajuste { balance: 40, mono: false, compresor: Compresor::Medio, ancho: 60, sala: Sala::Sala, reverberacion: 40, extra: 60 } }
 
 fn tono(frames: u32, hz: f64) -> Vec<u8> {
     let mut v = wav(48_000, frames, 0, None);

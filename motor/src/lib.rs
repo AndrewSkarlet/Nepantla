@@ -558,7 +558,7 @@ fn cambiar_efectos(efectos: u64, fundido_pausa_ms: u32) {
 
 /// Lo que se pase de su límite se recorta
 #[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeEfectos(mut env: EnvUnowned, _yo: JObject, balance: jint, mono: jboolean, compresor: jint, ancho: jint, sala: jint, reverberacion: jint, fundido_pausa_ms: jint) {
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeEfectos(mut env: EnvUnowned, _yo: JObject, balance: jint, mono: jboolean, compresor: jint, ancho: jint, sala: jint, reverberacion: jint, extra: jint, fundido_pausa_ms: jint) {
     let a = efectos::Ajuste {
         balance: balance.clamp(-100, 100) as i8,
         mono: mono == JNI_TRUE,
@@ -566,6 +566,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeEfectos(mut
         ancho: ancho.clamp(0, 100) as u8,
         sala: efectos::Sala::desde(sala.max(0) as u64),
         reverberacion: reverberacion.clamp(0, 100) as u8,
+        extra: extra.clamp(0, efectos::EXTRA_MAXIMO as jint) as u8,
     };
     nativa(&mut env, "nativeEfectos", || (), |_| cambiar_efectos(a.empacar(), fundido_pausa_ms.max(0) as u32))
 }

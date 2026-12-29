@@ -1,4 +1,4 @@
-//! Efectos de sonido (0.42.0): compresor, sonido más abierto, reverberación, mono y balance.
+//! Efectos de sonido (0.42.0): compresor, sonido más abierto, reverberación, mono, balance y volumen extra (0.44.0).
 //!
 //! Van después del ecualizador, de la mezcla del crossfade y del crossfeed, y antes del limitador: si alguno sube el volumen, ahí se
 //! cuidan los picos. Primero se empareja, luego se le da espacio, y el balance va al final para que lo respete también la
@@ -8,6 +8,9 @@
 //! sobre la diferencia de los canales, y una red de ocho retardos que se alimentan entre sí (la de Jot) para la sala.
 
 const RAMPA_MS: f64 = 30.0;
+/// Lo más que sube el volumen extra, en décimas de dB, y lo que tarda en llegar ahí: nunca de golpe
+pub const EXTRA_MAXIMO: u8 = 60;
+const RAMPA_EXTRA_MS: f64 = 1_000.0;
 /// Bajo esto se pone en cero (sin números subnormales en silencio)
 const UMBRAL_DESNORMAL: f64 = 1e-30;
 /// Debajo de aquí los lados no se abren: los graves se quedan al centro
@@ -27,6 +30,8 @@ pub struct Ajuste {
     pub sala: Sala,
     /// Cuánta reverberación: de 0 a 100
     pub reverberacion: u8,
+    /// Volumen extra, en décimas de dB: de 0 a `EXTRA_MAXIMO`. Los picos los cuida el limitador
+    pub extra: u8,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,7 +98,7 @@ impl Ajuste {
     /// Todo en un número, para que la sesión lo lea de una vez
     pub fn empacar(self) -> u64 {
         self.balance as u8 as u64 | (self.mono as u64) << 8 | (self.compresor as u64) << 16 | (self.ancho as u64) << 24
-            | (self.sala as u64) << 32 | (self.reverberacion as u64) << 40
+            | (self.sala as u64) << 32 | (self.reverberacion as u64) << 40 | (self.extra as u64) << 48
     }
 
     /// Lo que se pase de su límite se recorta, y un número desconocido es apagado
@@ -106,15 +111,18 @@ impl Ajuste {
             ancho: b(24).min(100) as u8,
             sala: Sala::desde(b(32)),
             reverberacion: b(40).min(100) as u8,
+            extra: b(48).min(EXTRA_MAXIMO as u64) as u8,
         }
     }
 
     /// ¿Hace algo?
     pub fn neutro(self) -> bool {
-        self.balance == 0 && !self.mono && self.compresor == Compresor::Apagado && self.ancho == 0 && self.humedad() == 0.0
+        self.balance == 0 && !self.mono && self.compresor == Compresor::Apagado && self.ancho == 0 && self.humedad() == 0.0 && self.extra == 0
     }
 
     fn humedad(self) -> f64 { if self.sala == Sala::Apagada { 0.0 } else { self.reverberacion as f64 / 100.0 * SALA_MAXIMA } }
+
+    fn extra(self) -> f64 { 10f64.powf(self.extra as f64 / 200.0) }
 
     /// Lo que queda de cada canal
     fn lados(self) -> [f64; 2] {
@@ -138,6 +146,7 @@ impl Ajuste {
             b if b < 0 => v.push(format!("balance {} % a la izquierda", -(b as i32))),
             b => v.push(format!("balance {b} % a la derecha")),
         }
+        if self.extra > 0 { v.push(format!("volumen extra +{:.1} dB", self.extra as f64 / 10.0)); }
         Some(v.join(", "))
     }
 }
@@ -171,6 +180,8 @@ pub struct Efectos {
     humedad: Suave,
     mono: Suave,
     lados: [Suave; 2],
+    /// None = todavía no pasa nada por aquí: lo primero que suena ya lleva el suyo, y solo lo que cambie después va con rampa
+    extra: Option<Suave>,
 }
 
 impl Efectos {
@@ -186,13 +197,14 @@ impl Efectos {
             humedad: Suave::nuevo(0.0, SALA_MAXIMA, fs),
             mono: Suave::nuevo(0.0, 1.0, fs),
             lados: [Suave::nuevo(1.0, 1.0, fs), Suave::nuevo(1.0, 1.0, fs)],
+            extra: None,
         }
     }
 
     /// ¿Cambia el audio con ese ajuste? También mientras se termina de apagar
     pub fn altera(&self, a: Ajuste) -> bool {
         !a.neutro() || self.nivelador.db != 0.0 || self.ancho.v != 0.0 || self.humedad.v != 0.0 || self.mono.v != 0.0
-            || self.lados.iter().any(|l| l.v != 1.0)
+            || self.lados.iter().any(|l| l.v != 1.0) || self.extra.as_ref().is_some_and(|x| x.v != 1.0)
     }
 
     /// Tras una búsqueda: lo de antes ya no sigue, y no hace falta rampa
@@ -212,6 +224,8 @@ impl Efectos {
 
     /// Estéreo entrelazado, en el lugar. false = no se tocó
     pub fn procesar(&mut self, a: Ajuste, datos: &mut [f64]) -> bool {
+        let (extra, fs) = (a.extra(), self.fs);
+        self.extra.get_or_insert_with(|| Suave::nuevo(extra, RAMPA_MS / RAMPA_EXTRA_MS, fs));
         if !self.altera(a) { return false; }
         if a.compresor != Compresor::Apagado || self.nivelador.db != 0.0 { self.nivelador.procesar(a.compresor, datos); }
         if a.ancho > 0 || self.ancho.v != 0.0 { self.abrir(a.ancho as f64 / 100.0, datos); }
@@ -222,6 +236,9 @@ impl Efectos {
             for f in datos.chunks_exact_mut(2) {
                 for k in 0..2 { f[k] *= self.lados[k].hacia(lados[k]); }
             }
+        }
+        if let Some(g) = self.extra.as_mut().filter(|g| g.v != 1.0 || extra != 1.0) {
+            for f in datos.chunks_exact_mut(2) { let g = g.hacia(extra); f[0] *= g; f[1] *= g; }
         }
         true
     }
@@ -443,7 +460,7 @@ mod pruebas {
     fn db(x: f64) -> f64 { 20.0 * x.log10() }
     fn salto(d: &[f64]) -> f64 { (0..2).flat_map(|k| d.windows(3).skip(k).step_by(2).map(|w| (w[2] - w[0]).abs())).fold(0.0, f64::max) }
 
-    fn todo() -> Ajuste { Ajuste { balance: -30, mono: true, compresor: Compresor::Fuerte, ancho: 80, sala: Sala::Catedral, reverberacion: 90 } }
+    fn todo() -> Ajuste { Ajuste { balance: -30, mono: true, compresor: Compresor::Fuerte, ancho: 80, sala: Sala::Catedral, reverberacion: 90, extra: 60 } }
 
     #[test]
     fn el_ajuste_va_y_vuelve_en_un_numero() {
@@ -451,6 +468,7 @@ mod pruebas {
             assert_eq!(Ajuste::desempacar(a.empacar()), a);
         }
         let raro = Ajuste::desempacar(u64::MAX);
+        assert_eq!(raro.extra, EXTRA_MAXIMO);
         assert_eq!((raro.ancho, raro.reverberacion, raro.compresor, raro.sala), (100, 100, Compresor::Apagado, Sala::Apagada));
         assert_eq!(Ajuste::desempacar(0x80).balance, -100, "−128 no se pasa");
         // Una sala sin cantidad, o cantidad sin sala, no es nada
@@ -483,6 +501,25 @@ mod pruebas {
             assert!(!e.altera(Ajuste::default()), "{a:?}");
             assert!(salto(&d) < natural * 4.0, "{a:?}: {} contra {natural}", salto(&d));
         }
+    }
+
+    /// Encendido a media canción sube poco a poco, hasta el doble con 6 dB; al apagarlo vuelve a ser la original
+    #[test]
+    fn el_volumen_extra_no_sube_de_golpe() {
+        let original = tono(-20.0, 100.0, 200_000, 1.0);
+        let a = Ajuste { extra: 60, ..Default::default() };
+        let (mut e, mut d) = (Efectos::nuevo(FS), original.clone());
+        for (k, t) in d.chunks_mut(2_000).enumerate() { e.procesar(if (50..150).contains(&k) { a } else { Ajuste::default() }, t); }
+        assert_eq!(d[..100_000], original[..100_000]);
+        let sube = |desde: usize| db(rms(&d[desde..desde + 9_600], 0)) - db(rms(&original[desde..desde + 9_600], 0));
+        assert!(sube(100_000) < 1.0 && (2.0..5.0).contains(&sube(140_000)) && (sube(250_000) - 6.0).abs() < 0.01, "{} {} {}", sube(100_000), sube(140_000), sube(250_000));
+        assert!(salto(&d) < salto(&original) * 2.1);
+        assert_eq!(d[398_000..], original[398_000..]);
+        // La primera canción ya entra con el suyo
+        let mut d = original.clone();
+        Efectos::nuevo(FS).procesar(a, &mut d);
+        assert!((d[101] / original[101] - 10f64.powf(0.3)).abs() < 1e-9);
+        assert_eq!(a.describir().unwrap(), "volumen extra +6.0 dB");
     }
 
     #[test]

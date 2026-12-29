@@ -18,11 +18,17 @@ use crate::salida::{bufer::Lector, codigos, Corte, llenar_crudo, Compartido, Flu
 const FRECUENCIA_INICIAL: u32 = 48_000;
 /// Lo que se espera a que termine el flujo anterior para cambiar la frecuencia
 const ESPERA_ANTERIOR: Duration = Duration::from_secs(2);
-/// En centésimas de dB, siempre 0 o menos
+/// En centésimas de dB. Más de 0 solo si el DAC mismo pasa de 0 (volumen extra en BitPerfect): Nepantla nunca sube las muestras
 pub const VOLUMEN_INICIAL: i32 = -4_000;
 pub const MUDO: i32 = i32::MIN;
 /// Debajo de esto ya no se oye: de aquí parte el que estaba mudo
 const PISO: i32 = -8_000;
+/// Lo que puede separarse lo que contesta el DAC de lo pedido: algunos redondean a pasos más grandes de los que dicen
+const HOLGURA_DB: f64 = 1.5;
+/// Cuántas veces se le repite un nivel si contesta otro. Si no contesta, hasta que conteste
+const REPETIR: u32 = 25;
+const SIN_CONTESTAR: u32 = u32::MAX;
+const TECHO: i32 = crate::efectos::EXTRA_MAXIMO as i32 * 10;
 /// Cada cuánto se mueve el volumen, y cuánto puede subir de una vez (25 dB por segundo)
 const PASO_VOLUMEN: Duration = Duration::from_millis(40);
 const SUBIDA_MAXIMA: i32 = 100;
@@ -89,32 +95,41 @@ impl Perilla {
         (sirve && niveles.iter().all(|n| n.minimo_db < n.maximo_db)).then_some(Self { niveles, indice: (v.unidad as u16) << 8 | d.interfaz_control as u16 })
     }
 
-    /// Lo que puede poner más cerca de `db`, sin pasar nunca de 0
+    /// Lo más que da en los dos oídos
+    fn maximo(&self) -> f64 { self.niveles.iter().map(|n| n.maximo_db).fold(f64::MAX, f64::min) }
+
+    /// Lo que puede poner más cerca de `db`. No pasa de 0 si no se le pide
     fn alcanza(&self, db: f64) -> f64 {
         self.niveles.iter().map(|n| {
             let paso = if n.paso_db > 0.0 { n.paso_db } else { 1.0 / 256.0 };
-            (n.minimo_db + ((db - n.minimo_db) / paso).round() * paso).clamp(n.minimo_db, n.maximo_db.min(0.0).max(n.minimo_db))
-        }).fold(0.0, f64::min)
+            (n.minimo_db + ((db - n.minimo_db) / paso).round() * paso).clamp(n.minimo_db, n.maximo_db.min(db.max(0.0)).max(n.minimo_db))
+        }).fold(f64::MAX, f64::min)
     }
 
-    /// true = todos quedaron ahí o más abajo
-    fn poner(&self, p: &dyn Puerto, db: f64) -> bool {
-        self.niveles.iter().all(|n| {
+    /// Se lo pide a todos los canales, aunque alguno falle. Lo que contestaron: el más bajo y el más alto. None = alguno no contestó
+    fn pedir(&self, p: &dyn Puerto, db: f64) -> Option<(f64, f64)> {
+        let dicho: Vec<Option<f64>> = self.niveles.iter().map(|n| {
             let valor = 2 << 8 | n.canal as u16;
             let v = (db.clamp(n.minimo_db, n.maximo_db) * 256.0).round() as i16;
             let mut b = [0u8; 2];
-            p.escribir(0x21, 0x01, valor, self.indice, &v.to_le_bytes()).is_ok()
-                && [0x81u8, 0x01].iter().any(|pedido| p.leer(0xA1, *pedido, valor, self.indice, &mut b) == Ok(2))
-                && i16::from_le_bytes(b) as f64 / 256.0 <= db + n.paso_db.max(0.0) + 0.1
-        })
+            (p.escribir(0x21, 0x01, valor, self.indice, &v.to_le_bytes()).is_ok()
+                && [0x81u8, 0x01].iter().any(|pedido| p.leer(0xA1, *pedido, valor, self.indice, &mut b) == Ok(2)))
+                .then(|| i16::from_le_bytes(b) as f64 / 256.0)
+        }).collect();
+        dicho.into_iter().try_fold((f64::MAX, f64::MIN), |(a, b), x| x.map(|x| (a.min(x), b.max(x))))
     }
+
+    fn holgura(&self) -> f64 { self.niveles.iter().map(|n| n.paso_db).fold(HOLGURA_DB, f64::max) + 0.1 }
+
+    /// true = todos quedaron ahí o más abajo
+    fn poner(&self, p: &dyn Puerto, db: f64) -> bool { self.pedir(p, db).is_some_and(|(_, alto)| alto <= db + self.holgura()) }
 }
 
 /// `db` en centésimas → lo que se le pide al DAC y lo que baja Nepantla (lineal)
 fn repartir(perilla: Option<&Perilla>, cdb: i32) -> (Option<f64>, f64) {
     if cdb == MUDO { return (perilla.map(|p| p.alcanza(PISO as f64 / 100.0)), 0.0); }
-    let db = (cdb as f64 / 100.0).min(0.0);
-    let Some(p) = perilla else { return (None, 10f64.powf(db / 20.0)) };
+    let db = cdb as f64 / 100.0;
+    let Some(p) = perilla else { return (None, 10f64.powf(db.min(0.0) / 20.0)) };
     let suyo = p.alcanza(db);
     let minimo = p.niveles.iter().map(|n| n.minimo_db).fold(f64::MIN, f64::max);
     // Lo que el DAC no puede bajar. Entre dos pasos suyos no se corrige: la música sigue saliendo exacta
@@ -206,6 +221,10 @@ pub struct Exclusivo {
     actual: AtomicI32,
     /// Lo que baja Nepantla (los bits de un f64)
     propio: AtomicU64,
+    /// Cuántas veces más se le repite al DAC el nivel de ahora (0 = lo confirmó), cuántas no lo aceptó, y lo último que contestó
+    dudoso: AtomicU32,
+    rechazos: AtomicU32,
+    leido: AtomicI32,
     perdido: AtomicBool,
     vivo: AtomicBool,
     pub enviados: AtomicU64,
@@ -250,7 +269,7 @@ impl Exclusivo {
         let e = Self {
             puerto: puerto.clone(), dac: d, bits, modos, hz: AtomicU32::new(0), bits_puestos: AtomicU32::new(0), por_segundo: AtomicU32::new(0), turno_volumen: Mutex::new(()), originales, perilla,
             objetivo: AtomicI32::new(VOLUMEN_INICIAL), actual: AtomicI32::new(VOLUMEN_INICIAL), propio: AtomicU64::new(propio.to_bits()), perdido: AtomicBool::new(false),
-            vivo: AtomicBool::new(true), enviados: AtomicU64::new(0), fallidos: AtomicU64::new(0), iguales: AtomicU64::new(0), distintas: AtomicU64::new(0), vaciados: AtomicU32::new(0), peor_espera_ms: AtomicU32::new(0), corte: Mutex::new(None), prioridad: AtomicI32::new(i32::MIN), uno: Mutex::new(()),
+            vivo: AtomicBool::new(true), enviados: AtomicU64::new(0), fallidos: AtomicU64::new(0), iguales: AtomicU64::new(0), distintas: AtomicU64::new(0), vaciados: AtomicU32::new(0), peor_espera_ms: AtomicU32::new(0), dudoso: AtomicU32::new(0), rechazos: AtomicU32::new(0), leido: AtomicI32::new(i32::MIN), corte: Mutex::new(None), prioridad: AtomicI32::new(i32::MIN), uno: Mutex::new(()),
         };
         if let Err(m) = e.poner(primero.hz, bits) { e.devolver(); return Err(m); }
         // El silencio, al final: con el volumen ya bajo
@@ -312,7 +331,7 @@ impl Exclusivo {
         Ok(())
     }
 
-    pub fn fijar_volumen(&self, cdb: i32) { self.objetivo.store(if cdb == MUDO { MUDO } else { cdb.clamp(PISO, 0) }, Relaxed); }
+    pub fn fijar_volumen(&self, cdb: i32) { self.objetivo.store(if cdb == MUDO { MUDO } else { cdb.clamp(PISO, TECHO) }, Relaxed); }
 
     /// Lo que el DAC no baja lo baja Nepantla, y entonces la música ya no llega intacta
     pub fn baja_el_volumen(&self) -> bool { f64::from_bits(self.propio.load(Acquire)) != 1.0 }
@@ -323,16 +342,35 @@ impl Exclusivo {
         // Al salir ya se le devolvió el suyo
         if !self.vivo.load(Relaxed) { return; }
         let (actual, objetivo) = (self.actual.load(Relaxed), self.objetivo.load(Relaxed));
-        if actual == objetivo { return; }
+        // Un nivel que el DAC no confirmó se repite, aunque ya se haya vuelto a él: si no, se quedaba con menos volumen del que dice la barra
+        let dudoso = self.dudoso.load(Relaxed);
+        if actual == objetivo && dudoso == 0 { return; }
         let nuevo = mover(actual, objetivo);
-        let (suyo, propio) = repartir(self.perilla.as_ref(), nuevo);
+        let (suyo, mut propio) = repartir(self.perilla.as_ref(), nuevo);
+        let mut queda = 0;
         if let (Some(k), Some(db)) = (&self.perilla, suyo) {
-            // No obedeció: se queda donde estaba y se vuelve a intentar. Si había que bajar, lo baja Nepantla mientras tanto
-            if !k.poner(self.puerto.as_ref(), db) {
-                if nuevo < actual { self.propio.store(repartir(None, nuevo).1.to_bits(), Release); }
-                return;
+            match k.pedir(self.puerto.as_ref(), db) {
+                // No contestó: el DAC sigue donde estaba, y se vuelve a intentar. Si había que bajar, Nepantla baja mientras tanto solo la diferencia
+                None => {
+                    let falta = if nuevo == MUDO { 0.0 } else { 10f64.powf((nuevo.saturating_sub(actual.max(PISO))).min(0) as f64 / 2_000.0) };
+                    self.propio.store((repartir(Some(k), actual).1 * falta).to_bits(), Release);
+                    self.dudoso.store(SIN_CONTESTAR, Relaxed);
+                    self.rechazos.fetch_add(1, Relaxed);
+                    return;
+                }
+                Some((bajo, alto)) => {
+                    self.leido.store((bajo * 100.0).round() as i32, Relaxed);
+                    let sobra = alto - db > k.holgura();
+                    if sobra || db - bajo > k.holgura() {
+                        // Contestó otro: puede ser el de antes. Se repite unas veces, y lo que se quede arriba lo baja Nepantla
+                        if sobra { propio *= 10f64.powf((db - alto) / 20.0); }
+                        queda = if nuevo != actual || dudoso == SIN_CONTESTAR { REPETIR } else { dudoso.saturating_sub(1) };
+                        self.rechazos.fetch_add(1, Relaxed);
+                    }
+                }
             }
         }
+        self.dudoso.store(queda, Relaxed);
         self.propio.store(propio.to_bits(), Release);
         self.actual.store(nuevo, Relaxed);
     }
@@ -353,7 +391,8 @@ impl Exclusivo {
             "bytes_por_muestra": salida.map(|s| s.bytes_por_muestra), "frecuencias": self.modos.iter().filter(|m| m.bits == self.bits).map(|m| m.hz).collect::<Vec<_>>(),
             "modos": self.modos.iter().map(|m| (m.bits as u32, m.hz)).collect::<Vec<_>>(), "iguales": self.iguales.load(Relaxed), "distintas": self.distintas.load(Relaxed),
             "paquetes_por_segundo": self.por_segundo.load(Relaxed), "bufer_ms": BUFER_MS,
-            "volumen_db": cdb(self.actual.load(Relaxed)), "volumen_del_dac": self.perilla.is_some(), "perdido": self.perdido.load(Relaxed),
+            "volumen_db": cdb(self.actual.load(Relaxed)), "volumen_rechazos": self.rechazos.load(Relaxed), "volumen_leido_db": cdb(self.leido.load(Relaxed)), "volumen_de_nepantla": f64::from_bits(self.propio.load(Acquire)),
+            "volumen_del_dac": self.perilla.is_some(), "volumen_maximo_db": self.perilla.as_ref().map(Perilla::maximo), "perdido": self.perdido.load(Relaxed),
             "paquetes": self.enviados.load(Relaxed), "fallidos": self.fallidos.load(Relaxed), "vaciados": self.vaciados.load(Relaxed), "peor_espera_ms": self.peor_espera_ms.load(Relaxed),
             "prioridad": Some(self.prioridad.load(Relaxed)).filter(|p| *p != i32::MIN),
         })
