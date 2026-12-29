@@ -149,11 +149,12 @@ fun VideoDePortada(video: Uri, modifier: Modifier = Modifier, reloj: RelojDeVide
 fun Modifier.salvo(tapada: () -> Boolean): Modifier = drawWithContent { if (!tapada()) drawContent() }
 
 // Se funde con el fondo hacia abajo, como la portada del reproductor
-fun Modifier.desvanecerAbajo(desde: Float = 0.62f, hasta: Float = 1f): Modifier = this
+// `encogida`, de 0 a 1: al volverse galleta en la fila ya no hay fondo con el cual fundirse, y la orilla se vuelve a ver entera
+fun Modifier.desvanecerAbajo(desde: Float = 0.62f, hasta: Float = 1f, encogida: () -> Float = { 0f }): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
-        drawRect(Brush.verticalGradient(0f to Color.Black, desde to Color.Black, hasta to Color.Transparent), blendMode = BlendMode.DstIn)
+        drawRect(Brush.verticalGradient(0f to Color.Black, desde to Color.Black, hasta to Color.Black.copy(alpha = encogida().coerceIn(0f, 1f))), blendMode = BlendMode.DstIn)
     }
 
 private class VistaDeVideo(context: Context, private val video: Uri, private val reloj: RelojDeVideo?, private val alVerse: (Int, Int) -> Unit) :

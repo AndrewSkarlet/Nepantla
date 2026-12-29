@@ -7,7 +7,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -54,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -67,6 +66,7 @@ import androidx.graphics.shapes.rectangle
 import androidx.graphics.shapes.toPath
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 // ---------- La fila, al deslizar el reproductor hacia arriba (Andrew, 28 dic 2026) ----------
 //
@@ -133,12 +133,59 @@ private class PortadaAGalleta(private val avance: () -> Float) : Shape {
 
 private val CAMBIO_DE_FORMA by lazy { Morph(RoundedPolygon.rectangle(width = 1f, height = 1f, centerX = 0.5f, centerY = 0.5f), GALLETA_7) }
 
+// ---------- La portada se encoge ella misma ----------
+//
+// Antes se dibujaba otra encima: al empezar tapaba el velo y el título de golpe, y al cambiar de tamaño volvía a leer la imagen, que se veía
+// como si la carátula se actualizara (Andrew, 29 dic 2026). Ahora es la del reproductor, con la misma imagen todo el camino.
+
+// De borde a borde (0) a su lugar en la tarjeta (1)
+@Composable
+fun Modifier.portadaConFila(fila: EstadoDeFila): Modifier {
+    val arribaDeTodo = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val forma = remember(fila) { PortadaAGalleta { fila.avance } }
+    return layout { medible, limites ->
+        val p = fila.avance
+        val ancho = limites.maxWidth.toFloat()
+        val w = entre(ancho, LADO_GALLETA.toPx(), p).roundToInt()
+        val h = entre(ancho / 0.80f, LADO_GALLETA.toPx(), p).roundToInt()
+        val dentro = medible.measure(Constraints.fixed(w, h))
+        val margen = (ALTO_TARJETA - LADO_GALLETA) / 2
+        layout(limites.maxWidth, h) {
+            dentro.placeWithLayer(entre(0f, (16.dp + margen).toPx(), p).roundToInt(), entre(0f, (arribaDeTodo + ALTO_BARRA + margen).toPx(), p).roundToInt()) {
+                clip = p > 0f
+                if (p > 0f) shape = forma
+            }
+        }
+    }
+}
+
+// Lo del reproductor que se va al abrir la fila. Abierta del todo, TalkBack ya no lo lee
+fun Modifier.seVaConFila(fila: EstadoDeFila): Modifier =
+    graphicsLayer { alpha = 1f - (fila.avance * 2.2f).coerceAtMost(1f) }.then(if (fila.completa) Modifier.clearAndSetSemantics {} else Modifier)
+
+// Detrás de la portada: el fondo del reproductor se queda, un poco más liso para leer la lista, y la tarjeta aparece
+@Composable
+fun FondoDeFila(fila: EstadoDeFila, fondo: Color, conPortadaDetras: Boolean) {
+    if (!fila.seVe) return
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = (fila.avance * 2.2f).coerceAtMost(1f) }.background(if (conPortadaDetras) fondo.copy(alpha = 0.72f) else fondo))
+    Box(
+        Modifier.statusBarsPadding().padding(top = ALTO_BARRA).deLaTarjeta(fila).padding(horizontal = 16.dp).fillMaxWidth().height(ALTO_TARJETA)
+            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(esquina(32)))
+    )
+}
+
+// Llega desde donde está el título
+private fun Modifier.deLaTarjeta(fila: EstadoDeFila) = graphicsLayer {
+    alpha = aparece(fila.avance)
+    translationY = (1f - fila.avance) * 48.dp.toPx()
+}
+
 @Composable
 fun FilaDelReproductor(
     fila: EstadoDeFila, estado: EstadoReproductor, acciones: AccionesReproductor, canciones: List<Cancion>, porId: Map<Long, Cancion>,
-    idPortada: Long?, marcador: ImageBitmap?, fondo: Color,
-    // La portada va de borde a borde: se ve encogerse. Con la letra, un video o en una tarjeta, la galleta solo aparece
-    desdePortada: Boolean, conPortadaDetras: Boolean,
+    idPortada: Long?,
+    // La portada va de borde a borde: se encoge ella (portadaConFila). Con la letra, un video o en una tarjeta, aquí aparece la galleta
+    desdePortada: Boolean,
     onAnadirALista: (List<Cancion>) -> Unit, onMas: () -> Unit
 ) {
     if (!fila.seVe) return
@@ -149,16 +196,8 @@ fun FilaDelReproductor(
     // En el principio de la lista, seguir bajando encoge la fila; y mientras no esté entera, subir la termina de abrir
     val densidad = LocalDensity.current.density
     val conexion = remember(fila, densidad) { DeLaListaALaFila(fila, densidad) }
-    val arribaDeTodo = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // Vacío a propósito: no deja pasar los toques a los controles que quedaron detrás, y el arrastre sí llega a la hoja
-    BoxWithConstraints(Modifier.fillMaxSize().pointerInput(Unit) {}) {
-        val ancho = maxWidth
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (fila.avance * 2.2f).coerceAtMost(1f) }.background(fondo)) {
-            if (conPortadaDetras) {
-                PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador)
-                Box(Modifier.fillMaxSize().background(fondo.copy(alpha = 0.72f)))
-            }
-        }
+    Box(Modifier.fillMaxSize().pointerInput(Unit) {}) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().graphicsLayer { alpha = aparece(fila.avance) }.padding(horizontal = 8.dp, vertical = 6.dp).height(ALTO_BARRA - 12.dp),
@@ -167,36 +206,20 @@ fun FilaDelReproductor(
                 IconButton({ fila.ir(false) }) { Icon(painterResource(R.drawable.ic_expand_more), "Volver al reproductor", Modifier.size(30.dp), tint = c.onSurface) }
                 IconButton(onMas) { Icon(painterResource(R.drawable.ic_more_vert), "Más opciones", tint = c.onSurface) }
             }
-            TarjetaDeLoQueSuena(estado, acciones, Modifier.graphicsLayer {
-                alpha = aparece(fila.avance)
-                // Llega desde donde está el título
-                translationY = (1f - fila.avance) * 48.dp.toPx()
-            })
+            TarjetaDeLoQueSuena(estado, acciones, Modifier.deLaTarjeta(fila))
             ContenidoDeFila(
                 estado, acciones, canciones, porId, onAnadirALista, onElegirRepeticion = { eligiendoRepeticion = true },
                 Modifier.weight(1f).graphicsLayer { translationY = (1f - fila.avance) * fila.recorridoPx }.nestedScroll(conexion).padding(top = 20.dp, start = 16.dp, end = 16.dp)
             )
         }
-        // La portada: de borde a borde a su lugar en la tarjeta
-        val forma = remember(fila, desdePortada) { PortadaAGalleta { if (desdePortada) fila.avance else 1f } }
-        Box(
-            Modifier.layout { medible, _ ->
-                val p = if (desdePortada) fila.avance else 1f
-                val w = entre(ancho.toPx(), LADO_GALLETA.toPx(), p).toInt()
-                val h = entre(ancho.toPx() / 0.80f, LADO_GALLETA.toPx(), p).toInt()
-                val dentro = medible.measure(Constraints.fixed(w, h))
-                layout(w, h) {
-                    val margen = (ALTO_TARJETA - LADO_GALLETA) / 2
-                    dentro.placeWithLayer(entre(0f, (16.dp + margen).toPx(), p).toInt(), entre(0f, (arribaDeTodo + ALTO_BARRA + margen).toPx(), p).toInt()) {
-                        alpha = if (desdePortada) (fila.avance * 8f).coerceAtMost(1f) else aparece(fila.avance)
-                        shape = forma
-                        clip = true
-                    }
-                }
-            }
-        ) { Caratula(estado.titulo ?: "", ancho, 0.dp, rellenar = true, id = idPortada) }
+        if (!desdePortada) Box(
+            Modifier.statusBarsPadding().padding(start = 16.dp + (ALTO_TARJETA - LADO_GALLETA) / 2, top = ALTO_BARRA + (ALTO_TARJETA - LADO_GALLETA) / 2)
+                .deLaTarjeta(fila).size(LADO_GALLETA)
+        ) { Caratula(estado.titulo ?: "", LADO_GALLETA, 0.dp, forma = GalletaDePortada, id = idPortada) }
     }
 }
+
+private val GalletaDePortada = PortadaAGalleta { 1f }
 
 private class DeLaListaALaFila(private val fila: EstadoDeFila, private val densidad: Float) : NestedScrollConnection {
     private var moviendo = false
@@ -230,7 +253,7 @@ private fun TarjetaDeLoQueSuena(estado: EstadoReproductor, acciones: AccionesRep
     val c = MaterialTheme.colorScheme
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.padding(horizontal = 16.dp).fillMaxWidth().height(ALTO_TARJETA).background(c.primary, RoundedCornerShape(esquina(32))).padding(start = 12.dp, end = 16.dp)
+        modifier = modifier.padding(horizontal = 16.dp).fillMaxWidth().height(ALTO_TARJETA).padding(start = 12.dp, end = 16.dp)
     ) {
         Spacer(Modifier.width(LADO_GALLETA + 16.dp))
         // La onda y los textos, del color que se lee sobre el de la tarjeta

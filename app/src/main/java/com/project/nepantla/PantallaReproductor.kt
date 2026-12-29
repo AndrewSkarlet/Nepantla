@@ -220,13 +220,14 @@ fun PantallaReproductor(
         val conTalkBack = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
         if (visual != null && !soloVideo && !ocupado && estado.reproduciendo && !conTalkBack) snapshotFlow { toques.intValue }.collectLatest { delay(SOLO_VISUAL_MS); soloVideo = true }
     }
+    val desdePortada = !verLetras && !enTarjeta && !conFondoVivo
+    val fondoDeFila: @Composable () -> Unit = { FondoDeFila(fila, fondoInferior, liso == null && !negro && !conFondoVivo && conPortada) }
     HojaDeslizable(fondoInferior, onCerrar, Modifier.pointerInput(Unit) {
         // Solo mira que se tocó: no le quita el toque a nadie
         awaitPointerEventScope { while (true) { awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial); toques.intValue++ } }
     }, fila = fila, encima = {
         FilaDelReproductor(
-            fila, estado, acciones, canciones, porId, idPortada, marcador, fondoInferior,
-            desdePortada = !verLetras && !enTarjeta && !conFondoVivo, conPortadaDetras = liso == null && !negro && !conFondoVivo && conPortada,
+            fila, estado, acciones, canciones, porId, idPortada, desdePortada = desdePortada,
             onAnadirALista = { anadiendoALista = it }, onMas = { menuAbierto = true }
         )
     }) {
@@ -240,9 +241,11 @@ fun PantallaReproductor(
         val salePortada = fadeOut(tween(260)) + scaleOut(tween(300), targetScale = 0.96f)
         if (conVideo) {
             FondoDeVideo(videoCancion!!, estado, idPortada, marcador, tamanoVideo, altoControles, soloVideo, verLetras) { tamanoVideo = it }
+            fondoDeFila()
         } else if (visual != null) {
             // A pantalla completa hay otro encima: dos a la vez solo gastan
-            FondoVisual(visual.takeIf { dialogo != DialogoReproductor.VISUALIZADOR }, estado, cancionActual, altoControles, soloVideo, verLetras)
+            FondoVisual(visual.takeIf { dialogo != DialogoReproductor.VISUALIZADOR && !fila.completa }, estado, cancionActual, altoControles, soloVideo, verLetras)
+            fondoDeFila()
         } else if (AjustesAudio.portadaLigera && !enTarjeta) {
             // ----- Fondo liso (una sola capa de imagen en toda la pantalla) -----
             // El color de abajo sale del borde inferior de la portada, oscurecido; así la
@@ -256,6 +259,7 @@ fun PantallaReproductor(
             // Tono del encabezado: el borde superior de la portada, oscurecido (texto blanco legible)
             val colorSuperior = lerp(tonos?.superior ?: (semilla ?: primarioTema), Color.Black, 0.45f)
             Box(Modifier.fillMaxSize().background(fondoReproductor))
+            fondoDeFila()
 
             AnimatedVisibility(
                 visible = !verLetras, enter = entraPortada, exit = salePortada,
@@ -267,9 +271,8 @@ fun PantallaReproductor(
                     colorFondo = fondoReproductor,
                     respaldo = marcador,
                     video = video,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(0.80f)
+                    modifier = Modifier.portadaConFila(fila),
+                    encogida = { fila.avance }
                 )
             }
         } else {
@@ -309,10 +312,11 @@ fun PantallaReproductor(
             )
 
             }
+            fondoDeFila()
 
             if (enTarjeta) {
                 // ----- Portada en una tarjeta, entre la barra superior y los controles -----
-                AnimatedVisibility(visible = !verLetras && altoControles > 0, enter = entraPortada, exit = salePortada) {
+                AnimatedVisibility(visible = !verLetras && altoControles > 0, enter = entraPortada, exit = salePortada, modifier = Modifier.seVaConFila(fila)) {
                     PortadaEnTarjeta(
                         idPortada, marcador, video, encogida = delTema.pausa == PausaTema.ENCOGE && !estado.reproduciendo,
                         modifier = Modifier.fillMaxSize().statusBarsPadding()
@@ -323,7 +327,7 @@ fun PantallaReproductor(
             } else {
             // ----- Portada de borde a borde que se desvanece hacia abajo -----
             // Sin la portada nítida: un velo parejo para que la letra se lea
-            AnimatedVisibility(visible = verLetras && liso == null, enter = fadeIn(tween(420)), exit = fadeOut(tween(420))) {
+            AnimatedVisibility(visible = verLetras && liso == null, enter = fadeIn(tween(420)), exit = fadeOut(tween(420)), modifier = Modifier.seVaConFila(fila)) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -334,14 +338,14 @@ fun PantallaReproductor(
                 visible = !verLetras, enter = entraPortada, exit = salePortada,
                 modifier = Modifier.align(Alignment.TopCenter)
             ) {
-                Box(Modifier.fillMaxWidth().aspectRatio(0.80f)) {
-                    PortadaBordeABorde(idPortada, Modifier.fillMaxSize().salvo { videoCubre }, respaldo = marcador)
-                    video?.let { VideoDePortada(it, Modifier.fillMaxSize().desvanecerAbajo()) { cubre -> videoCubre = cubre } }
+                Box(Modifier.portadaConFila(fila)) {
+                    PortadaBordeABorde(idPortada, Modifier.fillMaxSize().salvo { videoCubre }, respaldo = marcador) { fila.avance }
+                    video?.let { VideoDePortada(it, Modifier.fillMaxSize().desvanecerAbajo { fila.avance }) { cubre -> videoCubre = cubre } }
                 }
             }
 
             // ----- Velo superior: hora, batería y "Reproduciendo ahora" siempre legibles -----
-            AnimatedVisibility(visible = !verLetras, enter = fadeIn(tween(420)), exit = fadeOut(tween(420))) {
+            AnimatedVisibility(visible = !verLetras, enter = fadeIn(tween(420)), exit = fadeOut(tween(420)), modifier = Modifier.seVaConFila(fila)) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -371,7 +375,7 @@ fun PantallaReproductor(
         )
 
         // ----- Letra: entre la barra superior y el título -----
-        AnimatedVisibility(visible = verLetras, enter = entraLetra, exit = saleLetra) {
+        AnimatedVisibility(visible = verLetras, enter = entraLetra, exit = saleLetra, modifier = Modifier.seVaConFila(fila)) {
             // Otra canción: la letra anterior se va hacia arriba y la nueva llega desde abajo
             AnimatedContent(
                 targetState = cancionActual,
@@ -406,6 +410,7 @@ fun PantallaReproductor(
         Box(
             Modifier
                 .fillMaxWidth()
+                .seVaConFila(fila)
                 .graphicsLayer { alpha = visible.value }
                 .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 6.dp)
@@ -448,7 +453,7 @@ fun PantallaReproductor(
         // ----- Ver el video o la portada: solo si la canción tiene uno -----
         if (videoCancion != null) FilledTonalIconButton(
             { PreferenciasVisuales.cambiarVideoCancion(!conVideo) },
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 62.dp, end = 12.dp).graphicsLayer { alpha = visible.value }
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 62.dp, end = 12.dp).seVaConFila(fila).graphicsLayer { alpha = visible.value }
         ) { Icon(painterResource(if (conVideo) R.drawable.ic_image else R.drawable.ic_movie), if (conVideo) "Ver la portada" else "Ver el video") }
 
         // ----- Contenido de abajo -----
@@ -457,6 +462,7 @@ fun PantallaReproductor(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .onSizeChanged { altoControles = it.height }
+                .seVaConFila(fila)
                 .graphicsLayer { alpha = visible.value }
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
@@ -924,9 +930,7 @@ internal fun HojaDeslizable(
                     clip = true
                 }
         ) {
-            // Con la fila abierta lo de atrás ni se dibuja ni lo lee TalkBack
-            val tapado = fila?.completa == true
-            Box(Modifier.fillMaxSize().then(if (tapado) Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {} else Modifier), content = contenido)
+            Box(Modifier.fillMaxSize(), content = contenido)
             encima()
         }
     }
@@ -1339,7 +1343,11 @@ private fun BotonSuelto(@DrawableRes icono: Int, descripcion: String, activo: Bo
 //    centrada debajo del encabezado, sobre el tono superior de la propia portada.
 //  · Degradado de arriba (encabezado legible) y de abajo (se funde con el fondo).
 @Composable
-private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Color, modifier: Modifier, respaldo: ImageBitmap? = null, video: android.net.Uri? = null) {
+private fun PortadaReproductor(
+    id: Long?, colorSuperior: Color, colorFondo: Color, modifier: Modifier, respaldo: ImageBitmap? = null, video: android.net.Uri? = null,
+    // De 0 a 1 al volverse galleta (FilaDelReproductor.kt): ahí ya no hay fondo con el cual fundirse
+    encogida: () -> Float = { 0f }
+) {
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(initialValue = null, id) {
         value = id?.let { Caratulas.cargarGrande(context, it) } // Alta resolución, caché propia
@@ -1374,6 +1382,7 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
         Box(
             Modifier
                 .align(Alignment.TopCenter)
+                .graphicsLayer { alpha = 1f - encogida() }
                 .fillMaxWidth()
                 .fillMaxHeight(if (panoramica) 0.42f else 0.32f)
                 .background(
@@ -1390,6 +1399,7 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
+                .graphicsLayer { alpha = 1f - encogida() }
                 .offset(y = 2.dp)
                 .fillMaxWidth()
                 .fillMaxHeight(0.42f)
@@ -1453,7 +1463,7 @@ private suspend fun tonosDe(mini: ImageBitmap): TonosPortada? {
 
 // Portada grande arriba, con fundido hacia abajo (máscara DstIn)
 @Composable
-internal fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBitmap? = null) {
+internal fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBitmap? = null, encogida: () -> Float = { 0f }) {
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(initialValue = null, id, Caratulas.version) {
         if (id == null) { value = null; return@produceState }
@@ -1466,7 +1476,8 @@ internal fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBi
         if (img != null && img.width.toFloat() / img.height.coerceAtLeast(1) > 1.15f) {
             // Panorámica (16:9…): completa, como tarjeta redondeada con margen y sombra,
             // flotando sobre el fondo desenfocado (sin recortar los lados)
-            TarjetaPanoramica(img)
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - (encogida() * 3f).coerceAtMost(1f) }) { TarjetaPanoramica(img) }
+            Image(img, null, Modifier.fillMaxSize().graphicsLayer { alpha = (encogida() * 3f).coerceAtMost(1f) }, contentScale = ContentScale.Crop)
         } else if (img != null) {
             Image(
                 bitmap = img,
@@ -1474,7 +1485,7 @@ internal fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBi
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .desvanecerAbajo()
+                    .desvanecerAbajo(encogida = encogida)
             )
         }
     }
