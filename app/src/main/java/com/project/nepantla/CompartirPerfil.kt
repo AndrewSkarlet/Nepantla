@@ -20,9 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -32,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -234,6 +233,7 @@ internal fun PantallaCompartirPerfil(p: PerfilParaImagen, onCerrar: () -> Unit) 
     val alcance = rememberCoroutineScope()
     val c = MaterialTheme.colorScheme
     var puestas by remember { mutableStateOf(DE_INICIO.filterTo(LinkedHashSet(), p::tiene).toSet()) }
+    var pestana by rememberSaveable { mutableIntStateOf(0) }
     var forma by rememberSaveable { mutableStateOf(FormaDeImagen.HISTORIA) }
     var fondo by rememberSaveable { mutableStateOf(FondoDeImagen.PORTADA) }
     var haciendo by remember { mutableStateOf(false) }
@@ -299,21 +299,29 @@ internal fun PantallaCompartirPerfil(p: PerfilParaImagen, onCerrar: () -> Unit) 
                         .semantics { contentDescription = "Así queda la imagen" }
                 ) { scale(size.width / forma.ancho, Offset.Zero) { dibujo() } }
             }
-            Column(Modifier.fillMaxWidth().height(250.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Qué enseñar", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleSmall, color = c.primary)
-                ParteDelPerfil.entries.filter(p::tiene).chunked(2).forEach { fila ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        fila.forEach { q ->
-                            FilterChip(
-                                q in puestas, { puestas = conParte(puestas, q) }, { Text(q.titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.weight(1f).height(44.dp),
-                                leadingIcon = { Icon(painterResource(q.icono), null, Modifier.size(20.dp)) }, shape = RoundedCornerShape(if (q in puestas) 22.dp else 12.dp)
-                            )
+            // En dos partes, como la letra: así cada una cabe sin deslizar en un teléfono normal
+            GrupoConectado(listOf("Qué enseñar", "Estilo"), pestana, { pestana = it }, Modifier.padding(vertical = 8.dp), fondoSinElegir = colorTarjeta())
+            Box(Modifier.fillMaxWidth().height(208.dp)) {
+                if (pestana == 0) OpcionesDeImagen {
+                    EtiquetaDeOpcion("Toca lo que quieres que salga")
+                    ParteDelPerfil.entries.filter(p::tiene).chunked(2).forEach { fila ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            fila.forEach { q ->
+                                FilterChip(
+                                    q in puestas, { puestas = conParte(puestas, q) }, { Text(q.titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.weight(1f).height(48.dp),
+                                    // La palomita dice cuáles salen: el puro color no se entendía (Andrew, 29 dic 2026)
+                                    leadingIcon = { Icon(painterResource(if (q in puestas) R.drawable.ic_check else q.icono), null, Modifier.size(20.dp)) },
+                                    shape = RoundedCornerShape(if (q in puestas) 24.dp else 12.dp)
+                                )
+                            }
                         }
                     }
+                } else OpcionesDeImagen {
+                    EtiquetaDeOpcion("Forma de la imagen")
+                    GrupoConectado(listOf("Historia", "Cuadrada"), if (forma == FormaDeImagen.CUADRADA) 1 else 0, { forma = if (it == 1) FormaDeImagen.CUADRADA else FormaDeImagen.HISTORIA }, fondoSinElegir = colorTarjeta())
+                    EtiquetaDeOpcion("Fondo")
+                    MuestrasDeFondo(fondo, acento) { fondo = it }
                 }
-                Text("Forma", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleSmall, color = c.primary)
-                GrupoConectado(listOf("Historia", "Cuadrada"), if (forma == FormaDeImagen.CUADRADA) 1 else 0, { forma = if (it == 1) FormaDeImagen.CUADRADA else FormaDeImagen.HISTORIA }, fondoSinElegir = colorTarjeta())
-                MuestrasDeFondo(fondo, acento) { fondo = it }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 12.dp)) {
                 BotonDeCompartir("Guardar", R.drawable.ic_file_download, !haciendo, Modifier.weight(1f)) { guardar.launch("${nombreDeArchivo(p.nombre)} - perfil.png") }

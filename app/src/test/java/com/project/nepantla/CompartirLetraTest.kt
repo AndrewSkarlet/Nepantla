@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CompartirLetraTest {
@@ -42,5 +43,22 @@ class CompartirLetraTest {
     fun `el nombre del archivo no lleva signos que no se permiten`() {
         assertEquals("Qué  AC DC", nombreDeArchivo("Qué? AC/DC"))
         assertEquals("Canción", nombreDeArchivo("???"))
+    }
+
+    @Test
+    fun `el fondo queda borroso y sin escalones`() {
+        val lado = 120
+        // El peor caso: mitad negra y mitad blanca
+        val negro = 0xFF000000.toInt()
+        val borrosa = desenfocar(IntArray(lado * lado) { if (it % lado < lado / 2) negro else -1 }, lado, lado / 14)
+        val fila = List(lado) { borrosa[60 * lado + it] and 255 }
+        assertEquals(0, fila.first())
+        assertEquals(255, fila.last())
+        assertTrue("salto de ${fila.zipWithNext { a, b -> b - a }.max()}", fila.zipWithNext { a, b -> b - a }.all { it in 0..14 })
+        // Derecha, no de lado: todas las filas son iguales
+        assertEquals(fila, List(lado) { borrosa[it] and 255 })
+        // Un color parejo no cambia, tampoco en las orillas
+        val rojo = 0xFFC01020.toInt()
+        assertTrue(desenfocar(IntArray(400) { rojo }, 20, 5).all { it == rojo })
     }
 }

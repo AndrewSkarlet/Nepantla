@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -79,6 +80,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -266,13 +268,41 @@ private fun DrawScope.imagenDeLetra(a: ImagenArmada, ajolote: List<Pair<Path, Ca
     }
 }
 
-// Muy chica y vuelta a agrandar: borrosa, sin depender del desenfoque del teléfono (Android 12 o más)
+// Borrosa sin depender del desenfoque del teléfono (Android 12 o más): el promedio de los vecinos, por filas y por columnas. Tres pasadas
+// ya se parecen a un desenfoque de verdad. Antes se achicaba a 10 × 10 y se agrandaba, y se notaban los cuadros (Andrew, 29 dic 2026)
+fun desenfocar(pixeles: IntArray, lado: Int, radio: Int, pasadas: Int = 3): IntArray {
+    var de = pixeles.copyOf()
+    var a = IntArray(pixeles.size)
+    val cuantos = 2 * radio + 1
+    // Cada vuelta recorre filas y escribe columnas: con dos, la imagen queda otra vez derecha
+    repeat(pasadas * 2) {
+        for (y in 0 until lado) {
+            // En la orilla se repite el último pixel: con negro, saldría un marco oscuro
+            fun en(x: Int) = de[y * lado + x.coerceIn(0, lado - 1)]
+            var r = 0; var g = 0; var b = 0
+            for (x in -radio..radio) { val p = en(x); r += p shr 16 and 255; g += p shr 8 and 255; b += p and 255 }
+            for (x in 0 until lado) {
+                val m = cuantos / 2
+                a[x * lado + y] = (255 shl 24) or ((r + m) / cuantos shl 16) or ((g + m) / cuantos shl 8) or ((b + m) / cuantos)
+                val entra = en(x + radio + 1); val sale = en(x - radio)
+                r += (entra shr 16 and 255) - (sale shr 16 and 255); g += (entra shr 8 and 255) - (sale shr 8 and 255); b += (entra and 255) - (sale and 255)
+            }
+        }
+        val t = de; de = a; a = t
+    }
+    return de
+}
+
+private const val LADO_BORROSA = 360
+
 internal suspend fun portadaParaImagen(context: Context, id: Long): PortadaParaImagen? = withContext(Dispatchers.IO) {
     val original = (Caratulas.cargar(context, id) ?: return@withContext null).asAndroidBitmap()
     // Uno de la GPU no se puede pintar en una imagen
     val nitida = if (original.config == Bitmap.Config.ARGB_8888) original else original.copy(Bitmap.Config.ARGB_8888, false) ?: return@withContext null
-    val chica = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(nitida, 64, 64, true), 10, 10, true)
-    PortadaParaImagen(nitida.asImageBitmap(), Bitmap.createScaledBitmap(chica, 200, 200, true).asImageBitmap())
+    val chica = Bitmap.createScaledBitmap(nitida, LADO_BORROSA, LADO_BORROSA, true)
+    val pixeles = IntArray(LADO_BORROSA * LADO_BORROSA).also { chica.getPixels(it, 0, LADO_BORROSA, 0, 0, LADO_BORROSA, LADO_BORROSA) }
+    val borrosa = Bitmap.createBitmap(desenfocar(pixeles, LADO_BORROSA, LADO_BORROSA / 14), LADO_BORROSA, LADO_BORROSA, Bitmap.Config.ARGB_8888)
+    PortadaParaImagen(nitida.asImageBitmap(), borrosa.asImageBitmap())
 }
 
 @Composable
@@ -361,10 +391,14 @@ private fun EditorDeImagen(cancion: Cancion, letra: Letra, lineas: List<LineaLet
         }
         Box(Modifier.fillMaxWidth().height(236.dp)) {
             if (pestana == 0) ListaDeLineas(lineas, elegidas, inicio.firstOrNull() ?: 0) { elegidas = conLinea(elegidas, it) }
-            else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            else OpcionesDeImagen {
+                EtiquetaDeOpcion("Fondo")
                 MuestrasDeFondo(fondo, acento) { fondo = it }
+                EtiquetaDeOpcion("Forma de la imagen")
                 GrupoConectado(FormaDeImagen.entries.map { it.titulo }, forma.ordinal, { forma = FormaDeImagen.entries[it] }, fondoSinElegir = colorTarjeta())
+                EtiquetaDeOpcion("Tamaño de la letra")
                 GrupoConectado(TAMANOS, tamano, { tamano = it }, fondoSinElegir = colorTarjeta())
+                EtiquetaDeOpcion("Posición del texto")
                 GrupoConectado(listOf("A un lado", "Al centro"), if (alCentro) 1 else 0, { alCentro = it == 1 }, fondoSinElegir = colorTarjeta())
             }
         }
@@ -382,6 +416,21 @@ private fun EditorDeImagen(cancion: Cancion, letra: Letra, lineas: List<LineaLet
         }
     }
 }
+
+// Lo que se ajusta, bajo la imagen. Se desvanece arriba y abajo en lugar de cortarse, y así se nota que hay más
+@Composable
+internal fun OpcionesDeImagen(contenido: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    Column(
+        Modifier.fillMaxSize().fundirBajoElTitulo({ scroll.maxValue - scroll.value }) { scroll.value }.verticalScroll(scroll),
+        verticalArrangement = Arrangement.spacedBy(8.dp), content = contenido
+    )
+}
+
+@Composable
+internal fun EtiquetaDeOpcion(texto: String) = Text(
+    texto, Modifier.padding(start = 12.dp, top = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary
+)
 
 @Composable
 internal fun BotonDeCompartir(texto: String, icono: Int, habilitado: Boolean, modifier: Modifier, onClick: () -> Unit) =
