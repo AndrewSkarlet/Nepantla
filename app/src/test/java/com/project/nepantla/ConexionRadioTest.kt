@@ -109,7 +109,8 @@ class ConexionRadioTest {
 
     @Test
     fun diceQueEsLoQueNoPuede() {
-        pone("/hls.m3u8", "Content-Type: application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-TARGETDURATION:6\nparte1.ts\n".toByteArray())
+        // Protegido, y con un códec que no es AAC ni MP3
+        pone("/hls.m3u8", "Content-Type: application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"k\"\n#EXTINF:6,\nparte1.ts\n".toByteArray())
         assertTrue(falla("/hls.m3u8").let { it.definitivo && "HLS" in it.motivo })
         pone("/pagina", "Content-Type: text/html; charset=utf-8", "<html>".toByteArray())
         assertTrue(falla("/pagina").let { it.definitivo && "página" in it.motivo })

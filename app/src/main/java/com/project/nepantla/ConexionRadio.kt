@@ -11,7 +11,7 @@ import java.nio.charset.CharacterCodingException
 
 // ---------- La conexión con una estación (Icecast y Shoutcast) ----------
 //
-// Sigue redirecciones y listas (.pls, .m3u), y separa el audio de los títulos que van entre medias. No sabe del motor ni de
+// Sigue redirecciones y listas (.pls, .m3u; las de HLS, en FlujoHls.kt), y separa el audio de los títulos que van entre medias. No sabe del motor ni de
 // Android: se prueba en la PC con un servidor de mentira.
 
 // `definitivo`: volver a intentarlo daría lo mismo
@@ -37,7 +37,10 @@ class ConexionRadio(private val esperaMs: Int = 10_000, private val alTitulo: (S
         runCatching { http?.disconnect() }
     }
 
-    private fun abrir(enlace: String, listas: Int): EmisionRadio {
+    private fun abrir(enlace: String, listas: Int): EmisionRadio = conectar(enlace).let { (c, url) -> responder(c, url, listas) }
+
+    // Ya con respuesta buena, y el enlace al que se llegó
+    private fun conectar(enlace: String, rango: LongRange? = null): Pair<HttpURLConnection, String> {
         var url = enlaceDeRadio(enlace) ?: throw ErrorRadio("El enlace no es de una estación", true)
         // A mano: Java no pasa solo de http a https
         repeat(REDIRECCIONES) {
@@ -52,6 +55,7 @@ class ConexionRadio(private val esperaMs: Int = 10_000, private val alTitulo: (S
             c.setRequestProperty("Icy-MetaData", "1")
             // Comprimido no se puede ir leyendo
             c.setRequestProperty("Accept-Encoding", "identity")
+            if (rango != null) c.setRequestProperty("Range", "bytes=${rango.first}-${rango.last}")
             val codigo = c.responseCode
             if (codigo in 300..399) {
                 val a = c.getHeaderField("Location") ?: throw ErrorRadio("La estación no dice a dónde se mudó", true)
@@ -59,10 +63,10 @@ class ConexionRadio(private val esperaMs: Int = 10_000, private val alTitulo: (S
                 c.disconnect()
                 return@repeat
             }
-            if (codigo != 200) throw ErrorRadio(
+            if (codigo != 200 && !(codigo == 206 && rango != null)) throw ErrorRadio(
                 if (codigo == 404 || codigo == 410) "Ese enlace ya no existe ($codigo)" else "La estación respondió con un error ($codigo)", codigo in 400..499 && codigo != 429
             )
-            return responder(c, url, listas)
+            return c to url
         }
         throw ErrorRadio("El enlace da demasiadas vueltas", true)
     }
@@ -73,7 +77,10 @@ class ConexionRadio(private val esperaMs: Int = 10_000, private val alTitulo: (S
         if (esLista(tipo, ruta)) {
             val texto = leerLista(c.inputStream)
             c.disconnect()
-            if (texto.lineSequence().any { it.startsWith("#EXT-X-") }) throw ErrorRadio("Ese enlace usa HLS, que todavía no se puede oír. Prueba con otro de la misma estación", true)
+            if (texto.lineSequence().any { it.startsWith("#EXT-X-") }) {
+                val hls = FlujoHls(texto, url, ::bajar, { cerrada }, alTitulo)
+                return EmisionRadio(hls, hls.extension, hls.kbps, hls.finita)
+            }
             val enlaces = enlacesDeLista(texto, url)
             if (enlaces.isEmpty() || listas >= LISTAS) throw ErrorRadio("La lista no trae ninguna estación", true)
             var error: IOException? = null
@@ -92,7 +99,26 @@ class ConexionRadio(private val esperaMs: Int = 10_000, private val alTitulo: (S
         return EmisionRadio(flujo, extensionDeRadio(tipo, ruta), kbps, finita = c.contentLengthLong > 0 && !esEstacion)
     }
 
+    // Un pedazo de una emisión HLS, su lista o su llave
+    private fun bajar(enlace: String, rango: LongRange?): ByteArray {
+        val (c, _) = conectar(enlace, rango)
+        val todo = ByteArrayOutputStream()
+        val b = ByteArray(32 shl 10)
+        c.inputStream.use { f ->
+            while (true) {
+                val n = f.read(b)
+                if (n < 0) break
+                if (todo.size() + n > PEDAZO_MAXIMO) throw ErrorRadio("La estación manda pedazos demasiado grandes", true)
+                todo.write(b, 0, n)
+            }
+        }
+        val datos = todo.toByteArray()
+        // No todos los servidores saben mandar solo una parte
+        return if (rango != null && c.responseCode == 200) datos.copyOfRange(minOf(rango.first, datos.size.toLong()).toInt(), minOf(rango.last + 1, datos.size.toLong()).toInt()) else datos
+    }
+
     private companion object {
+        const val PEDAZO_MAXIMO = 32 shl 20
         const val REDIRECCIONES = 6
         const val LISTAS = 2
         const val ENLACES_POR_LISTA = 5
@@ -112,11 +138,16 @@ internal fun extensionDeRadio(tipo: String, ruta: String): String = when (tipo) 
     else -> ruta.substringAfterLast('.', "").takeIf { it in setOf("mp3", "aac", "ogg", "flac") } ?: if (ruta.endsWith(".opus")) "ogg" else ""
 }
 
-// Una lista de verdad ocupa unas líneas: si no se acaba, no es una lista
+// Una lista de verdad ocupa unas líneas: si no se acaba, no es una lista. Las de HLS que dejan volver atrás horas sí son largas
 private fun leerLista(f: InputStream): String {
-    val b = ByteArray(64 shl 10)
+    var b = ByteArray(64 shl 10)
     var n = 0
-    while (n < b.size) { val k = f.read(b, n, b.size - n); if (k < 0) break; n += k }
+    while (n < b.size) {
+        val k = f.read(b, n, b.size - n)
+        if (k < 0) break
+        n += k
+        if (n == b.size && n < 2 shl 20 && String(b, 0, 10, Charsets.ISO_8859_1).contains("#EXTM3U")) b = b.copyOf(n * 2)
+    }
     return textoDeRadio(b.copyOf(n))
 }
 
