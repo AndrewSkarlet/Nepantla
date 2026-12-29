@@ -4,6 +4,11 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.32.2
+
+- Directo al DAC, el sonido se apaga más suave al saltar y al adelantar.
+- BitPerfect ya no cambia los bits del DAC entre canciones: las de 16 van dentro de 24, con las mismas muestras.
+
 ## 0.32.1
 
 - Directo al DAC, saltar de canción o cambiar de frecuencia ya no corta el sonido de golpe.

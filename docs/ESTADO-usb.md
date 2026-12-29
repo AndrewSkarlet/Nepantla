@@ -154,6 +154,15 @@ Los encontró Andrew con la 0.32.0. **Corregido y probado solo con un DAC simula
 - **Registro**: `BITPERFECT` (por canción: intacta, o qué la cambia y quién baja el volumen), `USB_RECUPERADO`, y el error de Linux en `ERROR_SALIDA` y `USB_EXCLUSIVO`. El estado lleva `volumen_quien`,
   `volumen_minimo_db`, `motivo` y `recuperados`.
 
+**Lo que dijo la prueba de Andrew con la 0.32.1** (Echo-BP, 29 dic, 17:17), y lo que cambió en el motor 0.44.2 y la app 0.32.2, sin probar en un teléfono:
+
+- **El volumen, confirmado**: se le pidieron −28.4 dB y siguió contestando −0.9. Ese DAC no obedece su volumen por USB, así que lo baja Nepantla. Al ponerlo en 100, el registro dijo que llegaba intacta.
+- **La desconexión, confirmada**: al pasar de 24 a 16 bits, el DAC dejó de contestar al alterno 0 (error 71, y luego 19: ya no estaba). La de la 0.32.0 también fue al saltar entre 16 y 24. Otros cambios iguales sí
+  pasaron. Ahora en BitPerfect se usan siempre los bits del DAC, y uno de 16 va dentro de 24: las mismas muestras. **Es provisional**: Andrew había pedido 16 en 16, y se le preguntó. Además, el silencio en
+  camino termina solo en vez de cancelarse, y se descansa 30 ms antes y después del alterno.
+- **Entre canciones ya no truena; al saltar, algo queda.** Con un DAC simulado no hay golpes en las muestras. Al buscar, el fundido se apretaba en un envío de 5 ms: ahora dura 20, en varios. Al saltar dura 60. En
+  BitPerfect se busca el pedacito que se mueve menos, y no solo un cruce por cero. **Que fuera eso lo que oía es una suposición.**
+
 ## Cómo suena (bloque 2)
 
 - `motor/src/usb/exclusivo.rs`: entrar, mandar el audio y el volumen. `usbfs.rs`: hablar con Linux. `UsbDac.kt`: el permiso, tomar el DAC y soltarlo.

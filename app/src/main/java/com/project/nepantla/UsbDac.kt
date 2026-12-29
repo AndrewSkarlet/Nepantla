@@ -435,7 +435,8 @@ fun planDelDac(nombre: String, f: FormatoDac, bitPerfect: Boolean = false, segui
     if (48_000 in f.frecuencias) 48_000 else f.frecuencias.first(), "$nombre (USB exclusivo)", "Directo al DAC por USB, sin el mezclador de Android",
     bits16 = f.bits == 16, flotante = false, bits24 = f.bits == 24,
     frecuenciasDac = fija?.takeIf { !bitPerfect && it in f.frecuencias }?.let(::listOf) ?: f.frecuencias,
-    modosDac = if (bitPerfect) f.modos else emptyList(), detenerSiNoCabe = bitPerfect && !seguir
+    // Los bits, siempre los del DAC donde los tenga: un 16 dentro de 24 son las mismas muestras. El Echo-BP se apagó dos veces al pasar de unos a otros
+    modosDac = if (bitPerfect) f.modos.filter { (bits, hz) -> bits == f.bits || (f.bits to hz) !in f.modos } else emptyList(), detenerSiNoCabe = bitPerfect && !seguir
 )
 
 // Lo que mide Core mientras suena
