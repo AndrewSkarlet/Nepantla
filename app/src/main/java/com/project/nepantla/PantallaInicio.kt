@@ -57,6 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -267,7 +268,15 @@ private fun ContenidoInicio(
         null -> (vuelve + audiolibros + nuevas).map { claveCancion(it) }
     }
 
+    // Arriba, el fondo toma un poco del color de la mezcla que está enfrente (video de Andrew, 29 dic 2026)
+    var enfrente by remember { mutableStateOf<Long?>(null) }
+    val tono by animateColorAsState(rememberTonos(enfrente).caja, tween(450), label = "fondoDeMezcla")
     Box(Modifier.fillMaxSize()) {
+    if (enfrente != null && verTodo == null) Box(
+        Modifier.fillMaxWidth().height(420.dp)
+            .graphicsLayer { alpha = if (estado.firstVisibleItemIndex > 1) 0f else 1f - (estado.firstVisibleItemScrollOffset + estado.firstVisibleItemIndex * 200f).div(600f).coerceIn(0f, 1f) }
+            .drawBehind { drawRect(Brush.verticalGradient(listOf(tono.copy(alpha = 0.55f), tono.copy(alpha = 0f)))) }
+    )
     Box {
     // La lista completa entra con un acercamiento suave; al volver, al revés
     AnimatedContent(
@@ -322,7 +331,10 @@ private fun ContenidoInicio(
         if (mezclas.isNotEmpty()) item(key = "mezcla") {
             Box(Modifier.animateItem()) {
                 // Con una selección abierta no se sale de Inicio
-                CarruselDeMezclas(mezclas, onReproducir = { acciones.desdePlaylist(it.clave).reproducir(it.canciones, 0) }) { if (!seleccion.activa) onPlaylist(it.clave) }
+                CarruselDeMezclas(
+                    mezclas, onReproducir = { acciones.desdePlaylist(it.clave).reproducir(it.canciones, 0) },
+                    onEnfrente = { enfrente = it.canciones.firstOrNull()?.id }
+                ) { if (!seleccion.activa) onPlaylist(it.clave) }
             }
         }
         if (PlaylistsAutomaticas.listas.isNotEmpty()) {

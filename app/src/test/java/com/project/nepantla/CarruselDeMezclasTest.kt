@@ -33,9 +33,31 @@ class CarruselDeMezclasTest {
         assertEquals("Artista 1, Artista 2 y más", artistasDeMezcla(lista(1, 2, 3)))
     }
 
-    @Test fun `la muesca conserva su medida con cualquier ancho`() {
-        assertTrue(trazoConMuesca(296f).startsWith("M28 0H268.00A28 28 0 0 1 296.00 28V145.85A10 10 0 0 1 281.96 155A47 47 0 0 0 219.60 216.1"))
-        assertTrue(trazoConMuesca(340f).contains("A10 10 0 0 1 254.40 230H28"))
+    // La de enfrente mide 300, la que asoma 48 y entre ellas hay 8
+    private fun lugar(p: Float) = lugarDeTarjeta(p, 300f, 48f, 8f)
+
+    @Test fun `quietas, la de enfrente va completa, la siguiente se asoma y las demas no se ven`() {
+        assertEquals(LugarDeTarjeta(0f, 300f), lugar(0f))
+        assertEquals(LugarDeTarjeta(308f, 48f), lugar(1f))
+        assertEquals(0f, lugar(-1f).ancho)
+        assertEquals(0f, lugar(2f).ancho)
+        assertEquals(0f, lugar(-3f).ancho)
+    }
+
+    @Test fun `a medio camino llenan lo mismo, sin encimarse`() {
+        for (paso in 1..9) {
+            val f = paso / 10f
+            val (sale, entra, asoma) = listOf(lugar(-f), lugar(1 - f), lugar(2 - f))
+            assertEquals("a $f", entra.x, sale.x + sale.ancho + 8f, 0.01f)
+            assertEquals("a $f", asoma.x, entra.x + entra.ancho + 8f, 0.01f)
+            if (asoma.ancho > 0) assertEquals("a $f", 356f, asoma.x + asoma.ancho, 0.01f)
+        }
+    }
+
+    @Test fun `el texto de dos tarjetas no se ve a la vez`() {
+        assertEquals(1f, textoVisible(0f))
+        for (paso in 0..20) assertTrue(textoVisible(-paso / 20f) * textoVisible(1 - paso / 20f) == 0f)
+        assertEquals("quieta, solo la portada", 1f, tiraVisible(1f))
     }
 
     @Test fun `la mezcla de hoy se puede abrir como lista`() {
