@@ -59,7 +59,8 @@ tocar "Biblioteca" && tocar "Canciones" && tocar "Ver por carpetas" && captura "
 for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
 tocar "Listas" && tocar "Nueva lista" && { adb shell input text "Prueba"; sleep 1; tocar "Crear"; sleep 2; captura "10x-listas"; }
 tocar "Ajustes"; tocar "Volver a Biblioteca"; tocar "Volver a Ajustes"; adb shell input tap 540 430; sleep 3; adb shell input text "audifonos"; sleep 2; captura "10y-lupa-ajustes"
-for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
+# El teclado tapa las pestañas, y lo escrito por adb se lo devuelve a la lupa: se vuelve a abrir la app
+abrir_con ninguno false
 tocar "Ajustes" && adb shell input swipe 540 700 540 1700 400; sleep 2
 tocar "Perfil" && { sleep 2; captura "10z-perfil"; adb shell input swipe 540 1700 540 600 400; sleep 2; captura "10z1-perfil-abajo"; adb shell input swipe 540 600 540 1700 400; sleep 2; }
 tocar "Compartir perfil" && { sleep 3; captura "10z2-perfil-historia"; tocar "Cuadrada" && tocar "Álbumes" && tocar "Tu biblioteca" && captura "10z3-perfil-cuadrada"; }
