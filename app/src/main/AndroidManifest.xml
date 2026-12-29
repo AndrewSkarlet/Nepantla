@@ -132,6 +132,19 @@
             </intent-filter>
         </receiver>
 
+        <!-- El widget de la pantalla de inicio. Android le avisa aunque no esté exportado, y así otra app no puede mandarle órdenes -->
+        <receiver
+            android:name=".WidgetNepantla"
+            android:label="Nepantla"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_nepantla" />
+        </receiver>
+
         <!-- Por aquí Shizuku se da a conocer a la app (AvisoDac). El permiso lo tienen el sistema y adb, no otras apps -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

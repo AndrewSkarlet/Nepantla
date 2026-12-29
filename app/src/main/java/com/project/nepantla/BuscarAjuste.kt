@@ -35,6 +35,7 @@ internal val AJUSTES_BUSCABLES: List<AjusteBuscable> = listOf(
     a(SeccionAjustes.COMPORTAMIENTO, "Permitir portadas animadas", "El cover.mp4 de tus álbumes", "video caratula"),
     a(SeccionAjustes.APARIENCIA, "Mostrar al ajolote", "La mascota en Ajustes y Biblioteca", "mascota"),
     a(SeccionAjustes.TEMAS, "Temas", "Hechos por ti o por otros", "neptema apariencia css"),
+    a(SeccionAjustes.TEMAS, "Poner el widget", "Lo que suena, en la pantalla de inicio", "inicio escritorio launcher"),
     a(SeccionAjustes.COMPORTAMIENTO, "Vibrar con la música", "El teléfono vibra con los graves", "vibracion haptica"),
     a(SeccionAjustes.CARPETAS, "Agregar carpeta", "De dónde sale tu biblioteca", "directorio ruta sd"),
     a(SeccionAjustes.CARPETAS, "Solo estas carpetas", "Esconde lo que está fuera de ellas", "excluir ocultar whatsapp"),

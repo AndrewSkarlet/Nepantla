@@ -41,6 +41,7 @@ enum class EstiloNavegacionTema(override val clave: String, override val titulo:
 enum class ModoDeTema(override val clave: String, override val titulo: String) : OpcionTema { AUTOMATICO("automatico", "Noche y día"), NOCHE("noche", "Siempre noche") }
 enum class TituloAlbumTema(override val clave: String, override val titulo: String) : OpcionTema { CENTRO("centro", "Centro"), IZQUIERDA("izquierda", "Izquierda") }
 enum class BotonesAlbumTema(override val clave: String, override val titulo: String) : OpcionTema { PILDORA("pildora", "Píldora"), CIRCULO("circulo", "Círculo"), PAR("par", "Dos grises"), LLENO("lleno", "Dos") }
+enum class AcomodoWidgetTema(override val clave: String, override val titulo: String) : OpcionTema { LADO("lado", "Portada a un lado"), CENTRO("centro", "Portada arriba"), LLENA("llena", "Portada completa") }
 enum class FilasAlbumTema(override val clave: String, override val titulo: String) : OpcionTema { TARJETAS("tarjetas", "Tarjetas"), LISAS("lisas", "Lisas"), LINEAS("lineas", "Con líneas") }
 
 // null en cualquiera: como en Nepantla Expresive
@@ -60,6 +61,15 @@ data class AlbumTema(
 }
 data class NavegacionTema(val estilo: EstiloNavegacionTema? = null, val etiquetas: Boolean? = null, val indicador: Boolean? = null, val color: TintaTema? = null)
 
+// El de la pantalla de inicio del teléfono. Lo que falta sale del resto del tema (aspectoDeWidget): uno que no dice nada también tiene el suyo.
+// `noche` y `dia`: sus propios colores, solo acento, fondo, tarjetas (los botones sin acento) y texto
+data class WidgetTema(
+    val acomodo: AcomodoWidgetTema? = null, val fondo: FondoReproductorTema? = null, val esquinas: Int? = null,
+    val portada: Boolean? = null, val esquinasPortada: Int? = null, val titulo: TituloTema? = null, val artista: Boolean? = null,
+    val controles: ControlesTema? = null, val boton: BotonTema? = null, val colorBoton: TintaTema? = null, val anterior: Boolean? = null, val siguiente: Boolean? = null,
+    val noche: PaletaTema = PaletaTema(), val dia: PaletaTema = PaletaTema()
+)
+
 // Colores 0xFFRRGGBB; null (o vacío): el que ya tendría la app. `fondo`: uno, o varios de arriba abajo
 data class PaletaTema(
     val acento: Int? = null, val secundario: Int? = null, val terciario: Int? = null,
@@ -74,7 +84,7 @@ data class TemaPropio(
     val color: PaletaTema = PaletaTema(), val noche: PaletaTema = PaletaTema(), val dia: PaletaTema = PaletaTema(),
     val letra: LetraTema? = null, val tamano: Int? = null, val esquinas: Int? = null, val velo: Int? = null, val desenfoque: Int? = null,
     val reproductor: ReproductorTema = ReproductorTema(), val mini: MiniTema = MiniTema(), val navegacion: NavegacionTema = NavegacionTema(),
-    val album: AlbumTema = AlbumTema(), val modo: ModoDeTema? = null,
+    val album: AlbumTema = AlbumTema(), val modo: ModoDeTema? = null, val widget: WidgetTema = WidgetTema(),
     // La huella de su archivo (FuenteTema.kt)
     val fuente: String? = null
 ) {
@@ -117,6 +127,15 @@ data class TemaPropio(
                 "album", "portada" to a.portada?.let { "$it%" }, "esquinas" to a.esquinas?.toString(), "fondo" to a.fondo?.clave, "titulo" to a.titulo?.clave,
                 "botones" to a.botones?.clave, "filas" to a.filas?.clave, "numeros" to siNo(a.numeros), "duracion" to siNo(a.duracion)
             )
+        }
+        widget.let { w ->
+            bloque(
+                "widget", "acomodo" to w.acomodo?.clave, "fondo" to w.fondo?.clave, "esquinas" to w.esquinas?.toString(), "portada" to siNo(w.portada),
+                "esquinas-portada" to w.esquinasPortada?.toString(), "titulo" to w.titulo?.clave, "artista" to siNo(w.artista), "controles" to w.controles?.clave,
+                "boton" to w.boton?.clave, "color-boton" to w.colorBoton?.clave, "anterior" to siNo(w.anterior), "siguiente" to siNo(w.siguiente)
+            )
+            paleta("widget-noche", w.noche)
+            paleta("widget-dia", w.dia)
         }
     }
 }
@@ -186,6 +205,9 @@ fun leerTema(texto: String): LecturaTema {
             "mini" -> conMini(t.mini, propiedad, valor)?.let { t.copy(mini = it) }
             "navegacion" -> conNavegacion(t.navegacion, propiedad, valor)?.let { t.copy(navegacion = it) }
             "album" -> conAlbum(t.album, propiedad, valor)?.let { t.copy(album = it) }
+            "widget" -> conWidget(t.widget, propiedad, valor)?.let { t.copy(widget = it) }
+            "widget-noche" -> if (propiedad in COLORES_WIDGET) conColor(t.widget.noche, propiedad, valor)?.let { t.copy(widget = t.widget.copy(noche = it)) } else null
+            "widget-dia" -> if (propiedad in COLORES_WIDGET) conColor(t.widget.dia, propiedad, valor)?.let { t.copy(widget = t.widget.copy(dia = it)) } else null
             else -> null
         }
         if (nuevo != null) t = nuevo else limpiarNombreTema("$parte › $propiedad").let(saltado::add)
@@ -200,6 +222,8 @@ val DESENFOQUES_TEMA = 0..100
 val GROSORES_TEMA = 2..14
 val PORTADAS_ALBUM_TEMA = 40..100
 val ESQUINAS_PORTADA_ALBUM_TEMA = 0..48
+val ESQUINAS_WIDGET_TEMA = 0..40
+private val COLORES_WIDGET = setOf("acento", "fondo", "tarjetas", "texto")
 
 private fun sinAcentos(t: String) = java.text.Normalizer.normalize(t.trim().lowercase(), java.text.Normalizer.Form.NFD).filter { it.category != CharCategory.NON_SPACING_MARK }
 
@@ -248,6 +272,22 @@ private fun conAlbum(a: AlbumTema, propiedad: String, v: String): AlbumTema? = w
     "filas" -> opcion<FilasAlbumTema>(v)?.let { a.copy(filas = it) }
     "numeros" -> siNo(v)?.let { a.copy(numeros = it) }
     "duracion" -> siNo(v)?.let { a.copy(duracion = it) }
+    else -> null
+}
+
+private fun conWidget(w: WidgetTema, propiedad: String, v: String): WidgetTema? = when (propiedad) {
+    "acomodo" -> opcion<AcomodoWidgetTema>(v)?.let { w.copy(acomodo = it) }
+    "fondo" -> opcion<FondoReproductorTema>(v)?.let { w.copy(fondo = it) }
+    "esquinas" -> numero(v, ESQUINAS_WIDGET_TEMA)?.let { w.copy(esquinas = it) }
+    "portada" -> siNo(v)?.let { w.copy(portada = it) }
+    "esquinas-portada" -> numero(v, ESQUINAS_WIDGET_TEMA)?.let { w.copy(esquinasPortada = it) }
+    "titulo" -> opcion<TituloTema>(v)?.let { w.copy(titulo = it) }
+    "artista" -> siNo(v)?.let { w.copy(artista = it) }
+    "controles" -> opcion<ControlesTema>(v)?.let { w.copy(controles = it) }
+    "boton" -> opcion<BotonTema>(v)?.let { w.copy(boton = it) }
+    "color-boton" -> opcion<TintaTema>(v)?.let { w.copy(colorBoton = it) }
+    "anterior" -> siNo(v)?.let { w.copy(anterior = it) }
+    "siguiente" -> siNo(v)?.let { w.copy(siguiente = it) }
     else -> null
 }
 

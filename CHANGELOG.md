@@ -12,6 +12,7 @@ Todas son betas de diciembre de 2026.
 - Los bits y la frecuencia de la salida están siempre a la vista en Sonido, y valen sin encender las opciones avanzadas.
 - Los géneros tienen su lugar en «Ordenar y filtrar».
 - Respaldo automático cada día, semana o mes.
+- Widget para la pantalla de inicio, que sigue al tema. Un `.neptema` puede traer el suyo.
 - Preferir la imagen de la carpeta antes que la que trae la canción.
 - Temporizador: «Fin de la canción» sigue a la que escojas al controlar otro teléfono, y los minutos cuentan aunque el teléfono duerma.
 - Android 10: borrar varias canciones ya no se queda a medias.
