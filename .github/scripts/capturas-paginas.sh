@@ -31,11 +31,13 @@ bajar; tocar "Rock" && captura "c2-genero-elegido"; tocar "Más filtros" && { ba
 atras; captura "c4-canciones-filtradas"
 abrir_con ninguno false
 tocar "Biblioteca" && tocar "Canciones" && tocar "Canción número 1"; sleep 5; adb shell input tap 400 1995; sleep 5
-tocar "HR" && { captura "d1-calidad"; sleep 12; captura "d2-calidad-lista"; }; atras
+tocar "HR" && { captura "d1-calidad"; sleep 75; captura "d2-calidad-lista"; }; atras
 tocar "Salida de audio" && captura "d3-donde-suena"; atras
 mantener "Repetición: " && captura "d4-al-terminar"; atras 2
 tocar "Listas" && tocar "Agregar una lista" && tocar "Nueva lista" && { adb shell input text "Noche"; sleep 1; tocar "Crear"; sleep 2; }
-tocar "Noche" && { captura "e1-lista"; tocar "Más opciones" && captura "e2-menu-lista"; tocar "Editar lista" && captura "e3-editar-lista"; }
+tocar "Noche" && { captura "e1-lista"; tocar "Editar lista" && captura "e3-editar-lista"; }
+abrir_con ninguno false
+tocar "Biblioteca" && tocar "Listas" && tocar "Más escuchadas" && { captura "e3b-lista-llena"; tocar "Más opciones" && captura "e3c-menu-lista"; }
 abrir_con ninguno false
 tocar "Biblioteca" && tocar "Artistas" && tocar "Las Pruebas" && tocar "Más opciones" && captura "e4-menu-artista"; atras 2
 tocar "Radio" && tocar "Agregar estación" && captura "e5-estacion"; atras 2

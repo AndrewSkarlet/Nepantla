@@ -16,11 +16,11 @@ pagina "Apariencia" arriba && captura "g1-apariencia"; bajar; captura "g2-aparie
 tocar "Ver todos los temas" && { captura "g3-temas"; tocar "NepantlaBuz" && { sleep 2; captura "g4-tema-con-widget"; }; }
 pagina "Visualizador, video" arriba && { captura "g5-mientras-suena"; bajar; captura "g6-mientras-suena-abajo"; }
 pagina "Carpetas, artistas" arriba && { captura "g7-biblioteca"; bajar; captura "g8-biblioteca-abajo"; subir; tocar "Carpetas elegidas" && captura "g9-carpetas"; }
-pagina "Carpetas, artistas" arriba && { bajar; bajar; tocar "Analizar mi música" && { captura "h1-analizar"; bajar; captura "h2-analizar-abajo"; tocar "Corregir ritmo y tono" && captura "h3-corregir"; tocar "Canción número 1" && captura "h4-corregir-una"; }; }
+pagina "Carpetas, artistas" arriba && { bajar; bajar; tocar "Analizar mi música" && { captura "h1-analizar"; bajar; captura "h2-analizar-abajo"; tocar "Corregir ritmo y tono" && captura "h3-corregir"; tocar "Corregir" && captura "h4-corregir-una"; }; }
 pagina "Otros teléfonos" arriba && { captura "h5-juntos"; bajar; captura "h6-juntos-abajo"; }
 pagina "Guarda y restaura" abajo && { captura "h7-respaldo"; bajar; captura "h9-respaldo-abajo"; }
 pagina "De otras apps" abajo && captura "i1-extensiones"
-pagina "Nepantla 0." abajo && { captura "i2-acerca-de"; bajar 300; captura "i3-acerca-de-abajo"; tocar "Tecnologías" && captura "i4-tecnologias"; atras; tocar "Reportar un problema" && captura "i5-reportar"; }
+pagina "Nepantla 0." abajo && { captura "i2-acerca-de"; bajar 300; bajar 300; captura "i3-acerca-de-abajo"; tocar "Tecnologías" && { captura "i4-tecnologias"; atras; }; tocar "Reportar un problema" && captura "i5-reportar"; }
 
 # De noche: los botones sin elegir se tienen que ver
 adb shell cmd uimode night yes

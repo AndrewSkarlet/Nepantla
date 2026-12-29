@@ -129,7 +129,7 @@ internal fun PaginaTecnica() {
     when (abierta) {
         "bits" -> HojaConTitulo("Bits del motor", onCerrar = { abierta = null }, completa = true) { BitsDelMotor(perfil, salida.formato); Listo { abierta = null } }
         "frecuencia" -> HojaConTitulo("Frecuencia de muestreo", onCerrar = { abierta = null }, completa = true) { FrecuenciaDelMotor(); Listo { abierta = null } }
-        "remuestreador" -> HojaConTitulo("Remuestreador", "Cambia la frecuencia de la canción a la que pide la salida", onCerrar = { abierta = null }, completa = true) { Remuestreador(avanzado); Listo { abierta = null } }
+        "remuestreador" -> HojaConTitulo("Remuestreador", "Ajusta la frecuencia a la de tu salida", onCerrar = { abierta = null }, completa = true) { Remuestreador(avanzado); Listo { abierta = null } }
         "salida" -> HojaConTitulo("Salida de Android", onCerrar = { abierta = null }) { SalidaDelMotor(); Listo { abierta = null } }
     }
     if (avanzado) { FilasDelMotor(); MargenAntesDeSaturar() }
