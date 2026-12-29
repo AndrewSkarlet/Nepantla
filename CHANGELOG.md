@@ -7,6 +7,8 @@ Todas son betas de diciembre de 2026.
 ## 0.30.0
 
 - Con estrellas, solo las de 5 son favoritas. Las de 4 van en una lista nueva, Preferentes.
+- Temporizador: «Fin de la canción» sigue a la que escojas al controlar otro teléfono, y los minutos cuentan aunque el teléfono duerma.
+- Android 10: borrar varias canciones ya no se queda a medias.
 - En el modo oscuro ya se ven las opciones sin elegir.
 - Inicio: varias mezclas que se deslizan. Sonido pasa al medio de la barra.
 

@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 
@@ -39,9 +40,12 @@ fun rememberEliminador(onListo: () -> Unit = {}): (List<Cancion>) -> Unit {
         ).show()
     }
 
-    var cuantasPedidas by remember { mutableStateOf(0) }
-    // Android 10: las que faltan, desde la que pidió permiso
-    var faltan by remember { mutableStateOf<List<Cancion>>(emptyList()) }
+    // Guardadas: Android puede volver a crear la pantalla con su aviso encima (si la cerró por memoria, por ejemplo), y la respuesta llega a la nueva
+    var cuantasPedidas by rememberSaveable { mutableStateOf(0) }
+    // Android 10: las que faltan, desde la que pidió permiso. Solo sus ids: una lista larga de canciones no cabe en lo que Android guarda
+    var faltan by rememberSaveable { mutableStateOf(longArrayOf()) }
+    // La que ya tiene permiso. Si con él tampoco se deja borrar, no se vuelve a preguntar por ella sin fin
+    var permitida by rememberSaveable { mutableStateOf<Long?>(null) }
     var seguir by remember { mutableStateOf(false) }
     val lanzador = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         when {
@@ -49,24 +53,28 @@ fun rememberEliminador(onListo: () -> Unit = {}): (List<Cancion>) -> Unit {
             r.resultCode == Activity.RESULT_OK && faltan.isNotEmpty() -> seguir = true
             r.resultCode == Activity.RESULT_OK -> terminado(cuantasPedidas)
             // Dijo que no a una, con otras ya borradas
-            else -> { (cuantasPedidas - faltan.size).takeIf { faltan.isNotEmpty() && it > 0 }?.let(::terminado); faltan = emptyList() }
+            else -> { (cuantasPedidas - faltan.size).takeIf { faltan.isNotEmpty() && it > 0 }?.let(::terminado); faltan = longArrayOf() }
         }
     }
 
-    fun borrar(lista: List<Cancion>) {
-        faltan = lista
+    fun borrar(ids: LongArray) {
+        faltan = ids
         try {
             while (faltan.isNotEmpty()) {
-                context.contentResolver.delete(faltan.first().uri, null, null)
-                faltan = faltan.drop(1)
+                context.contentResolver.delete(UrisCanciones.de(faltan.first()), null, null)
+                faltan = faltan.copyOfRange(1, faltan.size)
             }
             terminado(cuantasPedidas)
         } catch (e: Exception) {
-            if (Build.VERSION.SDK_INT >= 29 && e is RecoverableSecurityException) {
+            if (Build.VERSION.SDK_INT >= 29 && e is RecoverableSecurityException && faltan.first() != permitida) {
+                permitida = faltan.first()
                 lanzador.launch(IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build())
             } else {
-                faltan = emptyList()
-                Toast.makeText(context, "No se pudieron eliminar los archivos", Toast.LENGTH_SHORT).show()
+                // Las de antes sí se borraron: la biblioteca tiene que enterarse
+                val borradas = cuantasPedidas - faltan.size
+                faltan = longArrayOf()
+                if (borradas > 0) terminado(borradas)
+                Toast.makeText(context, if (borradas > 0) "Las demás no se pudieron eliminar" else "No se pudieron eliminar los archivos", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -81,7 +89,8 @@ fun rememberEliminador(onListo: () -> Unit = {}): (List<Cancion>) -> Unit {
         ) {
             pendientes = null
             cuantasPedidas = lista.size
-            borrar(lista)
+            permitida = null
+            borrar(LongArray(lista.size) { lista[it].id })
         }
     }
 
@@ -104,7 +113,7 @@ fun rememberEliminador(onListo: () -> Unit = {}): (List<Cancion>) -> Unit {
                 try {
                     val pedido = MediaStore.createDeleteRequest(context.contentResolver, canciones.map { it.uri })
                     cuantasPedidas = canciones.size
-                    faltan = emptyList()
+                    faltan = longArrayOf()
                     lanzador.launch(IntentSenderRequest.Builder(pedido.intentSender).build())
                 } catch (e: Exception) {
                     Toast.makeText(context, "No se pudieron eliminar los archivos", Toast.LENGTH_SHORT).show()

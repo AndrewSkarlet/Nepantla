@@ -102,7 +102,9 @@ val NOVEDADES = listOf(
         "Tu foto lleva la misma forma que los artistas."
     ),
     "Nepantla 0.30.0 Beta" to listOf(
-        "Si puntúas con estrellas, solo las de 5 son favoritas. Las de 4 tienen su propia lista, Preferentes, debajo de Favoritas."
+        "Si puntúas con estrellas, solo las de 5 son favoritas. Las de 4 tienen su propia lista, Preferentes, debajo de Favoritas.",
+        "El temporizador ya no se quita ni pausa la música si controlas otro teléfono y escoges otro álbum, y cuenta también los minutos que el teléfono pasó dormido.",
+        "En Android 10, borrar varias canciones no se queda a medias si Android cierra la pantalla mientras pregunta."
     ),
     "Nepantla 0.29.0 Beta" to listOf(
         "Marca estaciones de radio como favoritas: van primero en el dial. También verás las que escuchaste hace poco.",
