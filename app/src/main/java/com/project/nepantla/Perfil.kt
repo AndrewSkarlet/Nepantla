@@ -156,7 +156,8 @@ fun PantallaPerfil(
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            EncabezadoBurbuja("Perfil", onAtras, Modifier.weight(1f))
+            BotonBurbuja(R.drawable.ic_back, "Atrás", onClick = onAtras)
+            Spacer(Modifier.weight(1f))
             BotonBurbuja(R.drawable.ic_share, "Compartir perfil") { compartiendo = true }
             BotonBurbuja(R.drawable.ic_edit, "Editar perfil") { editando = true }
         }

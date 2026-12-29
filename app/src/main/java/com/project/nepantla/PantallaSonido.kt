@@ -134,7 +134,7 @@ fun PantallaSonido() {
 internal fun PaginaConTitulo(titulo: String, onAtras: (() -> Unit)?, scroll: ScrollState = rememberScrollState(), contenido: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.fillMaxSize().verticalScroll(scroll).statusBarsPadding().padding(top = 24.dp, bottom = EspacioFinal)
 ) {
-    if (onAtras != null) EncabezadoBurbuja(titulo, onAtras, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    if (onAtras != null) EncabezadoDePagina(titulo, onAtras, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     else Text(titulo, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
     Spacer(Modifier.height(8.dp))
     Column(verticalArrangement = Arrangement.spacedBy(3.dp), content = contenido)

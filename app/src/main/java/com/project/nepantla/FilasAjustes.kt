@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.text.font.FontWeight
 import androidx.annotation.DrawableRes
@@ -88,6 +89,8 @@ fun FilaAjuste(
     @DrawableRes icono: Int? = null,
     // false: se ve atenuada y no responde
     habilitada: Boolean = true,
+    // Lo que borra, en rojo
+    peligro: Boolean = false,
     // Debajo del detalle
     insignia: (@Composable () -> Unit)? = null,
     final: (@Composable () -> Unit)? = null
@@ -107,7 +110,7 @@ fun FilaAjuste(
             Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(titulo, style = MaterialTheme.typography.bodyLarge)
+            Text(titulo, style = MaterialTheme.typography.bodyLarge, color = if (peligro) MaterialTheme.colorScheme.error else Color.Unspecified)
             detalle?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -127,10 +130,11 @@ fun FilaInterruptor(
     activo: Boolean,
     @DrawableRes icono: Int? = null,
     insignia: (@Composable () -> Unit)? = null,
+    habilitada: Boolean = true,
     onCambio: (Boolean) -> Unit
 ) {
     // Toda la fila prende y apaga (como en Filtros de Biblioteca); el interruptor solo lo muestra
-    FilaAjuste(titulo, detalle, icono = icono, insignia = insignia, onClick = { onCambio(!activo) }) {
+    FilaAjuste(titulo, detalle, icono = icono, insignia = insignia, habilitada = habilitada, onClick = { onCambio(!activo) }) {
         Interruptor(activo, null)
     }
 }
@@ -183,4 +187,11 @@ fun ValorEnPastilla(texto: String) {
     ) {
         Text(texto, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
     }
+}
+
+// Lo que tiene puesto una fila que abre otra cosa
+@Composable
+internal fun ValorYFlecha(valor: String?) = Row(verticalAlignment = Alignment.CenterVertically) {
+    valor?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 6.dp)) }
+    Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }

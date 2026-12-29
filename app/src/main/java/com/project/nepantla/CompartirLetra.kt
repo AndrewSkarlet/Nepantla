@@ -283,7 +283,7 @@ fun PantallaCompartirLetra(cancion: Cancion, onCerrar: () -> Unit) = PantallaCom
     val letra by produceState<Letra?>(null, cancion.id) { value = letraRecordada(cancion.id) ?: buscarLetra(context, cancion) ?: Letra(emptyList(), false) }
     val lineas = remember(letra) { letra?.let(::lineasParaCompartir) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        EncabezadoBurbuja("Compartir la letra", cerrar, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        EncabezadoDePagina("Compartir la letra", cerrar, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         when {
             lineas == null -> Aviso("Buscando la letra…")
             lineas.isEmpty() -> Aviso("No se encontró la letra de esta canción")

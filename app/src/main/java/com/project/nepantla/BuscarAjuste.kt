@@ -27,30 +27,33 @@ internal val AJUSTES_BUSCABLES: List<AjusteBuscable> = listOf(
     a(SeccionAjustes.PERFIL, "Perfil", "Tu nombre, tu foto y lo que más escuchas", "cuenta usuario avatar estadisticas"),
     a(SeccionAjustes.APARIENCIA, "Negro AMOLED", "El fondo del modo oscuro, negro puro", "oscuro noche pantalla oled"),
     a(SeccionAjustes.APARIENCIA, "Portada de fondo", "La portada de lo que suena, detrás de toda la app", "caratula difuminada fondo"),
+    a(SeccionAjustes.APARIENCIA, "Luz", "De día, de noche o lo que diga el teléfono", "tema claro oscuro modo automatico"),
     a(SeccionAjustes.APARIENCIA, "Color", "Los colores de la portada, los del teléfono o uno tuyo", "tema material you acento claro oscuro"),
     a(SeccionAjustes.APARIENCIA, "Letra", "El tipo de letra de la app", "fuente tipografia"),
     a(SeccionAjustes.APARIENCIA, "Portada ligera", "Para teléfonos modestos", "rendimiento lento desenfoque"),
     a(SeccionAjustes.APARIENCIA, "Animaciones", "Apágalas para ahorrar batería", "movimiento bateria"),
-    a(SeccionAjustes.APARIENCIA, "Permitir portadas animadas", "El cover.mp4 de tus álbumes", "video caratula"),
+    a(SeccionAjustes.COMPORTAMIENTO, "Permitir portadas animadas", "El cover.mp4 de tus álbumes", "video caratula"),
     a(SeccionAjustes.APARIENCIA, "Mostrar al ajolote", "La mascota en Ajustes y Biblioteca", "mascota"),
     a(SeccionAjustes.TEMAS, "Temas", "Hechos por ti o por otros", "neptema apariencia css"),
     a(SeccionAjustes.COMPORTAMIENTO, "Vibrar con la música", "El teléfono vibra con los graves", "vibracion haptica"),
-    a(SeccionAjustes.BIBLIOTECA, "Carpetas de música", "De dónde sale tu biblioteca", "directorio ruta sd"),
-    a(SeccionAjustes.BIBLIOTECA, "Solo estas carpetas", "Esconde lo que está fuera de ellas", "excluir ocultar whatsapp"),
-    a(SeccionAjustes.BIBLIOTECA, "Omitir grabaciones", "Sin las de la grabadora ni las de llamadas", "excluir ocultar llamadas"),
+    a(SeccionAjustes.CARPETAS, "Agregar carpeta", "De dónde sale tu biblioteca", "directorio ruta sd"),
+    a(SeccionAjustes.CARPETAS, "Solo estas carpetas", "Esconde lo que está fuera de ellas", "excluir ocultar whatsapp"),
+    a(SeccionAjustes.CARPETAS, "Omitir grabaciones", "Sin las de la grabadora ni las de llamadas", "excluir ocultar llamadas"),
     a(SeccionAjustes.BIBLIOTECA, "Preferir la imagen de la carpeta", "Antes que la que trae cada canción", "portada caratula cover folder incrustada"),
     a(SeccionAjustes.BIBLIOTECA, "Portadas como foto de artista", "Para los que no tienen foto", "imagen artista"),
     a(SeccionAjustes.BIBLIOTECA, "Completar con MusicBrainz", "Identifica a tus artistas", "internet datos artista"),
     a(SeccionAjustes.BIBLIOTECA, "Fotos y descripciones", "De tus artistas y álbumes, de internet", "imagen wikipedia biografia portadas"),
     a(SeccionAjustes.PUNTUAR, "Puntuar canciones", "Con favoritas, «Me gusta» o estrellas", "calificar rating favoritas corazon"),
+    a(SeccionAjustes.BIBLIOTECA, "Reconstruir biblioteca", "Vuelve a leer todo desde cero", "borrar etiquetas arreglar"),
     a(SeccionAjustes.ANALIZADOR, "Analizar mi música", "Archivos dañados, ritmo y tono", "bpm tonalidad cuiclatl revisar"),
     a(SeccionAjustes.CONECTAR, "Juntos", "Otros teléfonos y modo fiesta", "red wifi compartir conectar control remoto codigo qr"),
     a(SeccionAjustes.RESPALDO, "Guardar un respaldo", "Tus listas, favoritas y ajustes en un archivo", "copia seguridad exportar nep"),
     a(SeccionAjustes.RESPALDO, "Restaurar un respaldo", "De un archivo .nep", "copia seguridad importar nep"),
     a(SeccionAjustes.RESPALDO, "Respaldo automático", "Cada día, cada semana o cada mes", "copia seguridad programar solo nep"),
-    a(SeccionAjustes.EXTENSIONES, "Visualizadores", "Lo que se mueve con la música", "ondas espectro vu"),
-    a(SeccionAjustes.EXTENSIONES, "Video en el reproductor", "Si la canción tiene uno al lado", "clip musical"),
-    a(SeccionAjustes.ACERCA, "Opciones avanzadas", "Más detalles técnicos y los temas", "experto simple"),
+    a(SeccionAjustes.COMPORTAMIENTO, "Visualizador", "Lo que se mueve con la música", "ondas espectro vu"),
+    a(SeccionAjustes.EXTENSIONES, "Extensiones", "De otras apps", "plugin complemento descargar"),
+    a(SeccionAjustes.COMPORTAMIENTO, "Video en el reproductor", "Si la canción tiene uno al lado", "clip musical"),
+    a(SeccionAjustes.ACERCA, "Opciones avanzadas", "Más detalles técnicos", "experto simple"),
     a(SeccionAjustes.NOVEDADES, "Novedades", "Lo nuevo y lo corregido", "version cambios actualizacion"),
     a(SeccionAjustes.REPORTAR, "Reportar un problema", "Cuéntanos qué falló", "error falla informe ayuda"),
     a(SeccionAjustes.PRIVACIDAD, "Política de privacidad", "Qué se guarda y qué sale de tu teléfono", "datos permisos"),
@@ -75,10 +78,10 @@ internal val AJUSTES_BUSCABLES: List<AjusteBuscable> = listOf(
 )
 
 // Todas las palabras tienen que estar. Primero las que lo llevan en el título
-internal fun buscarAjustes(consulta: String, avanzado: Boolean): List<AjusteBuscable> {
+internal fun buscarAjustes(consulta: String): List<AjusteBuscable> {
     val pedidas = Normalizacion.normalizar(consulta).split(' ').filter { it.isNotEmpty() }
     if (pedidas.isEmpty()) return emptyList()
-    return AJUSTES_BUSCABLES.filter { avanzado || it.seccion?.soloAvanzado != true }.mapNotNull { x ->
+    return AJUSTES_BUSCABLES.mapNotNull { x ->
         val titulo = Normalizacion.normalizar(x.titulo)
         val todo = "$titulo ${Normalizacion.normalizar(x.detalle)} ${x.palabras} ${Normalizacion.normalizar(x.lugar)}"
         // Desde el inicio de una palabra: «eq» no es «bosque»
@@ -92,8 +95,8 @@ internal fun buscarAjustes(consulta: String, avanzado: Boolean): List<AjusteBusc
 }
 
 @Composable
-internal fun ResultadosDeAjustes(consulta: String, avanzado: Boolean, onSeccion: (SeccionAjustes) -> Unit) {
-    val encontrados = remember(consulta, avanzado) { buscarAjustes(consulta, avanzado) }
+internal fun ResultadosDeAjustes(consulta: String, onSeccion: (SeccionAjustes) -> Unit) {
+    val encontrados = remember(consulta) { buscarAjustes(consulta) }
     Column {
         encontrados.groupBy { it.lugar }.forEach { (lugar, grupo) ->
             SeccionDeFilas(lugar) {

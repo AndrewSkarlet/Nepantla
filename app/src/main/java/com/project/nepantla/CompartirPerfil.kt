@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.annotation.DrawableRes
 import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -81,8 +82,9 @@ import kotlinx.coroutines.withContext
 // Se escoge qué enseñar. Como con la letra, lo de arriba es la misma imagen que se guarda, y nada sale del teléfono hasta que la
 // persona elige con qué compartirla.
 
-enum class ParteDelPerfil(val titulo: String) {
-    NOMBRE("Nombre y foto"), CIFRAS("Cifras"), CANCIONES("Canciones"), ARTISTAS("Artistas"), ALBUMES("Álbumes"), BIBLIOTECA("Tu biblioteca")
+enum class ParteDelPerfil(val titulo: String, @param:DrawableRes val icono: Int) {
+    NOMBRE("Nombre y foto", R.drawable.ic_artist), CIFRAS("Cifras", R.drawable.ic_stats), CANCIONES("Canciones", R.drawable.ic_nota),
+    ARTISTAS("Artistas", R.drawable.ic_favorite), ALBUMES("Álbumes", R.drawable.ic_album), BIBLIOTECA("Tu biblioteca", R.drawable.ic_folder)
 }
 
 // Lo que se puede enseñar, ya en palabras. Una parte sin nada que decir no se ofrece
@@ -289,7 +291,7 @@ internal fun PantallaCompartirPerfil(p: PerfilParaImagen, onCerrar: () -> Unit) 
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        EncabezadoBurbuja("Compartir perfil", cerrar, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        EncabezadoDePagina("Compartir perfil", cerrar, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                 Canvas(
@@ -303,12 +305,13 @@ internal fun PantallaCompartirPerfil(p: PerfilParaImagen, onCerrar: () -> Unit) 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         fila.forEach { q ->
                             FilterChip(
-                                q in puestas, { puestas = conParte(puestas, q) }, { Text(q.titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.weight(1f),
-                                shape = RoundedCornerShape(if (q in puestas) 20.dp else 12.dp)
+                                q in puestas, { puestas = conParte(puestas, q) }, { Text(q.titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.weight(1f).height(44.dp),
+                                leadingIcon = { Icon(painterResource(q.icono), null, Modifier.size(20.dp)) }, shape = RoundedCornerShape(if (q in puestas) 22.dp else 12.dp)
                             )
                         }
                     }
                 }
+                Text("Forma", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleSmall, color = c.primary)
                 GrupoConectado(listOf("Historia", "Cuadrada"), if (forma == FormaDeImagen.CUADRADA) 1 else 0, { forma = if (it == 1) FormaDeImagen.CUADRADA else FormaDeImagen.HISTORIA }, fondoSinElegir = colorTarjeta())
                 MuestrasDeFondo(fondo, acento) { fondo = it }
             }

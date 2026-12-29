@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -123,7 +124,7 @@ internal fun EncabezadoConAtras(titulo: String, onAtras: (() -> Unit)?, derecha:
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            // Con atrás, a la misma altura y con la misma burbuja que las páginas de Ajustes
+            // Con atrás, a la misma altura y con la misma flecha que las páginas de Ajustes
             .padding(
                 start = if (onAtras != null) 16.dp else 20.dp,
                 end = 16.dp,
@@ -132,8 +133,7 @@ internal fun EncabezadoConAtras(titulo: String, onAtras: (() -> Unit)?, derecha:
             )
     ) {
         if (onAtras != null) {
-            BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
-            Spacer(Modifier.width(14.dp))
+            Box(Modifier.offset(x = (-8).dp)) { IconoDeEncabezado(R.drawable.ic_back, "Atrás", onClick = onAtras) }
         }
         Text(
             titulo,

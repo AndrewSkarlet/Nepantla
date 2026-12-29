@@ -8,11 +8,11 @@ import org.junit.Test
 
 // El inicio de Ajustes (interfaz 0.29.0: lo del audio pasó a la pestaña Sonido)
 class SeccionesAjustesTest {
-    private fun grupos(avanzado: Boolean, depuracion: Boolean = false) = gruposDeAjustes(avanzado, depuracion)
+    private fun grupos(depuracion: Boolean = false) = gruposDeAjustes(depuracion)
 
     @Test
     fun muestraLasSeccionesDelDiseño() {
-        val g = grupos(avanzado = false)
+        val g = grupos()
         assertEquals(listOf("", "Tu app", "Nepantla"), g.map { it.first })
         assertEquals(listOf(SeccionAjustes.PERFIL), g[0].second)
         assertEquals(
@@ -23,20 +23,25 @@ class SeccionesAjustesTest {
     }
 
     @Test
-    fun lasOpcionesAvanzadasSoloAgreganTemas() {
-        val simple = grupos(avanzado = false).flatMap { it.second }
-        assertEquals(listOf(SeccionAjustes.TEMAS), grupos(avanzado = true).flatMap { it.second } - simple.toSet())
+    fun elUltimoRespaldoSeCuentaPorFecha() {
+        val mx = java.util.TimeZone.getTimeZone("GMT-6")
+        val anoche = java.util.GregorianCalendar(mx).apply { set(2026, 11, 28, 23, 30, 0) }.timeInMillis
+        val h = 3_600_000L
+        assertEquals("hoy", haceCuantosDias(anoche, anoche + h / 4, mx))
+        assertEquals("ayer", haceCuantosDias(anoche, anoche + h, mx))
+        assertEquals("hace 3 días", haceCuantosDias(anoche, anoche + 72 * h, mx))
+        assertEquals("hoy", haceCuantosDias(anoche, anoche - 72 * h, mx)) // reloj atrasado
     }
 
     @Test
     fun depuracionSoloSiSeActivo() {
-        assertFalse(SeccionAjustes.DEPURACION in grupos(true).flatMap { it.second })
-        assertTrue(SeccionAjustes.DEPURACION in grupos(false, depuracion = true).flatMap { it.second })
+        assertFalse(SeccionAjustes.DEPURACION in grupos().flatMap { it.second })
+        assertTrue(SeccionAjustes.DEPURACION in grupos(depuracion = true).flatMap { it.second })
     }
 
     @Test
     fun cadaPaginaSeAlcanzaDesdeElInicio() {
-        val inicio = grupos(avanzado = true, depuracion = true).flatMap { it.second }.toSet()
+        val inicio = grupos(depuracion = true).flatMap { it.second }.toSet()
         SeccionAjustes.entries.forEach { s -> assertTrue("$s", s in inicio || s.padre in inicio) }
         assertNull(SeccionAjustes.BIBLIOTECA.padre)
         assertTrue(SeccionAjustes.ANALIZADOR.nivel > SeccionAjustes.BIBLIOTECA.nivel) // atrás desliza al revés

@@ -45,7 +45,6 @@ import kotlin.math.roundToInt
 internal fun AjustesExtensiones() {
     val context = LocalContext.current
     val alcance = rememberCoroutineScope()
-    val elegirImagen = rememberSelectorDeImagen()
     var porAceptar by remember { mutableStateOf<ExtensionExterna?>(null) }
     // Al volver a la app: se pudo instalar o quitar una
     var externas by remember { mutableStateOf<List<ExtensionExterna>?>(null) }
@@ -54,33 +53,9 @@ internal fun AjustesExtensiones() {
         onStopOrDispose { busca.cancel() }
     }
 
-    SeccionDeFilas("Visualizadores") {
-        Visualizador.entries.forEach { v ->
-            fila(v.clave) { FilaInterruptor(v.titulo, v.detalle, Extensiones.encendida(v), icono = v.icono, insignia = { Insignia(true) }) { Extensiones.cambiar(v, it) } }
-        }
-    }
-    if (Extensiones.encendida(Visualizador.IMAGEN)) SeccionDeFilas("Tu imagen") { opcionesDeImagen(context, elegirImagen) }
-    if (Extensiones.visualizadores.isNotEmpty()) SeccionDeFilas("Todos los visualizadores") { opcionesDeTodos() }
-    TarjetaFuncion("Cómo se ven") {
-        Parrafo("En el reproductor, toca los tres puntos y luego «Visualizador». Desliza a los lados para cambiar entre los que tengas encendidos.")
-        Parrafo("Solo miran la música: no cambian cómo suena. La pantalla se queda encendida mientras uno está abierto, así que gastan más batería.")
-    }
-    val permisoDeVideo = rememberPermisoDeVideo()
-    SeccionDeFilas("Videos musicales") {
-        fila("video") {
-            FilaInterruptor("Video en el reproductor", "Si junto a la canción hay un video con su mismo nombre, se ve mientras suena", PreferenciasVisuales.videoCancion, icono = R.drawable.ic_movie) {
-                PreferenciasVisuales.cambiarVideoCancion(it)
-            }
-        }
-        if (PreferenciasVisuales.videoCancion && permisoDeVideo != null) fila("permisoVideo") {
-            FilaAjuste("Permitir ver los videos", "Android lo pide aparte. Sin él se ven los de las carpetas elegidas", icono = R.drawable.ic_shield, onClick = permisoDeVideo) {
-                Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
     externas?.let { lista ->
-        SeccionDeFilas("De otras apps") {
-            if (lista.isEmpty()) fila("ninguna") { FilaAjuste("No tienes ninguna instalada", "Son apps aparte. Al instalar una, aparece aquí") }
+        GrupoDeFilas {
+            if (lista.isEmpty()) fila("ninguna") { FilaAjuste("No tienes ninguna instalada", "Son apps aparte. Al instalar una, aparece aquí, apagada", icono = R.drawable.ic_grid) }
             lista.forEach { e ->
                 fila(e.componente) {
                     val confianza = Extensiones.confianza(e)
@@ -98,7 +73,7 @@ internal fun AjustesExtensiones() {
                 }
             }
         }
-        TarjetaFuncion("Las de otras apps") {
+        TarjetaFuncion("Antes de activar una") {
             Parrafo("Están apagadas hasta que las actives. Con una activada, tócala para abrirla; el interruptor la apaga.")
             Parrafo("«De Nepantla» sale solo en las que llevan la misma firma que esta app, que nadie más puede poner. Las demás son «De terceros», aunque su nombre diga otra cosa.")
             Parrafo("Las de terceros las hace otra gente. Nepantla no las revisa ni responde por lo que hagan: instalarlas y usarlas es responsabilidad tuya.")

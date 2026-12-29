@@ -386,11 +386,12 @@ fun GrupoConectado(
 
 // Encabezado de página con la burbuja de atrás y el título grande (Inicio › Ver todo, Audiolibros, Perfil)
 @Composable
-fun EncabezadoBurbuja(titulo: String, onAtras: () -> Unit, modifier: Modifier = Modifier, unaLinea: Boolean = true) {
+fun EncabezadoDePagina(titulo: String, onAtras: () -> Unit, modifier: Modifier = Modifier, atras: String = "Atrás", derecha: @Composable RowScope.() -> Unit = {}) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
-        BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
-        Spacer(Modifier.width(14.dp))
-        Text(titulo, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = if (unaLinea) 1 else Int.MAX_VALUE)
+        // La flecha sola, sin burbuja (rediseño, interfaz 0.35.0). Corrida: así su dibujo queda en el margen, y no su espacio para el dedo
+        Box(Modifier.offset(x = (-8).dp)) { IconoDeEncabezado(R.drawable.ic_back, atras, onClick = onAtras) }
+        Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        derecha()
     }
 }
 

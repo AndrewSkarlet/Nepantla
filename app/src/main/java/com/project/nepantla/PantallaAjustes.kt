@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.key
 import com.project.nepantla.artistas.fichas.AvisoDescarga
 import kotlinx.coroutines.delay
@@ -104,29 +106,30 @@ import kotlin.math.sin
 
 // ---------- Ajustes ----------
 //
-// Inicio con las secciones del diseño y una página por función; «atrás» regresa a la de la que salió. Simple esconde lo
-// que casi nadie necesita (Temas, y los detalles técnicos de Sonido); «Opciones avanzadas» lo muestra todo.
+// Inicio con las secciones del diseño y una página por función; «atrás» regresa a la de la que salió. «Opciones
+// avanzadas» muestra lo técnico de Sonido, que casi nadie necesita.
 // Lo del audio vive en la pestaña Sonido (PantallaSonido.kt) desde la interfaz 0.29.0.
 
 private const val GRUPO_NEPANTLA = "Nepantla"
 
 internal enum class SeccionAjustes(
     val titulo: String, val subtitulo: String, @param:DrawableRes val icono: Int, val grupo: String?,
-    val soloAvanzado: Boolean = false, val padre: SeccionAjustes? = null
+    val padre: SeccionAjustes? = null
 ) {
     PERFIL("Perfil", "Tu nombre, foto y dispositivos", R.drawable.ic_artist, ""),
-    APARIENCIA("Apariencia", "Color, tema y portada", R.drawable.ic_grid, "Tu app"),
-    COMPORTAMIENTO("Mientras suena", "Vibrar con la música", R.drawable.ic_vibration, "Tu app"),
-    BIBLIOTECA("Biblioteca", "Carpetas y artistas", R.drawable.ic_album, "Tu app"),
-    CONECTAR("Juntos", "Otros teléfonos y modo fiesta", R.drawable.ic_conectar, "Tu app"),
+    APARIENCIA("Apariencia", "Luz, tema y color", R.drawable.ic_palette, "Tu app"),
+    COMPORTAMIENTO("Mientras suena", "Visualizador, video y vibración", R.drawable.ic_waveform, "Tu app"),
+    BIBLIOTECA("Biblioteca", "Carpetas, artistas y análisis", R.drawable.ic_folder, "Tu app"),
+    CONECTAR("Juntos", "Otros teléfonos y modo fiesta", R.drawable.ic_smartphone, "Tu app"),
     RESPALDO("Respaldo", "Guarda y restaura lo tuyo", R.drawable.ic_file_download, "Tu app"),
-    EXTENSIONES("Extensiones", "Visualizadores y otras apps", R.drawable.ic_sparkle, "Tu app"),
-    TEMAS("Temas", "Hechos por ti o por otros", R.drawable.ic_palette, "Tu app", soloAvanzado = true),
+    EXTENSIONES("Extensiones", "De otras apps", R.drawable.ic_add, "Tu app"),
     ACERCA("Acerca de", "Versiones, ayuda y créditos", R.drawable.ic_info, GRUPO_NEPANTLA),
     // Solo se ve si se activó (Depuracion.kt)
     DEPURACION("Nepantla Depuración", "El motor en vivo, consola y grabación", R.drawable.ic_stats, GRUPO_NEPANTLA),
 
     // Páginas dentro de otra
+    TEMAS("Temas", "Hechos por ti o por otros", R.drawable.ic_palette, null, padre = APARIENCIA),
+    CARPETAS("Carpetas elegidas", "De dónde sale tu música", R.drawable.ic_folder, null, padre = BIBLIOTECA),
     PUNTUAR("Puntuar canciones", "Con favoritas, «Me gusta» o estrellas", R.drawable.ic_estrella, null, padre = BIBLIOTECA),
     ANALIZADOR("Analizar mi música", "Archivos dañados, ritmo y tono", R.drawable.ic_analyze, null, padre = BIBLIOTECA),
     NOVEDADES("Novedades", "Lo nuevo y lo corregido", R.drawable.ic_sparkle, null, padre = ACERCA),
@@ -141,9 +144,9 @@ internal enum class SeccionAjustes(
 }
 
 // Lo que se ve en el inicio, en orden: título del grupo (vacío: sin título) y sus filas
-internal fun gruposDeAjustes(avanzado: Boolean, depuracion: Boolean): List<Pair<String, List<SeccionAjustes>>> =
+internal fun gruposDeAjustes(depuracion: Boolean): List<Pair<String, List<SeccionAjustes>>> =
     SeccionAjustes.entries
-        .filter { it.grupo != null && (avanzado || !it.soloAvanzado) && (depuracion || it != SeccionAjustes.DEPURACION) }
+        .filter { it.grupo != null && (depuracion || it != SeccionAjustes.DEPURACION) }
         .groupBy { it.grupo!! }.toList()
 
 @Composable
@@ -186,26 +189,30 @@ fun PantallaAjustes(
                 .statusBarsPadding()
                 .padding(top = 24.dp, bottom = EspacioFinal)
         ) {
-            if (seccion != null || !buscando) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = if (seccion == null) 20.dp else 16.dp, vertical = 8.dp)) {
-                if (seccion != null) {
-                    BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Volver a ${seccion.padre?.titulo ?: "Ajustes"}") { abierta = seccion.padre }
-                    Spacer(Modifier.width(14.dp))
+            val pedidoDeTema = remember { mutableStateOf<PedidoDeTema?>(null) }
+            when {
+                seccion != null -> EncabezadoDePagina(seccion.titulo, { abierta = seccion.padre }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), "Volver a ${seccion.padre?.titulo ?: "Ajustes"}") {
+                    if (seccion == SeccionAjustes.TEMAS) {
+                        IconoDeEncabezado(R.drawable.ic_folder, "Abrir un tema") { pedidoDeTema.value = PedidoDeTema.ABRIR }
+                        IconoDeEncabezado(R.drawable.ic_add, "Crear un tema") { pedidoDeTema.value = PedidoDeTema.CREAR }
+                    }
                 }
-                Text(
-                    seccion?.titulo ?: "Ajustes",
-                    style = if (seccion == null) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                // El campo solo mientras se busca, como en Biblioteca
+                buscando -> BarraBusqueda(consulta, { consulta = it }, true, onActivar = {}, onCancelar = dejarDeBuscar, indicacion = "Busca un ajuste")
+                else -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
+                    Text("Ajustes", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                    IconoDeEncabezado(R.drawable.ic_search, "Buscar un ajuste") { buscando = true }
+                }
             }
-            if (seccion == null) BarraBusqueda(consulta, { consulta = it }, buscando, onActivar = { buscando = true }, onCancelar = dejarDeBuscar, indicacion = "Busca un ajuste")
             Spacer(Modifier.height(8.dp))
             // Cada página: secciones de filas agrupadas (FilasAjustes.kt)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 when (seccion) {
-                    null -> if (buscando) ResultadosDeAjustes(consulta, AjustesAudio.modoAudio == ModoAudio.AVANZADO) { foco.clearFocus(); abierta = it } else InicioDeAjustes { abierta = it }
+                    null -> if (buscando) ResultadosDeAjustes(consulta) { foco.clearFocus(); abierta = it } else InicioDeAjustes { abierta = it }
                     SeccionAjustes.CONECTAR -> AjustesConectar()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia { abierta = SeccionAjustes.TEMAS }
-                    SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones, colecciones, onPuntuar = { abierta = SeccionAjustes.PUNTUAR }) { abierta = SeccionAjustes.ANALIZADOR }
+                    SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones, colecciones) { abierta = it }
+                    SeccionAjustes.CARPETAS -> AjustesCarpetas()
                     SeccionAjustes.PUNTUAR -> AjustesPuntuar(colecciones)
                     SeccionAjustes.COMPORTAMIENTO -> AjustesComportamiento()
                     SeccionAjustes.RESPALDO -> AjustesRespaldo()
@@ -217,7 +224,7 @@ fun PantallaAjustes(
                     SeccionAjustes.PRIVACIDAD -> AjustesPrivacidad()
                     SeccionAjustes.CODIGO -> AjustesCodigoFuente()
                     SeccionAjustes.LICENCIAS -> AjustesLicencias()
-                    SeccionAjustes.TEMAS -> AjustesTemas()
+                    SeccionAjustes.TEMAS -> AjustesTemas(pedidoDeTema)
                     SeccionAjustes.EXTENSIONES -> AjustesExtensiones()
                     SeccionAjustes.DEPURACION -> AjustesDepuracion { abierta = null }
                     SeccionAjustes.PERFIL -> {}
@@ -232,12 +239,13 @@ private fun InicioDeAjustes(onAbrir: (SeccionAjustes) -> Unit) {
     val context = LocalContext.current
     val avanzado = AjustesAudio.modoAudio == ModoAudio.AVANZADO
     var preguntando by remember { mutableStateOf(false) }
-    gruposDeAjustes(avanzado, Depuracion.activa).forEach { (grupo, secciones) ->
+    val subtitulos = subtitulosDeAjustes()
+    gruposDeAjustes(Depuracion.activa).forEach { (grupo, secciones) ->
         if (grupo.isNotEmpty()) TituloSeccion(grupo)
         if (grupo == GRUPO_NEPANTLA) GrupoDeFilas {
             fila("avanzadas") {
                 // Avanzado es también el modo de salida Avanzado. Al apagarlo se conserva lo elegido
-                FilaInterruptor("Opciones avanzadas", "Para toda la app: muestra más detalles técnicos y los temas", avanzado, icono = R.drawable.ic_tune) {
+                FilaInterruptor("Opciones avanzadas", "Para toda la app: muestra más detalles técnicos", avanzado, icono = R.drawable.ic_tune) {
                     if (!it) AjustesAudio.cambiarModoAudio(AjustesAudio.modoAlSalirDeAvanzado())
                     else if (PreferenciasVisuales.aceptoAvanzado) AjustesAudio.cambiarModoAudio(ModoAudio.AVANZADO)
                     else preguntando = true
@@ -246,7 +254,7 @@ private fun InicioDeAjustes(onAbrir: (SeccionAjustes) -> Unit) {
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             secciones.forEachIndexed { i, s ->
-                key(s) { TarjetaSeccion(s, if (s == SeccionAjustes.PERFIL) PerfilUsuario.nombre else s.subtitulo, i, secciones.size) { onAbrir(s) } }
+                key(s) { TarjetaSeccion(s, subtitulos[s] ?: s.subtitulo, i, secciones.size) { onAbrir(s) } }
             }
         }
     }
@@ -258,6 +266,37 @@ private fun InicioDeAjustes(onAbrir: (SeccionAjustes) -> Unit) {
         PreferenciasVisuales.aceptarAvanzado(context)
         AjustesAudio.cambiarModoAudio(ModoAudio.AVANZADO)
     }
+}
+
+// Lo que cada una tiene puesto ahora. La que no esté aquí lleva su subtítulo de siempre
+@Composable
+private fun subtitulosDeAjustes(): Map<SeccionAjustes, String> {
+    val context = LocalContext.current
+    val datos by produceState<Triple<Long, Long?, Int>?>(null) {
+        value = withContext(Dispatchers.IO) {
+            Triple(
+                Historial.delMes(context, Historial.mes()).values.sumOf { it.segundos } / 60, RespaldoAutomatico.ultimo(context),
+                Extensiones.externas(context).count { Extensiones.confianza(it) == Confianza.ACEPTADA }
+            )
+        }
+    }
+    return buildMap {
+        put(SeccionAjustes.APARIENCIA, "${modoEnUso().titulo} · ${TemasUsuario.elegido?.nombre ?: SIN_TEMA}")
+        put(SeccionAjustes.ACERCA, "Nepantla ${BuildConfig.VERSION_NAME}")
+        datos?.let { (minutos, ultimo, activas) ->
+            if (minutos > 0) put(SeccionAjustes.PERFIL, if (minutos == 1L) "1 minuto este mes" else "$minutos minutos este mes")
+            if (ultimo != null) put(SeccionAjustes.RESPALDO, "El último automático, ${haceCuantosDias(ultimo, System.currentTimeMillis())}")
+            if (activas > 0) put(SeccionAjustes.EXTENSIONES, "$activas de otras apps")
+        }
+    }
+}
+
+// Por fecha y no por horas: lo de anoche es «ayer» aunque hayan pasado ocho
+internal fun haceCuantosDias(momento: Long, ahora: Long, zona: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+    fun dia(ms: Long) = Math.floorDiv(ms + zona.getOffset(ms), 86_400_000L)
+    val dias = dia(ahora) - dia(momento)
+    // Con el reloj atrasado saldría negativo
+    return if (dias <= 0) "hoy" else if (dias == 1L) "ayer" else "hace $dias días"
 }
 
 @Composable
@@ -282,10 +321,10 @@ private fun TarjetaSeccion(s: SeccionAjustes, subtitulo: String, i: Int, total: 
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         // La foto, como en el saludo
-        if (s == SeccionAjustes.PERFIL) AvatarPerfil(44.dp) else IconoEnContenedor(s.icono, redondo = i % 2 == 1)
+        if (s == SeccionAjustes.PERFIL) AvatarPerfil(56.dp) else IconoEnContenedor(s.icono)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(s.titulo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(if (s == SeccionAjustes.PERFIL) PerfilUsuario.nombre else s.titulo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(subtitulo, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -316,8 +355,7 @@ internal fun AjustesSalidas() {
 
 // ---------- Biblioteca → Artistas ----------
 //
-// Tres opciones INDEPENDIENTES:
-//  · portadas de álbumes como imagen de artista: todo local, funciona sin Internet;
+// Dos opciones INDEPENDIENTES (las portadas como foto de artista, que no usan internet, van en «Tu gusto»):
 //  · enriquecer con MusicBrainz: servicio externo opcional (apagado de fábrica);
 //  · fotos y descripciones: de internet, opcional (apagado de fábrica). FichasInternet.kt
 @Composable
@@ -337,15 +375,7 @@ internal fun AjustesDeArtistas(canciones: List<Cancion>) {
 
     val filasMb = if (mb) filasDeMusicBrainz(artistas) else null
 
-    SeccionDeFilas("Artistas") {
-        fila("portadas") {
-            FilaInterruptor(
-                "Portadas como foto de artista",
-                "Si un artista no tiene imagen propia, se usa la portada de uno de sus álbumes. Funciona sin Internet. La imagen que tú elijas siempre tiene prioridad",
-                AjustesArtistas.usarPortadasDeAlbum,
-                icono = R.drawable.ic_artist
-            ) { AjustesArtistas.cambiarPortadasDeAlbum(it) }
-        }
+    SeccionDeFilas("Desde internet") {
         fila("musicbrainz") {
             FilaInterruptor(
                 "Completar con MusicBrainz",

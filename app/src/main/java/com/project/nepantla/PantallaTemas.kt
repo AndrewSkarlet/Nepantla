@@ -1,5 +1,8 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.LaunchedEffect
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,8 +30,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,8 +60,11 @@ import kotlinx.coroutines.launch
 
 private const val TEMA_NUEVO = "tema { version: 1; nombre: \"Mi tema\"; }\ncolor { acento: #FFB951; }\nnoche { fondo: #15110C; tarjetas: #2B241C; texto: #F0E0CF; }\n"
 
+// Los botones de arriba de la página, que dibuja PantallaAjustes
+internal enum class PedidoDeTema { ABRIR, CREAR }
+
 @Composable
-internal fun AjustesTemas() {
+internal fun AjustesTemas(pedido: MutableState<PedidoDeTema?>) {
     val context = LocalContext.current
     val alcance = rememberCoroutineScope()
     // Lo que se edita es su texto: así los controles y el código son lo mismo, y cerrar la hoja sin querer no lo pierde
@@ -72,7 +76,6 @@ internal fun AjustesTemas() {
     var abierto by remember { mutableStateOf<LecturaTema.Bien?>(null) }
     var porExportar by remember { mutableStateOf<TemaPropio?>(null) }
     fun avisar(t: String) = Toast.makeText(context, t, Toast.LENGTH_LONG).show()
-    fun poner(t: TemaPropio?) { if (t?.clave != TemasUsuario.elegido?.clave) CambioDeTema.con(context) { TemasUsuario.elegir(t) } }
     fun editar(texto: String, clave: String?) { borrador = texto; claveAntes = clave; editando = true }
 
     val abrir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -89,31 +92,24 @@ internal fun AjustesTemas() {
         if (uri != null && t != null) alcance.launch { avisar(if (TemasUsuario.exportar(context, t, uri)) "Tema guardado" else "No se pudo guardar el tema") }
     }
 
-    TemasUsuario.elegido?.let { Column(Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE)) { VistaPreviaTema(it) } }
-    if (TemasUsuario.elegido?.modo == ModoDeTema.NOCHE) GrupoDeFilas { fila("claro") { InterruptorModoClaro() } }
-
-    @Composable
-    fun FilaTema(t: TemaPropio) = FilaAjuste(t.nombre, t.autor.ifEmpty { null }?.let { "De $it" }, onClick = { poner(t) }) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (TemasUsuario.elegido?.clave == t.clave) Elegido()
-            ColoresDeTema(t)
-            IconButton({ opciones = t }) { Icon(painterResource(R.drawable.ic_more_vert), "Opciones de ${t.nombre}") }
+    LaunchedEffect(pedido.value) {
+        when (pedido.value) {
+            // Ninguna app de archivos conoce el tipo de un .neptema
+            PedidoDeTema.ABRIR -> abrir.launch(arrayOf("*/*"))
+            // Lo que quedó a medias no se pierde: se sigue con eso
+            PedidoDeTema.CREAR -> if (borrador != null) editando = true else editar(TEMA_NUEVO, null)
+            null -> return@LaunchedEffect
         }
+        pedido.value = null
     }
+
     val propios = TemasUsuario.guardados
-    GrupoDeFilas {
-        fila("ninguno") { FilaAjuste(SIN_TEMA, "El aspecto de la app", onClick = { poner(null) }) { if (TemasUsuario.elegido == null) Elegido() } }
-        TemasUsuario.sinTapar(listOf(TEMA_ZOE)).forEach { t -> fila(t.clave) { FilaTema(t) } }
-    }
-    SeccionDeFilas("Tus temas") { propios.forEach { t -> fila(t.clave) { FilaTema(t) } } }
-    SeccionDeFilas("Variantes") { TemasUsuario.sinTapar(VARIANTES).forEach { t -> fila(t.clave) { FilaTema(t) } } }
-    SeccionDeFilas("Sencillos") { TemasUsuario.sinTapar(TEMAS_DE_MUESTRA).forEach { t -> fila(t.clave) { FilaTema(t) } } }
-    SeccionDeFilas("Más temas") {
-        if (borrador != null) fila("seguir") { FilaAjuste("Seguir editando", "Un tema que no has guardado", icono = R.drawable.ic_edit, onClick = { editando = true }) }
-        fila("crear") { FilaAjuste("Crear un tema", "Con controles o escribiéndolo, como CSS", icono = R.drawable.ic_add, onClick = { editar(TEMA_NUEVO, null) }) }
-        // Ninguna app de archivos conoce el tipo de un .neptema
-        fila("abrir") { FilaAjuste("Abrir un tema", "Un archivo $EXTENSION_TEMA de alguien más", icono = R.drawable.ic_folder, onClick = { abrir.launch(arrayOf("*/*")) }) }
-    }
+    if (TemasUsuario.elegido?.modo == ModoDeTema.NOCHE) GrupoDeFilas { fila("claro") { InterruptorModoClaro() } }
+    if (borrador != null) GrupoDeFilas { fila("seguir") { FilaQueAbre("Seguir editando", "Un tema que no has guardado", R.drawable.ic_edit) { editando = true } } }
+    GrupoDeTemas("Tuyos", propios) { opciones = it }
+    GrupoDeTemas("Cambian todo el reproductor", TemasUsuario.sinTapar(listOf(TEMA_ZOE) + VARIANTES)) { opciones = it }
+    // El de siempre va con los que solo cambian colores: no tiene hoja, se pone al tocarlo
+    GrupoDeTemas("Cambian los colores", listOf(null) + TemasUsuario.sinTapar(TEMAS_DE_MUESTRA)) { if (it == null) ponerTema(context, null) else opciones = it }
     TarjetaFuncion("Qué puede hacer un tema") {
         Parrafo("Cambia colores, fondo, letra, esquinas, la portada, el reproductor, los álbumes, el mini reproductor y la barra de abajo, y puede traer su propia fuente. No lleva programas ni enlaces: uno ajeno no puede leer tu música ni conectarse a internet.")
         Parrafo("Los tuyos se guardan también en tus respaldos .nep.")
@@ -121,7 +117,11 @@ internal fun AjustesTemas() {
 
     opciones?.let { t ->
         val propio = t in propios
-        HojaConTitulo(t.nombre, t.autor.ifEmpty { null }?.let { "De $it" }, onCerrar = { opciones = null }) {
+        HojaConTitulo(t.nombre, t.autor.ifEmpty { null }?.let { "De $it" } ?: if (propio) "Hecho por ti" else null, onCerrar = { opciones = null }, completa = true) {
+            MuestraDeTema(t)
+            Spacer(Modifier.height(12.dp))
+            val enUso = TemasUsuario.elegido?.clave == t.clave
+            BotonGrande(if (enUso) "Dejar de usarlo" else "Usar este tema") { opciones = null; ponerTema(context, if (enUso) null else t) }
             GrupoDeFilas(lados = 0.dp) {
                 fila("editar") {
                     FilaAjuste(if (propio) "Editar" else "Hacer una copia y editarla", icono = R.drawable.ic_edit, onClick = {
@@ -136,7 +136,7 @@ internal fun AjustesTemas() {
                     })
                 }
                 fila("exportar") { FilaAjuste("Guardar en un archivo", icono = R.drawable.ic_file_upload, onClick = { opciones = null; porExportar = t; exportar.launch(nombreDeArchivoTema(t)) }) }
-                if (propio) fila("borrar") { FilaAjuste("Borrar", icono = R.drawable.ic_delete, onClick = { opciones = null; borrando = t }) }
+                if (propio) fila("borrar") { FilaAjuste("Borrar", icono = R.drawable.ic_delete, peligro = true, onClick = { opciones = null; borrando = t }) }
             }
         }
     }
@@ -150,7 +150,7 @@ internal fun AjustesTemas() {
         val t = l.tema
         HojaConTitulo(t.nombre, t.autor.ifEmpty { null }?.let { "De $it" }, onCerrar = { abierto = null }, completa = true) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                VistaPreviaTema(t)
+                MuestraDeTema(t)
                 if (propios.any { it.clave == t.clave }) Text("Ya tienes uno que se llama igual: lo reemplaza.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LoSaltado(l.saltado)
                 Button({
@@ -179,8 +179,24 @@ internal fun InterruptorModoClaro() {
     ) { si -> CambioDeTema.con(context) { TemasUsuario.cambiarClaro(si) } }
 }
 
+// En cuadrícula, viendo cómo queda cada uno. Los renglones se arman a mano: la página ya se desliza entera
 @Composable
-private fun Elegido() = Icon(painterResource(R.drawable.ic_check), "Elegido", tint = MaterialTheme.colorScheme.primary)
+private fun GrupoDeTemas(titulo: String, temas: List<TemaPropio?>, onTocar: (TemaPropio?) -> Unit) {
+    if (temas.isEmpty()) return
+    TituloSeccion(titulo)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        // Tres en un teléfono; en una tableta, las que quepan
+        val columnas = (maxWidth / 124.dp).toInt().coerceAtLeast(2)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            temas.chunked(columnas).forEach { renglon ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    renglon.forEach { t -> MiniaturaDeTema(t, Modifier.weight(1f)) { onTocar(t) } }
+                    repeat(columnas - renglon.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun LoSaltado(saltado: List<String>) {
@@ -190,17 +206,6 @@ private fun LoSaltado(saltado: List<String>) {
         "Esto no se entendió y se saltó: ${saltado.take(5).joinToString(", ")}${if (resto > 0) " y $resto más" else ""}.",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
     )
-}
-
-@Composable
-private fun ColoresDeTema(t: TemaPropio) {
-    // Como se vería al ponerlo
-    val oscuro = modoConTema(PreferenciasVisuales.tema, t, TemasUsuario.claro).oscuro(androidx.compose.foundation.isSystemInDarkTheme())
-    val p = t.paleta(oscuro)
-    val colores = listOfNotNull(p.fondo.firstOrNull(), p.tarjetas, p.acento, p.secundario).take(3)
-    Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-        colores.forEach { Box(Modifier.size(22.dp).background(Color(it), CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)) }
-    }
 }
 
 // ---------- Vista previa ----------
@@ -216,12 +221,7 @@ private fun VistaPreviaTema(t: TemaPropio) = Row(
 
 @Composable
 private fun CuadroDePrueba(t: TemaPropio, oscuro: Boolean, modifier: Modifier) {
-    // Sin acento propio lo pone la portada: aquí, el que haya ahora
-    val semilla = t.paleta(oscuro).acento?.let(::Color) ?: MaterialTheme.colorScheme.primary
-    val c = remember(t, oscuro, semilla, PreferenciasVisuales.color, PreferenciasVisuales.intensidad) {
-        val base = if (oscuro) darkColorScheme() else lightColorScheme()
-        conTema(esquemaDeColor(semilla, base, oscuro), oscuro, t, semilla) { esquemaDeColor(it, base, oscuro) }
-    }
+    val c = coloresConTema(t, oscuro)
     val fondo = fondoCompletoDeTema(t, oscuro, c.onSurface, 1f)
     val letra = letraDeTema(t, letraDeLaApp())
     fun forma(normal: Int) = RoundedCornerShape((normal * (t.esquinas ?: 24) / 24f).dp)
@@ -260,14 +260,14 @@ private fun EditorDeTema(texto: String, onTexto: (String) -> Unit, onCerrar: () 
     HojaConTitulo("Tu tema", onCerrar = onCerrar, completa = true) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (tema != null) VistaPreviaTema(tema)
-            GrupoConectado(listOf("Controles", "Código"), pestana, { pestana = it })
+            GrupoConectado(listOf("Colores", "Formas", "Código"), pestana, { pestana = it })
             if (lectura is LecturaTema.Mal) Text(lectura.porQue, color = MaterialTheme.colorScheme.error)
             if (lectura is LecturaTema.Bien) LoSaltado(lectura.saltado)
-            if (pestana == 1) OutlinedTextField(
+            if (pestana == 2) OutlinedTextField(
                 texto, { if (it.length <= MAXIMO_TEMA) onTexto(it) }, Modifier.fillMaxWidth().heightIn(min = 240.dp),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), shape = RoundedCornerShape(16.dp)
             )
-            else if (tema != null) ControlesDeTema(tema) { onTexto(it.aTexto()) }
+            else if (tema != null) { if (pestana == 0) ColoresDelTema(tema) { onTexto(it.aTexto()) } else FormasDelTema(tema) { onTexto(it.aTexto()) } }
             else Parrafo("Corrige el código para volver a usar los controles.")
             Button({ tema?.let(onGuardar) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = tema != null) { Text("Guardar y usar", fontWeight = FontWeight.Bold) }
         }
@@ -275,7 +275,7 @@ private fun EditorDeTema(texto: String, onTexto: (String) -> Unit, onCerrar: () 
 }
 
 @Composable
-private fun ControlesDeTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
+private fun ColoresDelTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
     // Aparte del tema, que les quita los espacios del final: no se podría escribir la siguiente palabra
     var nombre by remember { mutableStateOf(t.nombre) }
     var autor by remember { mutableStateOf(t.autor) }
@@ -301,7 +301,11 @@ private fun ControlesDeTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
     Text("De día", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
     GrupoDeFilas(lados = 0.dp) { fila("dia") { superficies(t.dia) { onCambio(t.copy(dia = it)) } } }
 
-    Text("Letra", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun FormasDelTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
+    Subtitulo("Letra")
     // En dos: las cinco juntas no caben en un teléfono angosto. Sin escoger, la que tenga la app
     val letra = t.letra ?: if (PreferenciasVisuales.letra == LetraApp.SISTEMA) LetraTema.SISTEMA else LetraTema.GOOGLE_SANS
     for (l in listOf(LetraTema.entries.take(2), LetraTema.entries.drop(2))) GrupoConectado(l.map { it.titulo }, l.indexOf(letra), { onCambio(t.copy(letra = l[it])) })

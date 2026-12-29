@@ -2,12 +2,11 @@ package com.project.nepantla
 
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BuscarAjusteTest {
-    private fun titulos(q: String, avanzado: Boolean = true) = buscarAjustes(q, avanzado).map { it.titulo }
+    private fun titulos(q: String) = buscarAjustes(q).map { it.titulo }
 
     @Test
     fun `se encuentra sin acentos, por otro nombre y por el lugar`() {
@@ -25,9 +24,10 @@ class BuscarAjusteTest {
     }
 
     @Test
-    fun `los temas solo salen con las opciones avanzadas`() {
-        assertFalse("Temas" in titulos("temas", avanzado = false))
-        assertTrue("Temas" in titulos("temas"))
+    fun `lo que cambio de pagina se encuentra en la nueva`() {
+        assertEquals(SeccionAjustes.TEMAS, buscarAjustes("temas").first { it.titulo == "Temas" }.seccion)
+        assertEquals(SeccionAjustes.CARPETAS, buscarAjustes("agregar carpeta").first().seccion)
+        assertEquals(SeccionAjustes.COMPORTAMIENTO, buscarAjustes("visualizador").first().seccion)
     }
 
     // Si alguien le cambia el nombre a un ajuste, la lupa lo seguiría anunciando con el de antes
