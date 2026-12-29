@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class CarpetasTest {
+class VerPorCarpetasTest {
     private fun en(id: Long, ruta: String?, pista: Int = 0) = cancion(id, "Canción $id", "Artista", "Álbum").also {
         for ((k, v) in mapOf("ruta" to ruta, "pista" to pista)) Cancion::class.java.getDeclaredField(k).apply { isAccessible = true }.set(it, v)
     }

@@ -37,6 +37,7 @@ class EquivalenciaOrdenBibliotecaTest {
             CriterioBiblioteca.DURACION -> numero({ it.duracionMs })
             CriterioBiblioteca.ULTIMA -> numero({ it.recencia.toLong() }, { it.recencia <= 0 })
             CriterioBiblioteca.REPRODUCCIONES -> numero({ it.reproducciones.toLong() })
+            CriterioBiblioteca.ESTRELLAS -> numero({ it.estrellas.toLong() }, { it.estrellas <= 0 })
         }
         return m.sortedWith(base.then(titulo)).map { it.first }
     }
@@ -60,7 +61,8 @@ class EquivalenciaOrdenBibliotecaTest {
         canciones = r.nextInt(1, 6),
         duracionMs = r.nextLong(0, 5) * 60_000L,
         recencia = if (r.nextInt(3) == 0) 0 else r.nextInt(1, 5),
-        reproducciones = r.nextInt(0, 4)
+        reproducciones = r.nextInt(0, 4),
+        estrellas = r.nextInt(0, 6)
     )
 
     @Test

@@ -119,7 +119,7 @@ fun BarraBusqueda(
     onActivar: () -> Unit,
     onCancelar: () -> Unit,
     // Botón(es) a un lado de la píldora (p. ej. el filtro); se esconden al buscar
-    acciones: @Composable () -> Unit = {},
+    acciones: (@Composable () -> Unit)? = null,
     // Flotante: la píldora lleva sombra para despegarse del contenido que pasa detrás
     flotante: Boolean = false,
     indicacion: String = "Busca en tu biblioteca"
@@ -188,7 +188,8 @@ fun BarraBusqueda(
         AnimatedVisibility(visible = buscando) {
             TextButton(onClick = onCancelar) { Text("Cancelar") }
         }
-        AnimatedVisibility(visible = !buscando) {
+        // Sin botones no queda su hueco: la píldora llega hasta donde llega lo de abajo
+        if (acciones != null) AnimatedVisibility(visible = !buscando) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.width(10.dp))
                 acciones()
