@@ -149,6 +149,7 @@ class MainActivity : ComponentActivity() {
         Telefonos.iniciar(this)
         // El automático que esté atrasado. Sin prisa: que primero se vea la app
         if (savedInstanceState == null) lifecycleScope.launch { kotlinx.coroutines.delay(20_000); RespaldoAutomatico.alAbrir(this@MainActivity) }
+        lifecycleScope.launch { WidgetEnUso.seguirElAspecto(applicationContext) }
         // Si la vez anterior se cerró de golpe con el DAC tomado. El detalle queda en Sonido
         val cierre = UsbDac.revisarCierre(this)
         lifecycleScope.launch {

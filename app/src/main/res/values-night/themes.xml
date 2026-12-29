@@ -3,6 +3,12 @@
 
     <color name="fondo_al_abrir">#FF111114</color>
 
+    <!-- El widget, antes de que la app lo dibuje -->
+    <color name="widget_fondo">#FF17141C</color>
+    <color name="widget_boton">#FF2B2633</color>
+    <color name="widget_texto">#FFEFEAF7</color>
+    <color name="widget_texto_suave">#FFBDB6C9</color>
+
     <style name="Theme.Nepantla" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/fondo_al_abrir</item>
     </style>

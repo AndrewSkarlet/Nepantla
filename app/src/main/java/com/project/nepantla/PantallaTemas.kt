@@ -110,8 +110,15 @@ internal fun AjustesTemas(pedido: MutableState<PedidoDeTema?>) {
     GrupoDeTemas("Cambian todo el reproductor", TemasUsuario.sinTapar(listOf(TEMA_ZOE) + VARIANTES)) { opciones = it }
     // El de siempre va con los que solo cambian colores: no tiene hoja, se pone al tocarlo
     GrupoDeTemas("Cambian los colores", listOf(null) + TemasUsuario.sinTapar(TEMAS_DE_MUESTRA)) { if (it == null) ponerTema(context, null) else opciones = it }
+    SeccionDeFilas("En tu pantalla de inicio") {
+        fila("widget") {
+            FilaQueAbre("Poner el widget", "Lo que suena, con los colores y el acomodo de tu tema", R.drawable.ic_grid) {
+                if (!WidgetEnUso.sePuedePedir(context) || !WidgetEnUso.ponerEnInicio(context)) avisar("Mantén presionada tu pantalla de inicio, toca Widgets y busca Nepantla")
+            }
+        }
+    }
     TarjetaFuncion("Qué puede hacer un tema") {
-        Parrafo("Cambia colores, fondo, letra, esquinas, la portada, el reproductor, los álbumes, el mini reproductor y la barra de abajo, y puede traer su propia fuente. No lleva programas ni enlaces: uno ajeno no puede leer tu música ni conectarse a internet.")
+        Parrafo("Cambia colores, fondo, letra, esquinas, la portada, el reproductor, los álbumes, el mini reproductor, la barra de abajo y el widget, y puede traer su propia fuente. No lleva programas ni enlaces: uno ajeno no puede leer tu música ni conectarse a internet.")
         Parrafo("Los tuyos se guardan también en tus respaldos .nep.")
     }
 
@@ -119,6 +126,8 @@ internal fun AjustesTemas(pedido: MutableState<PedidoDeTema?>) {
         val propio = t in propios
         HojaConTitulo(t.nombre, t.autor.ifEmpty { null }?.let { "De $it" } ?: if (propio) "Hecho por ti" else null, onCerrar = { opciones = null }, completa = true) {
             MuestraDeTema(t)
+            Spacer(Modifier.height(12.dp))
+            MuestraDeWidget(t)
             Spacer(Modifier.height(12.dp))
             val enUso = TemasUsuario.elegido?.clave == t.clave
             BotonGrande(if (enUso) "Dejar de usarlo" else "Usar este tema") { opciones = null; ponerTema(context, if (enUso) null else t) }
@@ -151,6 +160,7 @@ internal fun AjustesTemas(pedido: MutableState<PedidoDeTema?>) {
         HojaConTitulo(t.nombre, t.autor.ifEmpty { null }?.let { "De $it" }, onCerrar = { abierto = null }, completa = true) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 MuestraDeTema(t)
+                MuestraDeWidget(t)
                 if (propios.any { it.clave == t.clave }) Text("Ya tienes uno que se llama igual: lo reemplaza.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LoSaltado(l.saltado)
                 Button({
@@ -259,15 +269,19 @@ private fun EditorDeTema(texto: String, onTexto: (String) -> Unit, onCerrar: () 
     val tema = (lectura as? LecturaTema.Bien)?.tema
     HojaConTitulo("Tu tema", onCerrar = onCerrar, completa = true) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (tema != null) VistaPreviaTema(tema)
-            GrupoConectado(listOf("Colores", "Formas", "Código"), pestana, { pestana = it })
+            if (tema != null) { if (pestana == 2) MuestraDeWidget(tema) else VistaPreviaTema(tema) }
+            GrupoConectado(listOf("Colores", "Formas", "Widget", "Código"), pestana, { pestana = it })
             if (lectura is LecturaTema.Mal) Text(lectura.porQue, color = MaterialTheme.colorScheme.error)
             if (lectura is LecturaTema.Bien) LoSaltado(lectura.saltado)
-            if (pestana == 2) OutlinedTextField(
+            if (pestana == 3) OutlinedTextField(
                 texto, { if (it.length <= MAXIMO_TEMA) onTexto(it) }, Modifier.fillMaxWidth().heightIn(min = 240.dp),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), shape = RoundedCornerShape(16.dp)
             )
-            else if (tema != null) { if (pestana == 0) ColoresDelTema(tema) { onTexto(it.aTexto()) } else FormasDelTema(tema) { onTexto(it.aTexto()) } }
+            else if (tema != null) when (pestana) {
+                0 -> ColoresDelTema(tema) { onTexto(it.aTexto()) }
+                1 -> FormasDelTema(tema) { onTexto(it.aTexto()) }
+                else -> WidgetDelTema(tema) { onTexto(it.aTexto()) }
+            }
             else Parrafo("Corrige el código para volver a usar los controles.")
             Button({ tema?.let(onGuardar) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = tema != null) { Text("Guardar y usar", fontWeight = FontWeight.Bold) }
         }
@@ -373,6 +387,45 @@ private fun FormasDelTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
         fila("etiquetas") { FilaInterruptor("Nombres", null, n.etiquetas != false) { onCambio(t.copy(navegacion = n.copy(etiquetas = it))) } }
         fila("indicador") { FilaInterruptor("Fondo de la pestaña abierta", null, n.indicador != false) { onCambio(t.copy(navegacion = n.copy(indicador = it))) } }
     }
+}
+
+@Composable
+private fun WidgetDelTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
+    val w = t.widget
+    // Lo que no se ha tocado enseña lo que sale del resto del tema
+    val a = aspectoDeWidget(t, PreferenciasVisuales.fondoConPortada)
+    fun wid(n: WidgetTema) = onCambio(t.copy(widget = n))
+    GrupoDeFilas(lados = 0.dp) {
+        fila("acomodo") { Eleccion("Acomodo", a.acomodo) { wid(w.copy(acomodo = it)) } }
+        if (a.acomodo != AcomodoWidgetTema.LLENA) fila("fondo") { Eleccion("Fondo", a.fondo) { wid(w.copy(fondo = it)) } }
+        fila("esquinas") { BarraDeTema("Esquinas", "", a.esquinas, ESQUINAS_WIDGET_TEMA, 2) { wid(w.copy(esquinas = it)) } }
+        if (a.acomodo != AcomodoWidgetTema.LLENA) {
+            fila("portada") { FilaInterruptor("Portada", null, a.conPortada) { wid(w.copy(portada = it)) } }
+            if (a.conPortada) fila("esquinas-portada") { BarraDeTema("Esquinas de la portada", "", a.esquinasPortada, ESQUINAS_WIDGET_TEMA, 2) { wid(w.copy(esquinasPortada = it)) } }
+        }
+        fila("titulo") { Eleccion("Título", if (a.centrado) TituloTema.CENTRO else TituloTema.IZQUIERDA) { wid(w.copy(titulo = it)) } }
+        fila("artista") { FilaInterruptor("Artista", null, a.artista) { wid(w.copy(artista = it)) } }
+    }
+    Subtitulo("Botones")
+    GrupoDeFilas(lados = 0.dp) {
+        fila("controles") { Eleccion("Controles", if (a.sueltos) ControlesTema.SUELTOS else ControlesTema.BLOQUES) { wid(w.copy(controles = it)) } }
+        if (a.sueltos) fila("boton") { Eleccion("Botón de reproducir", if (a.botonSolo) BotonTema.SOLO else BotonTema.CIRCULO) { wid(w.copy(boton = it)) } }
+        fila("color-boton") { Eleccion("Color del botón", if (a.botonDeTexto) TintaTema.TEXTO else TintaTema.ACENTO) { wid(w.copy(colorBoton = it)) } }
+        fila("anterior") { FilaInterruptor("Anterior", null, a.anterior) { wid(w.copy(anterior = it)) } }
+        fila("siguiente") { FilaInterruptor("Siguiente", null, a.siguiente) { wid(w.copy(siguiente = it)) } }
+    }
+    @Composable
+    fun colores(p: PaletaTema, cambiar: (PaletaTema) -> Unit) {
+        FilaColor("Acento", null, p.acento) { cambiar(p.copy(acento = it)) }
+        FilaColor("Fondo", if (p.fondo.size > 1) "Un degradado: cámbialo en Código" else null, p.fondo.firstOrNull()) { cambiar(p.copy(fondo = listOfNotNull(it))) }
+        FilaColor("Botones", null, p.tarjetas) { cambiar(p.copy(tarjetas = it)) }
+        FilaColor("Texto", null, p.texto) { cambiar(p.copy(texto = it)) }
+    }
+    Subtitulo("Sus colores de noche")
+    Text("Sin escoger, los del tema.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    GrupoDeFilas(lados = 0.dp) { fila("noche") { colores(w.noche) { wid(w.copy(noche = it)) } } }
+    Subtitulo("Sus colores de día")
+    GrupoDeFilas(lados = 0.dp) { fila("dia") { colores(w.dia) { wid(w.copy(dia = it)) } } }
 }
 
 @Composable

@@ -173,14 +173,7 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
     val deTema = acentoDeTema(oscuro)
     val dePortada by produceState<Color?>(initialValue = null, idCancion, color, deTema == null, Caratulas.version) {
         value = if (idCancion != null && color != ColorApp.SISTEMA && deTema == null) {
-            val guardado = semillasCalculadas[idCancion]
-            if (guardado != null) {
-                if (guardado == SIN_COLOR) null else Color(guardado)
-            } else {
-                val calculado = colorDePortada(context, idCancion)
-                semillasCalculadas[idCancion] = calculado?.toArgb() ?: SIN_COLOR
-                calculado
-            }
+            semillaDePortada(context, idCancion)
         } else null
     }
 
@@ -278,6 +271,22 @@ private fun fondoDeTemaEnUso(oscuro: Boolean, velo: Float): FondoTema? {
     val texto = MaterialTheme.colorScheme.onSurface
     val negro = oscuro && PreferenciasVisuales.amoled
     return remember(tema, oscuro, texto, velo, negro) { if (negro) null else fondoCompletoDeTema(tema, oscuro, texto, velo) }
+}
+
+// El color de la portada de una canción; null = no tiene. Cada una se analiza una sola vez
+internal suspend fun semillaDePortada(context: Context, id: Long): Color? {
+    val guardado = semillasCalculadas[id]
+    if (guardado != null) return if (guardado == SIN_COLOR) null else Color(guardado)
+    val calculado = colorDePortada(context, id)
+    semillasCalculadas[id] = calculado?.toArgb() ?: SIN_COLOR
+    return calculado
+}
+
+// Los de TemaDesdePortada, para lo que se dibuja fuera de la app (el widget) o con un tema que no está puesto
+internal fun esquemaConPortada(base: ColorScheme, oscuro: Boolean, tema: TemaPropio?, dePortada: Color?, context: Context): ColorScheme {
+    val semilla = tema?.paleta(oscuro)?.acento?.let(::Color) ?: (if (PreferenciasVisuales.color == ColorApp.SISTEMA) semillaDelSistema(context) else dePortada) ?: return base
+    val conColor = conTema(esquemaDeColor(semilla, base, oscuro), oscuro, tema, semilla) { esquemaDeColor(it, base, oscuro) }
+    return base.copy(primary = conColor.primary, onPrimary = conColor.onPrimary)
 }
 
 // Saca el color más representativo de la portada
@@ -462,16 +471,7 @@ fun rememberSemillaPortada(id: Long?): Color? {
     acentoDeTema(MaterialTheme.colorScheme.onSurface.luminance() > 0.5f)?.let { return it }
     if (PreferenciasVisuales.color == ColorApp.SISTEMA) return semillaDelSistema(context)
     val semilla by produceState<Color?>(initialValue = id?.let { semillasCalculadas[it] }?.takeIf { it != SIN_COLOR }?.let { Color(it) }, id, PreferenciasVisuales.color, Caratulas.version) {
-        value = if (id == null) null else {
-            val guardado = semillasCalculadas[id]
-            if (guardado != null) {
-                if (guardado == SIN_COLOR) null else Color(guardado)
-            } else {
-                val calculado = colorDePortada(context, id)
-                semillasCalculadas[id] = calculado?.toArgb() ?: SIN_COLOR
-                calculado
-            }
-        }
+        value = if (id == null) null else semillaDePortada(context, id)
     }
     return semilla
 }

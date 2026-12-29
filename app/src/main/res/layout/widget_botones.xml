@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Los tres botones. Los colores y las formas los pone DibujoWidget.kt -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_botones"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+    <FrameLayout
+        android:id="@+id/widget_anterior"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:contentDescription="Anterior">
+        <ImageView
+            android:id="@+id/widget_anterior_fondo"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_redondo" />
+        <ImageView
+            android:id="@+id/widget_anterior_icono"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_previous" />
+    </FrameLayout>
+    <FrameLayout
+        android:id="@+id/widget_principal"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="6dp"
+        android:layout_marginEnd="6dp"
+        android:contentDescription="Reproducir">
+        <ImageView
+            android:id="@+id/widget_principal_fondo"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_circulo" />
+        <ImageView
+            android:id="@+id/widget_principal_icono"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_play" />
+    </FrameLayout>
+    <FrameLayout
+        android:id="@+id/widget_siguiente"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:contentDescription="Siguiente">
+        <ImageView
+            android:id="@+id/widget_siguiente_fondo"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_redondo" />
+        <ImageView
+            android:id="@+id/widget_siguiente_icono"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_next" />
+    </FrameLayout>
+</LinearLayout>

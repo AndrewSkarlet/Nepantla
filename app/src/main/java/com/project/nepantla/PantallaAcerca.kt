@@ -107,6 +107,7 @@ val NOVEDADES = listOf(
     "Nepantla 0.30.0 Beta" to listOf(
         "Si puntúas con estrellas, solo las de 5 son favoritas. Las de 4 tienen su propia lista, Preferentes, debajo de Favoritas.",
         "Tocar la insignia de calidad en el reproductor revisa la canción: su espectro, hasta dónde llega el sonido y, en palabras sencillas, si de verdad es de alta calidad.",
+        "Widget para tu pantalla de inicio: lo que suena y sus botones, con los colores, las esquinas y la letra de tu tema. Un tema tuyo puede traer su propio widget. Está en Ajustes › Temas.",
         "Respaldo automático cada día, cada semana o cada mes, en la carpeta que escojas. Conserva los últimos 3, 5 o 10. Viene apagado: está en Ajustes › Respaldo.",
         "En Ajustes › Biblioteca, «Preferir la imagen de la carpeta» pone cover.jpg o folder.jpg antes que la que trae la canción.",
         "El temporizador ya no se quita ni pausa la música si controlas otro teléfono y escoges otro álbum, y cuenta también los minutos que el teléfono pasó dormido.",

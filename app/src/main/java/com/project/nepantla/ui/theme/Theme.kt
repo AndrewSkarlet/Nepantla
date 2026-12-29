@@ -1,6 +1,8 @@
 package com.project.nepantla.ui.theme
 
+import android.content.Context
 import android.os.Build
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -30,6 +32,16 @@ private val LightColorScheme = lightColorScheme(
     tertiary = Pink40
 )
 
+// Los colores de la app sin contar la portada. Fuera de Compose, también para el widget
+fun esquemaBase(context: Context, oscuro: Boolean, tema: TemaPropio?, negro: Boolean = PreferenciasVisuales.amoled, dinamico: Boolean = true): ColorScheme {
+    val e = when {
+        dinamico && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (oscuro) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        oscuro -> DarkColorScheme
+        else -> LightColorScheme
+    }
+    return conNegro(conTema(e, oscuro, tema), oscuro, negro)
+}
+
 @Composable
 fun NepantlaTheme(
     darkTheme: Boolean = temaOscuro(),
@@ -39,17 +51,8 @@ fun NepantlaTheme(
     tema: TemaPropio? = TemasUsuario.elegido,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
     MaterialTheme(
-        colorScheme = conNegro(conTema(colorScheme, darkTheme, tema), darkTheme, negro),
+        colorScheme = esquemaBase(LocalContext.current, darkTheme, tema, negro, dynamicColor),
         shapes = formasDeTema(tema, MaterialTheme.shapes),
         typography = letraDeTema(tema, letraDeLaApp()),
         content = content

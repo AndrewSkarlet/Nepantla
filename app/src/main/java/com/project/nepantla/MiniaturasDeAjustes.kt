@@ -1,11 +1,14 @@
 package com.project.nepantla
 
+import android.widget.FrameLayout
+import android.widget.RemoteViews
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -25,6 +28,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +39,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,6 +47,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CancellationException
 
 // ---------- Dibujos chicos para elegir viendo: temas y visualizadores (rediseño, interfaz 0.35.0) ----------
 
@@ -136,6 +144,26 @@ internal fun MuestraDelReproductor(c: ColorScheme, descripcion: String, modifier
 internal fun MuestraDeTema(t: TemaPropio?, modifier: Modifier = Modifier) {
     val oscuro = oscuroConTema(t)
     MuestraDelReproductor(coloresConTema(t, oscuro), "Vista previa de ${t?.nombre ?: SIN_TEMA}", modifier, t, oscuro)
+}
+
+// El widget de verdad, dibujado por las mismas funciones que el de la pantalla de inicio. Aquí sus botones no hacen nada
+@Composable
+internal fun MuestraDeWidget(t: TemaPropio?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val estado = LocalEstadoReproductor.current
+    val e = EstadoWidget(estado?.titulo, estado?.artista, estado?.idPortada ?: estado?.idActual, estado?.reproduciendo == true)
+    // Con la portada arriba hace falta más alto que ancho
+    val alto = if (aspectoDeWidget(t, PreferenciasVisuales.fondoConPortada).acomodo == AcomodoWidgetTema.LADO) 130 else 230
+    val luz = isSystemInDarkTheme()
+    BoxWithConstraints(modifier.fillMaxWidth().height(alto.dp).clearAndSetSemantics { contentDescription = "Vista previa del widget" }) {
+        val ancho = maxWidth.value.toInt()
+        val vistas by produceState<RemoteViews?>(null, t, e, ancho, alto, luz, PreferenciasVisuales.amoled, PreferenciasVisuales.fondoConPortada) {
+            value = try { armarWidget(context, e, e.id?.let { PortadaWidget.deLaApp(context, it) }, t, ancho, alto) } catch (c: CancellationException) { throw c } catch (x: Exception) { null }
+        }
+        AndroidView({ FrameLayout(it) }, Modifier.fillMaxSize()) { marco ->
+            vistas?.let { v -> marco.removeAllViews(); marco.addView(v.apply(context.applicationContext, marco)) }
+        }
+    }
 }
 
 // Un visualizador, dibujado quieto. Tocarlo lo prende o lo apaga
