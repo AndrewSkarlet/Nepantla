@@ -7,7 +7,7 @@ pub struct Cuiclatl;
 
 impl DetectorMusical for Cuiclatl {
     fn nombre(&self) -> &'static str {
-        "cuiclatl 0.4.0"
+        "cuiclatl 0.5.0"
     }
 
     fn detectar(&self, mono: &[f32]) -> Musica {

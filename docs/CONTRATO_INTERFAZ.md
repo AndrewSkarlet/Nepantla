@@ -1382,9 +1382,14 @@ la tabla `analisis`. Entra lo que se ve como música; los audiolibros, no. Nunca
 | `ENERGIA` | De 0 a 1: volumen (45 %), golpes (30 %) y brillo (25 %). Medida propia, para comparar canciones entre sí |
 | `HUELLA` | Chromaprint de los primeros 2 minutos, como la da `fpcalc` (AcoustID) |
 | `BPM`, `TONALIDAD` | Lo detectado en los 2 minutos del centro, su confianza (0 a 1), lo que dice la etiqueta y con qué librería |
+| `CALIDAD` | Para la revisión de calidad: espectro, hasta dónde llegan los agudos, corte, marcas de compresión, bits con música y suma MD5 |
 
 - **Leer**: `TablasBiblioteca.analisis(clase)` (toda la biblioteca), `analisisDe(id)`, `danados()`. Se interpretan con
   `leerRevision`, `leerSonoridad`, `leerBpm` y `leerTonalidad`. Siempre en un hilo de fondo.
+- **La revisión de calidad** (la abre la insignia; Andrew, 28 de diciembre de 2026): `leerCalidad` da los datos, `veredicto` y `puntosRevisados` lo que
+  se dice (`RevisionCalidad.kt`). Solo las marcas de compresión dicen «puede venir de un MP3»; un corte sin marcas es «No es seguro». `CALIDAD` va
+  aparte (`ClaseAnalisis.aparte`): lo analizado antes **no** se repite. A esas canciones se les mide al abrir su hoja, con `repetirUna`; a las nuevas, en su
+  análisis de siempre. «-» quiere decir que se midió y no hay nada que decir.
 - **La segunda opción de BPM** (motor 0.34.7): `leerBpm(...).otro` es el BPM que sigue si se contó mal (el doble, la mitad, o tres por cada
   dos), y `confianzaCuenta`, de 0 a 1, qué tan seguro es que `valor` sea el bueno. `confianza` solo dice qué tan marcado está el ritmo. Son
   null en lo analizado antes. En las canciones lentas, `confianzaCuenta` sale alta aunque se haya contado el doble. Ninguna pantalla los usa.
@@ -1453,7 +1458,7 @@ Ya cumplió: se quitó con `InformeMusical.kt`, `pedirInforme`, `informe` y `com
 
 | Librería | Versión | Licencia | Para |
 |---|---|---|---|
-| `nepantla-cuiclatl` | 0.4.0 (por hash) | Nuestra; su licencia, por escoger | BPM y tonalidad. Hasta la 0.34, `stratum-dsp` |
+| `nepantla-cuiclatl` | 0.5.0 (por hash) | Nuestra; su licencia, por escoger | BPM, tonalidad y calidad. Hasta la 0.34, `stratum-dsp` |
 | `rusty-chromaprint` | 0.3.0 | MIT | Huella |
 
 - **Cambiar de detector**: `analisis/musical.rs` define `DetectorMusical` (recibe mono a 44.1 kHz, devuelve BPM y tonalidad con su

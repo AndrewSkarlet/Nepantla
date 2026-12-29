@@ -11,7 +11,8 @@ Andrew aprobó empezarlo el 28 de diciembre de 2026, sobre unas maquetas. Va por
 | 3. Reproductor | La fila al deslizar hacia arriba, compartir la letra como imagen y detalles de la canción | Puntuar, en la app 0.25.0 (`Puntuar.kt`); lo demás, en la 0.27.0, interfaz 0.32.0 (`FilaDelReproductor.kt`, `CompartirLetra.kt`, `DetallesDeCancion.kt`). Los detalles no dicen el sello ni el ISRC: Core no los entrega. Sin probar en un teléfono |
 | 4. Biblioteca y perfil | Lista y artista como el álbum, carpetas, filtros, lupa en Ajustes, perfil y compartirlo | App 0.28.0, interfaz 0.33.0 (`Carpetas.kt`, `BuscarAjuste.kt`, `PortadaDeLista.kt`, `PerfilConMusica.kt`, `CompartirPerfil.kt`, `AvisoDeshacer.kt`). El artista ya era como el álbum y no cambió. Sin probar en un teléfono |
 | 5. Radio | Carrusel y dial, escuchadas hace poco, carpeta de audiolibros | App 0.29.0, interfaz 0.34.0 (`RadioEnVivo.kt`, `AudiolibrosEnRadio.kt`, `MarcasAudiolibro.kt`). Sin probar en un teléfono |
-| 6. Después de la RC, si Andrew quiere | Podcasts, radio por país, revisión de calidad con espectro | Sin decidir |
+| Revisión de calidad con espectro | Se abre al tocar la insignia. Mide Cuiclatl 0.5.0 | Andrew la pidió ya el 28 dic 2026 (19:44). Hecha en `adrcldev/project-thread-txz99w`; falta el teléfono. Sin «Guardar» ni «Comparar», que salían en el dibujo |
+| 6. Después de la RC, si Andrew quiere | Podcasts, radio por país | Sin decidir |
 
 ## Decisiones de Andrew (28 de diciembre de 2026)
 
