@@ -11,7 +11,7 @@ tocar "Favoritas" && captura "4b-lista-abierta"; adb shell input keyevent KEYCOD
 tocar "Radio" && captura "5-radio"
 tocar "Sonido" && captura "6-sonido"
 adb shell input swipe 540 1700 540 500 400; sleep 2; captura "7-sonido-abajo"
-for p in "Ecualizador y efectos" "Estilo" "Volumen parejo" "Cambio de canción" "Audífonos" "Mis dispositivos" "Detalles técnicos"; do
+for p in "Ecualizador y efectos" "Estilo" "Volumen parejo" "Cambio de canción" "Audífonos" "Mis dispositivos" "Bits y frecuencia" "Detalles técnicos"; do
   # Lo de abajo queda detrás del mini reproductor hasta que se desliza
   [ "$p" = "Audífonos" ] && { adb shell input swipe 540 1700 540 300 400; sleep 2; }
   tocar "$p" && captura "8-$(echo "$p" | tr ' ' '-')"
@@ -23,7 +23,7 @@ tocar "Ajustes" && captura "9-ajustes"
 adb shell input swipe 540 1700 540 500 400; sleep 2; captura "10-ajustes-abajo"
 adb shell input swipe 540 700 540 1700 400; sleep 2
 # «Biblioteca» es también una pestaña: se toca por lo que dice su fila
-tocar "Carpetas y artistas" && tocar "Puntuar canciones" && tocar "Estrellas" && captura "10b-puntuar"
+tocar "Carpetas, artistas" && tocar "Puntuar canciones" && tocar "Estrellas" && captura "10b-puntuar"
 tocar "Me gusta o no" && captura "10c-puntuar-gusta"; tocar "Estrellas"
 tocar "Biblioteca" && tocar "Canciones" && tocar "Canción número 1" && adb shell input tap 400 1995 && sleep 4
 tocar "4 estrellas" && captura "10d-reproductor-estrellas"
@@ -31,18 +31,19 @@ adb shell input keyevent KEYCODE_BACK; sleep 2; captura "10e-canciones-estrellas
 # Parte 3: la letra (solo la primera canción tiene, y dura minuto y medio: se vuelve a poner), la fila al deslizar y los detalles
 tocar "Canción número 1" && adb shell input tap 400 1995; sleep 4
 tocar "Más opciones"
-tocar "Compartir letra" && { sleep 3; captura "10r-letra"; tocar "Estilo" && captura "10s-letra-estilo"; tocar "Ancha" && tocar "Claro" && captura "10t-letra-ancha"; tocar "Cuadrada" && tocar "Al centro" && captura "10u-letra-cuadrada"; }
+tocar "Compartir la letra" && { sleep 3; captura "10r-letra"; tocar "Estilo" && captura "10s-letra-estilo"; tocar "Ancha" && tocar "Claro" && captura "10t-letra-ancha"; tocar "Cuadrada" && tocar "Al centro" && captura "10u-letra-cuadrada"; }
 adb shell input keyevent KEYCODE_BACK; sleep 2
 adb shell input swipe 540 1450 540 500 500; sleep 2; captura "10n-fila-deslizando"
 adb shell input swipe 540 480 540 1500 500; sleep 2; captura "10o-fila-de-vuelta"
 tocar "Fila" && captura "10p-fila-boton"; adb shell input keyevent KEYCODE_BACK; sleep 2
 tocar "Más opciones"
-tocar "Detalles" && { adb shell input swipe 540 2000 540 700 400; sleep 3; captura "10q-detalles"; }
+adb shell input swipe 540 1900 540 700 400; sleep 2
+tocar "Detalles" && { sleep 2; captura "10q0-detalles"; adb shell input swipe 540 2000 540 700 400; sleep 3; captura "10q-detalles"; }
 for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
 # Parte 2: el reproductor abierto, y sus hojas
 adb shell input tap 400 1995; sleep 4
 tocar "Más opciones" && captura "10f-menu-reproductor"
-tocar "Temporizador de apagado" && { tocar "Cinco minutos más"; captura "10g-temporizador"; }
+tocar "Temporizador" && { tocar "Cinco minutos más"; captura "10g-temporizador"; }
 tocar "Poner"
 # Una recién puesta: si cambia de canción a la mitad, lo recordado es de la anterior
 adb shell input keyevent KEYCODE_MEDIA_NEXT; sleep 3
@@ -55,10 +56,10 @@ for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
 tocar "Biblioteca" && tocar "Álbumes" && tocar "Mar de fondo" && tocar "Más opciones" && captura "10l-menu-album" && tocar "Asignar EQ" && captura "10m-eq-album"
 for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
 # Parte 4: carpetas, filtros, lista, lupa de Ajustes y perfil
-tocar "Biblioteca" && tocar "Canciones" && tocar "Ver por carpetas" && captura "10v-carpetas"; tocar "Music" && captura "10w-carpeta"
+tocar "Biblioteca" && tocar "Canciones" && tocar "Carpetas" && captura "10v-carpetas"; tocar "Music" && captura "10w-carpeta"
 for _ in 1 2; do adb shell input keyevent KEYCODE_BACK; sleep 2; done
-tocar "Listas" && tocar "Nueva lista" && { adb shell input text "Prueba"; sleep 1; tocar "Crear"; sleep 2; captura "10x-listas"; }
-tocar "Ajustes"; tocar "Volver a Biblioteca"; tocar "Volver a Ajustes"; adb shell input tap 540 430; sleep 3; adb shell input text "audifonos"; sleep 2; captura "10y-lupa-ajustes"
+tocar "Listas" && tocar "Agregar una lista" && captura "10x0-lista-nueva" && tocar "Nueva lista" && { adb shell input text "Prueba"; sleep 1; tocar "Crear"; sleep 2; captura "10x-listas"; }
+tocar "Ajustes"; tocar "Buscar un ajuste"; sleep 3; adb shell input text "audifonos"; sleep 2; captura "10y-lupa-ajustes"
 # El teclado tapa las pestañas, y lo escrito por adb se lo devuelve a la lupa: se vuelve a abrir la app
 abrir_con ninguno false
 tocar "Ajustes" && adb shell input swipe 540 700 540 1700 400; sleep 2
