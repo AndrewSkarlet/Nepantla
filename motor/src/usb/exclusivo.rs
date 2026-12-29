@@ -256,12 +256,15 @@ impl Exclusivo {
         Ok(Arc::new(e))
     }
 
-    /// Callado, y con el reloj y el volumen que tenía antes de entrar
+    /// Callado, y con el reloj y el volumen que tenía antes de entrar. Dice cómo quedó. Si no se pudo dejar en reposo también se dice: con sitio
+    /// apartado en el USB, Android podría no poder volver a usarlo
     fn devolver(&self) -> String {
         let _turno = self.turno_volumen.lock().unwrap_or_else(|x| x.into_inner());
         self.vivo.store(false, Relaxed);
-        if let Some(s) = self.modos.first().and_then(|m| self.dac.salidas.get(m.salida)) { let _ = self.puerto.alterno(s.interfaz, 0); }
-        self.originales.devolver(self.puerto.as_ref())
+        let mut interfaces: Vec<u8> = self.modos.iter().filter_map(|m| self.dac.salidas.get(m.salida)).map(|s| s.interfaz).collect();
+        interfaces.dedup();
+        let quejas: Vec<String> = interfaces.iter().filter_map(|i| self.puerto.alterno(*i, 0).err()).map(|e| format!("No se pudo dejar en reposo: {e}")).collect();
+        [vec![self.originales.devolver(self.puerto.as_ref())], quejas].concat().into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(". ")
     }
 
     fn salida_de(&self, hz: u32) -> Option<&Salida> { self.modos.iter().find(|m| m.hz == hz).and_then(|m| self.dac.salidas.get(m.salida)) }

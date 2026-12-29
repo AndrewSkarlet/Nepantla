@@ -286,7 +286,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Notificaciones: para informar sobre el estado de reproducción, conexión y análisis.",
         "- Internet: para MusicBrainz, fotos y descripciones, radio por internet y conexión entre dispositivos en tu red local.",
         "- Vibración: para vibrar con la música, si lo enciendes. Está apagado de fábrica, y Android no lo pregunta.",
-        "- Shizuku: opcional, y solo si tú lo instalaste y lo autorizas. Nepantla lo usa para avisarle a Android que un DAC USB se desconectó y volvió, al dejar el modo exclusivo. No lo usa para leer datos tuyos.",
+        "- Shizuku: opcional, y solo si tú lo instalaste y lo autorizas. Nepantla lo usa para avisarle a Android que un DAC USB se desconectó y volvió, al dejar el modo exclusivo, y para leer en el registro de Android solo las líneas del audio USB y saber si el DAC volvió a funcionar. Pueden llevar el nombre y el número de serie del DAC. Se quedan en tu teléfono, salvo que guardes el reporte para el fabricante y lo compartas.",
         "Los permisos pueden variar según la versión de Android y las funciones disponibles.",
         "Nepantla no utiliza la cámara para tomar fotografías ni almacena imágenes capturadas durante el escaneo de códigos QR."
     ),

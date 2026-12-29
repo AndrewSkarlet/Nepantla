@@ -17,7 +17,7 @@ struct Visto {
     /// Cuántos envíos había en camino después de cada uno
     en_camino: Vec<usize>,
 }
-struct Falso { visto: Arc<Mutex<Visto>>, obedece: bool, se_va_tras: usize, uac2: bool, reloj: AtomicU32 }
+struct Falso { visto: Arc<Mutex<Visto>>, obedece: bool, se_va_tras: usize, uac2: bool, reloj: AtomicU32, sin_reposo: AtomicBool }
 struct Tubo { visto: Arc<Mutex<Visto>>, fuera: VecDeque<()>, se_va_tras: usize, ancho: usize }
 
 impl Puerto for Falso {
@@ -55,6 +55,7 @@ impl Puerto for Falso {
     fn alterno(&self, i: u8, a: u8) -> Result<(), String> { 
         let mut v = self.visto.lock().unwrap();
         v.hechos.push(format!("alterno {i}.{a}"));
+        if self.sin_reposo.load(Relaxed) { return Err(format!("Alterno {i}.{a}: EIO")); }
         // Como un DAC que al cambiar vuelve a su volumen de fábrica
         if a == 0 && self.obedece { v.db = [0; 3]; }
         Ok(())
@@ -82,7 +83,7 @@ impl Isocrono for Tubo {
 
 fn falso(obedece: bool, se_va_tras: usize) -> (Arc<Falso>, Arc<Mutex<Visto>>) {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    (Arc::new(Falso { visto: visto.clone(), obedece, se_va_tras, uac2: false, reloj: AtomicU32::new(48_000) }), visto)
+    (Arc::new(Falso { visto: visto.clone(), obedece, se_va_tras, uac2: false, reloj: AtomicU32::new(48_000), sin_reposo: AtomicBool::new(false) }), visto)
 }
 const FRECUENCIA: u32 = 48_000;
 const PETICION: Peticion = Peticion { frecuencia: FRECUENCIA, canales: 2, rendimiento: 0, formato: codigos::FORMATO_I24, dispositivo: None, backend: crate::salida::Backend::AAudio };
@@ -165,7 +166,7 @@ fn si_le_cambian_la_frecuencia_la_vuelve_a_poner() {
 #[test]
 fn con_reloj_propio_y_32_bits() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000) });
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), sin_reposo: AtomicBool::new(false) });
     let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     assert_eq!((e.estado()["frecuencias"].clone(), e.bits, p.reloj.load(Relaxed)), (serde_json::json!([44_100, 48_000, 88_200, 96_000, 176_400, 192_000]), 32, 48_000));
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 20_000);
@@ -182,7 +183,7 @@ fn con_reloj_propio_y_32_bits() {
 #[test]
 fn devuelve_el_reloj_que_tenia() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000) });
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), sin_reposo: AtomicBool::new(false) });
     let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
     assert_eq!(p.reloj.load(Relaxed), 44_100);
@@ -197,7 +198,7 @@ fn devuelve_el_reloj_que_tenia() {
 #[test]
 fn un_reloj_que_no_contesta_vuelve_a_48() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto, obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(0) });
+    let p = Arc::new(Falso { visto, obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(0), sin_reposo: AtomicBool::new(false) });
     let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
     e.devolver();
@@ -508,7 +509,7 @@ fn se_lee_por_que_hubo_un_corte() {
 #[test]
 fn tras_un_cierre_de_golpe_se_devuelve_lo_de_antes() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000) });
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), sin_reposo: AtomicBool::new(false) });
     visto.lock().unwrap().db = [-5 * 256; 3];
     let guardado = { let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap(); e.originales().to_string() };
     // Aquí se cierra: nadie llamó a `devolver`
@@ -527,4 +528,16 @@ fn un_registro_malo_no_le_manda_nada_raro() {
         o.retomar(malo);
         assert_eq!(o.0, [(0x21, 512, 512, vec![1, 2])], "{malo}");
     }
+}
+
+/// Si el DAC no se queda en reposo al soltarlo, se dice, y se le devuelve lo demás de todos modos
+#[test]
+fn si_no_queda_en_reposo_se_dice() {
+    let (p, visto) = falso(true, usize::MAX);
+    visto.lock().unwrap().db = [0, -3 * 256, -5 * 256];
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p.clone(), "").unwrap();
+    p.sin_reposo.store(true, Relaxed);
+    let dijo = e.devolver();
+    assert!(dijo.ends_with("No se pudo dejar en reposo: Alterno 1.0: EIO"), "{dijo}");
+    assert_eq!(visto.lock().unwrap().db[1..], [-3 * 256, -5 * 256]);
 }

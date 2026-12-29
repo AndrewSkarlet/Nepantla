@@ -92,6 +92,9 @@ object UsbDac {
     // Prueba, apagada al abrir la app: reiniciar el DAC al salir, por si algo suyo no queda como estaba
     var reiniciarAlSalir by mutableStateOf(false)
 
+    // Prueba, apagada al abrir la app: mirar si está mudo antes de avisar, y un primer aviso casi sin espera, para ver si la app se da cuenta y lo repite
+    var provocarFallo by mutableStateOf(false)
+
     // La app se cerró de golpe con el DAC tomado, y sigue conectado como quedó: con el volumen y el reloj de Nepantla
     var porDevolver by mutableStateOf(false)
         private set
@@ -272,9 +275,9 @@ object UsbDac {
             // Ya está como estaba, o se desconectó
             RegistroDac.borrar(t.app)
             soltar(t.con, t.interfaces, reiniciar)
-            val queja = if (avisar) AvisoDac.avisar(t.app, nombre.orEmpty(), t.dispositivo.deviceName) else null
+            val resultado = if (avisar) AvisoDac.avisar(t.app, nombre.orEmpty(), t.dispositivo.deviceName, provocarFallo) else null
             Handler(Looper.getMainLooper()).post {
-                if (avisar) alAvisar(t.dispositivo.deviceName, queja)
+                resultado?.let { alAvisar(t.dispositivo.deviceName, it) }
                 ocupado = false
                 if (conTurno) turno.unlock()
                 // Aquí y no antes: reabrir la canción con el DAC a medio soltar la mandaría a la bocina
@@ -293,8 +296,7 @@ object UsbDac {
             val app = c.applicationContext
             val d = conectado(app)?.takeIf { it.deviceName == sinReconectar } ?: return fallo("No hay ningún DAC USB conectado")
             reproductor()?.pausarPorUsb()
-            val queja = withContext(Dispatchers.IO) { AvisoDac.avisar(app, d.productName?.trim().orEmpty(), d.deviceName) }
-            alAvisar(d.deviceName, queja)
+            alAvisar(d.deviceName, withContext(Dispatchers.IO) { AvisoDac.avisar(app, d.productName?.trim().orEmpty(), d.deviceName, provocarFallo) })
         } finally {
             ocupado = false
             turno.unlock()
@@ -302,10 +304,11 @@ object UsbDac {
     }
 
     // Si falló, sigue haciendo falta el cable. En el hilo principal
-    private fun alAvisar(dispositivo: String, queja: String?) {
+    private fun alAvisar(dispositivo: String, r: ResultadoAviso) {
+        val queja = r.queja
         if (queja == null && sinReconectar == dispositivo) sinReconectar = null
-        aviso = queja?.let { "$it. $RECONECTAR" } ?: AVISADO
-        DiagnosticoReproduccion.registrar("USB", if (queja == null) NivelDiag.INFO else NivelDiag.ADVERTENCIA, "USB_AVISO", queja ?: "Android volvió a ver el DAC, avisado con Shizuku")
+        aviso = queja?.let { "$it. $RECONECTAR" } ?: if (r.comprobado) AVISADO_SIN_ERROR else AVISADO
+        DiagnosticoReproduccion.registrar("USB", if (queja == null) NivelDiag.INFO else NivelDiag.ADVERTENCIA, "USB_AVISO", queja ?: ("Android volvió a ver el DAC, avisado con Shizuku" + if (r.comprobado) ", y la prueba no dio error" else ". No se pudo comprobar"))
     }
 
     // Core dice que ya no lo encuentra, aunque Android todavía no avise
@@ -370,7 +373,24 @@ private fun dB(v: Double) = String.format(Locale.US, "%.1f dB", v).replace('-', 
 const val RECONECTAR = "Desconecta el DAC y vuelve a conectarlo para oírlo otra vez con Android"
 const val AVISANDO = "Devolviéndole el DAC a Android…"
 const val AVISADO = "Android ya volvió a ver el DAC. Si no se oye, desconéctalo y vuelve a conectarlo"
+const val AVISADO_SIN_ERROR = "Android ya volvió a ver el DAC, y una prueba en silencio no dio error. Si no se oye, desconéctalo y vuelve a conectarlo"
 const val DEVUELTO = "Android ya puede usar el DAC otra vez. Si se oye raro, desconéctalo y vuelve a conectarlo"
+
+// Para mandárselo a quien hizo el teléfono. Sin canciones ni nada de la persona
+fun reporteDelTelefono(telefono: List<String>, dac: List<String>, datos: String?): String = listOf(
+    "Reporte del audio USB, hecho con Nepantla ${BuildConfig.VERSION_NAME}",
+    "== Qué pasa ==\nDespués de que una app usa el DAC USB directamente (interfaz USB pública de Android) y lo suelta, Linux recupera la tarjeta de sonido, pero el audio del sistema " +
+        "se queda mudo hasta reconectar el cable. También pasó una vez con solo reiniciar el puerto (USBDEVFS_RESET) por adb, sin ninguna app.\n" +
+        "El error visto es: AudioUSBOffload: enableUSBStream(), ioctl enable playback fail! ret -1 errno 14",
+    "== Teléfono ==\n${telefono.joinToString("\n")}",
+    "== DAC ==\n${dac.joinToString("\n").ifEmpty { "Sin leer" }}",
+    datos ?: "Sin los datos de Android: hacen falta Shizuku y su permiso"
+).joinToString("\n\n")
+
+fun datosDelTelefono(): List<String> = listOfNotNull(
+    "${Build.MANUFACTURER} ${Build.MODEL}", "Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT})", "Versión: ${Build.DISPLAY}", "Parche: ${Build.VERSION.SECURITY_PATCH}",
+    if (Build.VERSION.SDK_INT >= 31) "Procesador: ${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else "Procesador: ${Build.HARDWARE}"
+)
 
 enum class ModoDirecto { BIT_PERFECT, MIXED }
 

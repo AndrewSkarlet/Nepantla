@@ -7,6 +7,8 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -243,6 +245,19 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
     if (verHistorial) HistorialDiagnostico(onCerrar = { verHistorial = false })
 
     LaunchedEffect(Unit) { if (UsbDac.quedaMudo) AvisoDac.vigilar() }
+    var reporteUsb by remember { mutableStateOf<String?>(null) }
+    val guardarReporteUsb = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) alcance.launch {
+            reporteUsb = "Guardando…"
+            reporteUsb = withContext(Dispatchers.IO) {
+                runCatching {
+                    val datos = AvisoDac.leerDatos(context.applicationContext)
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(reporteDelTelefono(datosDelTelefono(), UsbDac.informe, datos).toByteArray()) }
+                    if (datos == null) "Guardado, pero sin los datos de Android: hacen falta Shizuku y su permiso" else "Guardado"
+                }.getOrElse { "No se pudo guardar" }
+            }
+        }
+    }
     SeccionDeFilas("DAC USB") {
         fila("leer-dac") {
             FilaAjuste(
@@ -264,6 +279,18 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
             FilaAjuste(
                 "Devolver el DAC sin reconectarlo (prueba)", AvisoDac.estado.texto + if (listo) ". Toca para repetir el aviso si no funcionó" else "", habilitada = !UsbDac.ocupado,
                 onClick = { if (listo) alcance.launch { UsbDac.avisarOtraVez(context) } else AvisoDac.pedirPermiso() }, icono = R.drawable.ic_usb
+            )
+        }
+        if (UsbDac.quedaMudo) fila("provocar-fallo") {
+            FilaInterruptor(
+                "Provocar el fallo al salir (prueba)", "Mira si el DAC está mudo antes de avisar, y hace un primer intento casi sin espera. Lo que pase queda en la consola",
+                UsbDac.provocarFallo, icono = R.drawable.ic_usb
+            ) { UsbDac.provocarFallo = it }
+        }
+        if (UsbDac.quedaMudo) fila("reporte-usb") {
+            FilaAjuste(
+                "Guardar el reporte para el fabricante", reporteUsb ?: "Un archivo de texto con el error del audio USB, tu modelo de teléfono y tu DAC. No se envía a nadie", habilitada = !UsbDac.ocupado,
+                onClick = { guardarReporteUsb.launch("audio-usb-${Build.MODEL.replace(' ', '-')}.txt") }, icono = R.drawable.ic_info
             )
         }
         fila("reiniciar-dac") {

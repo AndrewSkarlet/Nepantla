@@ -100,7 +100,7 @@ class UsbDacTest {
         val pasos = mutableListOf<String>()
         fun ciclo(sigue: Boolean = true, falla: (ExtremoDac, Int) -> Boolean = { _, _ -> false }): String? {
             pasos.clear()
-            return irseYVolver(listOf(salida, microfono), { e, n -> pasos += (if (e.graba) "mic" else "sal") + n; if (falla(e, n)) throw SecurityException() }, { pasos += "$it" }, { sigue })
+            return irseYVolver(listOf(salida, microfono), 600, { e, n -> pasos += (if (e.graba) "mic" else "sal") + n; if (falla(e, n)) throw SecurityException() }, { pasos += "$it" }, { sigue })
         }
         assertEquals(null, ciclo())
         assertEquals(listOf("sal0", "100", "mic0", "600", "sal1", "100", "mic1"), pasos)
@@ -112,6 +112,49 @@ class UsbDacTest {
         // Sin el DAC no se dice que volvió
         assertEquals("El DAC se desconectó", ciclo(sigue = false))
         assertTrue(pasos.none { it.endsWith("1") })
+    }
+
+    @Test fun `la sonda solo dice lo que vio`() {
+        val error = "12-29 15:00:01.000  900  901 E AudioUSBOffload: enableUSBStream(), ioctl enable playback fail! ret -1 errno 14"
+        val marca = "12-29 15:00:00.500 4000 4000 I NepantlaDac: sonda 7"
+        val bien = "12-29 15:00:01.000  900  901 D AudioUSBOffload: enableUSBStream() ok"
+        assertTrue(leerSonda("$marca\n$error", "sonda 7", null) is ResultadoSonda.ConError)
+        assertEquals(ResultadoSonda.SinError(1, "AudioUSBOffload: enableUSBStream() ok"), leerSonda("$marca\n$bien", "sonda 7", null))
+        // Un error de antes de la marca es del intento anterior
+        assertEquals(ResultadoSonda.SinError(0, null), leerSonda("$error\n$marca", "sonda 7", null))
+        // Sin la marca, o si el silencio se fue a la bocina, no se afirma nada
+        for (x in listOf("", bien, error)) assertTrue(leerSonda(x, "sonda 7", null) is ResultadoSonda.NoSeSabe)
+        assertEquals(ResultadoSonda.NoSeSabe("otra salida"), leerSonda("$marca\n$bien", "sonda 7", "otra salida"))
+        assertTrue(leerSonda("$marca\n$error", "sonda 7", "otra salida") is ResultadoSonda.ConError)
+    }
+
+    @Test fun `se repite el aviso solo si se vio el error`() {
+        val esperas = mutableListOf<Long>()
+        val notas = mutableListOf<String>()
+        fun probar(vararg sondas: ResultadoSonda, queja: String? = null, lista: List<Long> = ESPERAS_AVISO): ResultadoAviso {
+            esperas.clear(); notas.clear()
+            val quedan = sondas.toMutableList()
+            return intentarAviso(lista, { esperas += it; queja }, { quedan.removeAt(0) }, { notas += it })
+        }
+        val mal = ResultadoSonda.ConError("errno 14")
+        val bien = ResultadoSonda.SinError(1, "ok")
+        assertEquals(ResultadoAviso(null, true), probar(bien)); assertEquals(listOf(600L), esperas)
+        assertEquals(ResultadoAviso(null, true), probar(mal, bien)); assertEquals(listOf(600L, 1_000L), esperas)
+        assertEquals(ResultadoAviso(null, true), probar(mal, bien, lista = ESPERAS_DE_PRUEBA)); assertEquals(listOf(50L, 600L), esperas)
+        assertTrue("3 intentos" in probar(mal, mal, mal).queja!!); assertEquals(3, notas.size)
+        assertEquals(ResultadoAviso(null, false), probar(ResultadoSonda.NoSeSabe("x"))); assertEquals(1, esperas.size)
+        assertEquals(ResultadoAviso("no"), probar(queja = "no")); assertEquals(1, esperas.size)
+    }
+
+    @Test fun `la tarjeta en la lista de Linux`() {
+        val lista = " 0 [mt6878         ]: mt6878 - mt6878\n                      mt6878\n 1 [Audio          ]: USB-Audio - KT USB Audio\n"
+        assertTrue(tarjetaEnLista(lista, "1") && tarjetaEnLista(lista, "0"))
+        assertTrue(!tarjetaEnLista(lista, "2") && !tarjetaEnLista("--- no soundcards ---", "1"))
+    }
+
+    @Test fun `el reporte para el fabricante dice si faltan datos`() {
+        assertTrue("hacen falta Shizuku" in reporteDelTelefono(listOf("Moto"), emptyList(), null))
+        assertTrue(reporteDelTelefono(listOf("Moto"), listOf("KT"), "== Tarjetas ==").endsWith("== Tarjetas =="))
     }
 
     @Test fun `lo que mide mientras suena`() {
