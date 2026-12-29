@@ -4,6 +4,17 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.31.0
+
+- Radio: suenan las estaciones HLS, hay estaciones de música de México y de Japón, y se buscan por nombre, también en un directorio de internet con aviso.
+- Inicio: las tarjetas de arriba se encogen y crecen al deslizarlas.
+- La fila del reproductor ya no cambia de color ni recarga la portada al subir y bajar.
+- Las opciones de lo elegido vuelven a salir desde abajo.
+- Menús con el título fijo y sin saltos de alto.
+- «Disco 1» en una burbuja unida a sus canciones.
+- Ajustes rápidos del ecualizador en botones unidos.
+- Compartir perfil y letra: opciones con su nombre y fondo sin cuadros.
+
 ## 0.30.0
 
 - Con estrellas, solo las de 5 son favoritas. Las de 4 van en una lista nueva, Preferentes.

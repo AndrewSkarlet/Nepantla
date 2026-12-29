@@ -95,6 +95,20 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Interfaz 0.36.0" to listOf(
+        "Inicio: al deslizar las tarjetas de arriba, una se encoge mientras la otra crece, y el botón se queda en su lugar.",
+        "La fila del reproductor sube y baja con la misma portada, sin cambiar de color ni cargarla otra vez.",
+        "Al elegir varias canciones o listas, sus opciones vuelven a salir desde abajo.",
+        "En los menús, el título se queda arriba y solo se mueve lo de abajo. Al deslizar los temas, lo demás ya no cambia de lugar.",
+        "En un álbum de varios discos, «Disco 1» va en una burbuja unida a sus canciones.",
+        "Los ajustes rápidos del ecualizador son botones unidos, como las demás opciones.",
+        "Compartir el perfil o la letra: cada opción dice qué cambia, y el fondo con la portada ya no se ve con cuadros."
+    ),
+    "Nepantla 0.31.0 Beta" to listOf(
+        "Radio: suenan las estaciones que transmiten en HLS (los enlaces que terminan en .m3u8).",
+        "Más estaciones para empezar, con música de México y de Japón.",
+        "Busca estaciones por nombre, entre las tuyas o en Radio Browser, un directorio de internet. La app avisa antes de buscar ahí."
+    ),
     "Motor 0.43.0" to listOf(
         "Mide hasta qué tono llega cada canción y si pasó antes por un formato que recorta el sonido, como el MP3."
     ),

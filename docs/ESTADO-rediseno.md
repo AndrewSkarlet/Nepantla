@@ -27,6 +27,18 @@ Andrew aprobó empezarlo el 28 de diciembre de 2026, sobre unas maquetas. Va por
 - Puntuar se cambia entre «Me gusta» y estrellas, y en el reproductor van más pequeños que en la maqueta.
 - Solo las de 5 estrellas son favoritas; las de 4 son las preferentes, un poco más abajo (28 dic 2026, 19:42). Que sea una lista propia es lectura de Claude.
 
+## Decisiones de Andrew (29 de diciembre de 2026), al probar la 0.30.0
+
+Hechas en la app 0.31.0, interfaz 0.36.0. Falta que las vea en su teléfono.
+
+- La barra de arriba para lo elegido no le gustó: vuelve el panel que sale desde abajo (`DesdeAbajo`, en `SeleccionEIndice.kt`, y `PanelListas.kt`).
+- En los menús, el título fijo y lo demás se mueve, como en Biblioteca (`PaginaFija.kt`). Nada cambia de alto al deslizar.
+- Las tarjetas de Inicio, con la animación de su video. La fila del reproductor, sin cambio de color ni recarga de la portada.
+- «Disco 1» en una burbuja unida a la lista, con el mismo aire arriba y abajo.
+- Los ajustes rápidos del ecualizador, como los demás grupos: Plano va abajo en grande, porque quita lo demás.
+- Compartir perfil y letra: una etiqueta por opción, y el fondo sin cuadros.
+- Radio: HLS, estaciones de México y Japón integradas, buscar por nombre y consultar un directorio de internet con aviso (`docs/ESTADO-funciones.md`).
+
 ## Elecciones de Claude, por confirmar
 
 - El orden de las pestañas, y que Juntos deje de ser una: es un botón en Inicio y una fila en Ajustes.
