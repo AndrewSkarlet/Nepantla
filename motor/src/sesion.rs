@@ -460,6 +460,8 @@ const BUSQUEDA_PEDIDA: u8 = 1;
 const BUSQUEDA_RELLENANDO: u8 = 2;
 /// Fundidos de una búsqueda (salida y entrada)
 const FUNDIDO_BUSQUEDA_MS: u32 = 8;
+/// Directo al DAC. Con menos, Andrew oía un sonidito al saltar (29 dic 2026)
+const FUNDIDO_BUSQUEDA_USB_MS: u32 = 20;
 /// Lo más que puede durar el de la pausa: más largo parecería que no hizo caso
 const FUNDIDO_PAUSA_MAX_MS: u32 = 2_000;
 /// Hasta dónde se puede buscar en una pista que no dice cuánto dura (1 000 h)
@@ -2432,7 +2434,7 @@ fn intentar_abrir(s: &Sesion, destino: u32, formato: i32, formatos: &[i32], inte
                             format!("Android no abrió la salida en {pedido}: se entrega en {entregado}"),
                             Some(json!({"pedido": pedido, "entregado": entregado, "frecuencia": destino, "rechazos": rechazos})));
                     }
-                    s.compartido.fundido_frames.store(destino / 1000 * FUNDIDO_BUSQUEDA_MS, Relaxed);
+                    s.compartido.fundido_frames.store(destino / 1000 * if s.backend() == Backend::Usb { FUNDIDO_BUSQUEDA_USB_MS } else { FUNDIDO_BUSQUEDA_MS }, Relaxed);
                     s.compartido.vibracion.abrir(destino, info_salida.latencia_estimada_ms);
                     s.compartido.visual.abrir(destino, info_salida.latencia_estimada_ms);
                     registrar_salida_abierta(s, destino, mezclador, info_salida);

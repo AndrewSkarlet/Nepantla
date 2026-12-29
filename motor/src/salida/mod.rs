@@ -75,6 +75,9 @@ pub struct Compartido {
     pub posicion_frames: AtomicU64,
     /// Largo de los fundidos de una búsqueda en frames de salida (lo fija la sesión al abrir)
     pub fundido_frames: AtomicU32,
+    /// Al tirar el búfer, por dónde va lo que se apaga y cuánto es, en frames (0 = sin empezar). Solo los toca el callback
+    descarte_hechos: AtomicU32,
+    descarte_total: AtomicU32,
     /// Frames que faltan del fundido de entrada tras una búsqueda (solo lo baja el callback)
     pub rampa_entrada: AtomicU32,
     /// 0.42.0: fundido al pausar y al reanudar, en frames de salida (0 = de golpe). Lo fija la sesión
@@ -121,6 +124,8 @@ impl Compartido {
             descartar: AtomicBool::new(false),
             posicion_frames: AtomicU64::new(0),
             fundido_frames: AtomicU32::new(0),
+            descarte_hechos: AtomicU32::new(0),
+            descarte_total: AtomicU32::new(0),
             rampa_entrada: AtomicU32::new(0),
             fundido_pausa_frames: AtomicU32::new(0),
             pausa_de_golpe: AtomicBool::new(false),
@@ -227,6 +232,10 @@ pub(crate) unsafe fn llenar_crudo(audio: *mut u8, n: usize, formato: i32, fuente
     }
 }
 
+/// De 1 a 0, sin esquinas al empezar ni al acabar
+#[inline]
+fn apagar(van: usize, total: usize) -> f64 { let x = 1.0 - van as f64 / total.max(1) as f64; x * x * (3.0 - 2.0 * x) }
+
 /// Corazón del callback (estéreo entrelazado). Seguro para tiempo real.
 /// `destino.len() / 2` es el tamaño REAL de esta llamada (puede variar).
 pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &Compartido) {
@@ -251,16 +260,27 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
         // posición y se tira. Después, silencio hasta que la sesión vuelva a llenarlo.
         let mut fundidos = 0;
         if !callado && c.listo.load(Relaxed) {
-            let n = (c.fundido_frames.load(Relaxed) as usize)
-                .min(consumidor.occupied_len() / 2)
-                .min(destino.len() / 2);
-            fundidos = if exacta {
-                let hasta = if n > 0 { consumidor.mas_callado(n) + 1 } else { 0 };
-                consumidor.entregar(&mut destino[..hasta * 2], |_| 1.0)
-            } else {
-                consumidor.entregar(&mut destino[..n * 2], |i| (1.0 - (i + 1) as f64 / n as f64) * de_pausa(i))
-            } / 2;
+            let hay = consumidor.occupied_len() / 2;
+            let (hechos, mut total) = (c.descarte_hechos.load(Relaxed) as usize, c.descarte_total.load(Relaxed) as usize);
+            if total == 0 {
+                total = (c.fundido_frames.load(Relaxed) as usize).min(hay);
+                if exacta && total > 0 { total = consumidor.mas_callado(total) + 1; }
+            }
+            let n = total.saturating_sub(hechos).min(hay).min(destino.len() / 2);
+            fundidos = consumidor.entregar(&mut destino[..n * 2], |i| if exacta { 1.0 } else { apagar(hechos + i + 1, total) * de_pausa(i) }) / 2;
+            // No cabe en este callback: sigue en el que viene. Antes se apretaba en uno solo, y en USB son 5 ms
+            if n > 0 && hechos + n < total {
+                c.descarte_hechos.store((hechos + n) as u32, Relaxed);
+                c.descarte_total.store(total as u32, Relaxed);
+                destino[fundidos * 2..].fill(T::SILENCIO);
+                m.registrar_callback(solicitados, fundidos as u64);
+                c.posicion_frames.fetch_add(fundidos as u64, Relaxed);
+                c.entregado(consumidor.leidas(), false);
+                return;
+            }
         }
+        c.descarte_hechos.store(0, Relaxed);
+        c.descarte_total.store(0, Relaxed);
         destino[fundidos * 2..].fill(T::SILENCIO);
         let tirados = consumidor.saltar(consumidor.occupied_len() & !1);
         // Lo que se iba a saltar ya lo contó la sesión (frames_rehechos)
@@ -375,7 +395,7 @@ impl Despedida {
     fn llenar<T: MuestraSalida>(&mut self, destino: &mut [T], lector: &mut Lector) {
         let n = (self.total - self.hechos).min(destino.len() / 2);
         let (hechos, total, exacta) = (self.hechos, self.total, self.exacta);
-        let leidas = lector.entregar(&mut destino[..n * 2], |i| if exacta { 1.0 } else { 1.0 - (hechos + i + 1) as f64 / total as f64 });
+        let leidas = lector.entregar(&mut destino[..n * 2], |i| if exacta { 1.0 } else { apagar(hechos + i + 1, total) });
         destino[leidas..].fill(T::SILENCIO);
         self.hechos += n;
     }

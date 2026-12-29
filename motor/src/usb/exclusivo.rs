@@ -43,9 +43,9 @@ pub const BUFER_MS: u32 = ENVIO_MS * EN_CAMINO as u32;
 /// se oye como un tronido o se pierde. Sin medir en ninguno: es holgado a propósito
 const ASENTAR_MS: u32 = 100;
 /// Lo que descansa el DAC después de cambiarle el alterno, antes de pedirle otra cosa
-const DESCANSO: Duration = Duration::from_millis(20);
+const DESCANSO: Duration = Duration::from_millis(30);
 /// Al parar a media canción: lo que tarda en apagarse, o hasta dónde se busca lo más callado si no se puede tocar la música
-const DESPEDIDA_MS: u32 = 20;
+const DESPEDIDA_MS: u32 = 60;
 /// Entre una canción y la que sigue, el DAC recibe silencio hasta por este tiempo: quedarse sin nada de golpe también truena
 const GUARDIA: Duration = Duration::from_millis(2_500);
 /// Cuántas veces seguidas se vuelve a empezar si el DAC sigue ahí pero no acepta un envío
@@ -351,9 +351,13 @@ impl Exclusivo {
         // Si algo falla en medio, la próxima vez se pone todo otra vez
         self.hz.store(0, Relaxed);
         self.cambiado.store(true, Relaxed);
-        // Lo que quedaba en camino era silencio
+        // Lo que quedaba en camino era silencio: que acabe solo. Cancelarlo y cambiar de alterno enseguida es más de lo que aguanta un DAC delicado
+        if let Some(h) = self.heredado.lock().unwrap_or_else(|x| x.into_inner()).as_mut() {
+            while h.en_camino > 0 && matches!(h.iso.esperar(50), Ok(Some(_))) { h.en_camino -= 1; }
+        }
         self.soltar_heredado();
         p.alterno(s.interfaz, 0)?;
+        std::thread::sleep(DESCANSO);
         if let (Clase::Uac2, Frecuencias::DelReloj(r)) = (d.clase, &s.frecuencias) {
             let reloj = consulta::reloj_puesto(d, &mut Lee(p), *r)?;
             let indice = (reloj as u16) << 8 | d.interfaz_control as u16;
@@ -528,7 +532,13 @@ pub fn abrir(e: Arc<Exclusivo>, peticion: Peticion, mut lector: Lector, comparti
                 Err(_) => return Err(ErrorMotor::fatal("USB_OCUPADO", "El DAC todavía suena con lo anterior")),
             }
         };
-        e.poner(hz, bits).map_err(|m| ErrorMotor::fatal("USB_FRECUENCIA", m))?;
+        if let Err(m) = e.poner(hz, bits) {
+            *e.motivo.lock().unwrap_or_else(|x| x.into_inner()) = m.clone();
+            if e.puerto.sigue() { return Err(ErrorMotor::fatal("USB_FRECUENCIA", m)); }
+            // Se apagó al cambiarlo: probar otra frecuencia no sirve, y la app tiene que saberlo
+            e.perdido.store(true, Relaxed);
+            return Err(ErrorMotor::fatal("USB_DESCONECTADO", format!("El DAC USB se apagó al cambiarle la frecuencia o los bits: {m}")));
+        }
     }
     let (parar, quieto) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     let info = InfoSalida {

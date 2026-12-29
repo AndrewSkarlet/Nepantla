@@ -169,12 +169,15 @@ impl Lector {
     /// ¿Sale sin tocar? Si Nepantla tiene que bajar el volumen, no: entonces entra y sale poco a poco, como siempre
     pub fn exacta(&self) -> bool { self.intacta && self.volumen == 1.0 && self.volumen_a == 1.0 }
 
-    /// Dónde cortar sin cambiar muestras y que se note lo menos posible: el frame más callado de los próximos `frames`
+    /// Dónde cortar sin cambiar muestras y que se note lo menos posible, en los próximos `frames`: el pedacito que se mueve menos y, ahí, su frame más callado. Solo el
+    /// frame más callado no basta: un grave fuerte también pasa por cero, y cortado ahí se oye
     pub fn mas_callado(&self, frames: usize) -> usize {
-        (0..frames.min(self.audio.occupied_len() / 2)).min_by(|a, b| {
-            let nivel = |i: &usize| self.mirar(i * 2).abs().max(self.mirar(i * 2 + 1).abs());
-            nivel(a).total_cmp(&nivel(b))
-        }).unwrap_or(0)
+        const PEDAZO: usize = 32;
+        let frames = frames.min(self.audio.occupied_len() / 2);
+        let nivel = |i: usize| self.mirar(i * 2).abs().max(self.mirar(i * 2 + 1).abs());
+        let mayor = |a: usize| (a..(a + PEDAZO).min(frames)).map(nivel).fold(0.0, f64::max);
+        let Some((_, a)) = (0..frames).step_by(PEDAZO).map(|a| (mayor(a), a)).min_by(|x, y| x.0.total_cmp(&y.0)) else { return 0 };
+        (a..(a + PEDAZO).min(frames)).min_by(|x, y| nivel(*x).total_cmp(&nivel(*y))).unwrap_or(0)
     }
 
     /// Antes de cada callback que se vaya a comprobar
