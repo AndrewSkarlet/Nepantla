@@ -199,16 +199,15 @@ class PerfilSalidaTest {
         assertFalse(oculto, "ana" in oculto.lowercase())
     }
 
-    // Lo elegido en Avanzado manda, y la frecuencia es siempre la del sondeo
+    // Los bits elegidos mandan, y la frecuencia es siempre la del sondeo
     @Test
-    fun avanzado_manda_y_la_frecuencia_es_la_leida() {
+    fun lo_elegido_manda_y_la_frecuencia_es_la_leida() {
         val plan = DetectorSalida.planDe(deteccion(hardware("ENTERO_16"), hz = 96_000))
         assertEquals(96_000, plan.mezcladorHz)
         assertNull(plan.frecuenciaFija)
-        fun con(b: BitsSalida, modo: ModoAudio = ModoAudio.AVANZADO) = planDelModo(plan, modo, b, FRECUENCIA_AUTOMATICA, REMUESTREO_PREDETERMINADO)
+        fun con(b: BitsSalida) = planDelModo(plan, b, FRECUENCIA_AUTOMATICA, REMUESTREO_PREDETERMINADO)
         assertTrue(con(BitsSalida.AUTOMATICO).bits16)
         assertTrue(con(BitsSalida.F32).flotante)
         assertTrue(con(BitsSalida.B24).bits24)
-        assertTrue("fuera de Avanzado no cuenta lo elegido ahí", con(BitsSalida.F32, ModoAudio.AUTOMATICO).bits16)
     }
 }
