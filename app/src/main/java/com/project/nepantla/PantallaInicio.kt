@@ -249,13 +249,9 @@ private fun ContenidoInicio(
     }
     // Pulsación larga en una canción: selección múltiple, con el mismo panel que en Biblioteca
     val seleccion = remember { SeleccionBiblioteca() }
-    var panelExpandido by remember { mutableStateOf(true) }
-    var altoPanel by remember { mutableIntStateOf(0) }
     var anadiendo by remember { mutableStateOf<List<Cancion>?>(null) }
-    val colapsarAlDesplazar = rememberColapsarAlDesplazar(seleccion.activa) { panelExpandido = false }
     val eliminar = rememberEliminador { seleccion.salir() }
     LaunchedEffect(seleccion.activa) {
-        if (seleccion.activa) panelExpandido = true
         EstadoUI.seleccionActiva = seleccion.activa
     }
     DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
@@ -267,10 +263,9 @@ private fun ContenidoInicio(
         ListaInicio.AUDIOLIBROS -> seleccion.alcance
         null -> (vuelve + audiolibros + nuevas).map { claveCancion(it) }
     }
-    val espacioInferior = if (seleccion.activa) with(LocalDensity.current) { altoPanel.toDp() } + 12.dp else EspacioFinal
 
-    Box(Modifier.fillMaxSize().nestedScroll(colapsarAlDesplazar)) {
-    CompositionLocalProvider(LocalEspacioInferior provides espacioInferior) {
+    Box(Modifier.fillMaxSize()) {
+    Box {
     // La lista completa entra con un acercamiento suave; al volver, al revés
     AnimatedContent(
         targetState = verTodo,
@@ -366,9 +361,6 @@ private fun ContenidoInicio(
         elegidas = ::elegidas,
         acciones = acciones,
         colecciones = colecciones,
-        expandido = panelExpandido,
-        onCambiarExpandido = { panelExpandido = it },
-        onAlto = { altoPanel = it },
         onSeleccionarTodo = { seleccion.elegirTodos(clavesVisibles()) },
         onAnadirALista = { anadiendo = it },
         onEliminar = { eliminar(elegidas()) },
@@ -393,7 +385,7 @@ internal fun TituloDeInicio(titulo: String, onVerTodo: (() -> Unit)? = null) {
 
 // Las que arma la app con el análisis y el historial. Con cuatro portadas, como las demás listas
 @Composable
-private fun FilaDePlaylists(armadas: Map<PlaylistAutomatica, List<Cancion>>, onAbrir: (String) -> Unit) {
+internal fun FilaDePlaylists(armadas: Map<PlaylistAutomatica, List<Cancion>>, onAbrir: (String) -> Unit) {
     Column {
         TituloDeInicio("Hechas para ti")
         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

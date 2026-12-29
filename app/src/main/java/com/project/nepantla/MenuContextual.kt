@@ -1,7 +1,26 @@
 package com.project.nepantla
 
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -22,24 +41,35 @@ val LocalIrAlAlbum = compositionLocalOf<(String) -> Unit> { {} }
 
 // ---------- El menú contextual de una canción ----------
 //
-// Es uno solo en toda la app: lo abren los tres puntos del reproductor y la pulsación larga
-// en Biblioteca, búsqueda, listas, página del artista e Inicio. Cambian las opciones que
-// no tienen sentido en cada lugar: el reproductor ofrece temporizador, ecualizador,
-// velocidad y volumen; el resto, «Reproducir siguiente» y «Agregar a la fila».
+// Es uno solo en toda la app: lo abren los tres puntos del reproductor y los de cada canción. El reproductor agrega
+// «Mientras suena». El ecualizador de toda la música ya no va aquí: es una pestaña, Sonido.
 
 const val ASIGNAR_EQ = "Asignar EQ a esta canción"
 
 enum class OpcionPista {
     REPRODUCIR_SIGUIENTE, AGREGAR_A_FILA, FAVORITA, ANADIR_A_LISTA, QUITAR_DE_LISTA,
-    IR_AL_ALBUM, DETALLES, COMPARTIR, COMPARTIR_LETRA,
-    TEMPORIZADOR, ECUALIZADOR, VELOCIDAD, VISUALIZADOR, VOLUMEN,
+    IR_AL_ALBUM, DETALLES, COMPARTIR, COMPARTIR_LETRA, AUDIOLIBRO, BORRAR,
+    TEMPORIZADOR, VELOCIDAD, VISUALIZADOR, VOLUMEN,
     EQ_DE_CANCION
+}
+
+// El EQ que tiene asignado la canción, para decirlo en su menú. null: ninguno, suena con el de siempre
+@Composable
+private fun rememberEqDeCancion(id: Long?): String? {
+    val context = LocalContext.current
+    val guardados = rememberCambiosEq(AlmacenEq::guardados)
+    val nombre by produceState<String?>(null, id, guardados) {
+        value = if (id == null) null else withContext(Dispatchers.IO) { runCatching { AlmacenEq.edicion(context).asignado(ObjetivoEq.cancion(id))?.nombre }.getOrNull() }
+    }
+    return nombre
 }
 
 @Composable
 fun HojaOpcionesPista(
     titulo: String,
     artista: String,
+    // null: lo que suena no está en la biblioteca
+    cancion: Cancion?,
     favorita: Boolean,
     onCerrar: () -> Unit,
     onOpcion: (OpcionPista) -> Unit,
@@ -48,68 +78,85 @@ fun HojaOpcionesPista(
     quitarDe: String? = null,
     // Lo de Nepantla Red (tarjetasDeRed): vacío sin otro teléfono conectado
     deRed: List<TarjetaOpcion> = emptyList(),
-    // El archivo está en otro teléfono: no hay nada que compartir desde aquí
-    deOtroTelefono: Boolean = false,
-    // Con «Me gusta» o estrellas (Puntuar.kt), en lugar de la tarjeta de favoritos
+    // Con «Me gusta» o estrellas (Puntuar.kt), en lugar del botón de favorita
     puntuacion: (@Composable () -> Unit)? = null
 ) {
-    fun tarjeta(texto: String, icono: Int, opcion: OpcionPista, subtitulo: String? = null) =
-        TarjetaOpcion(texto, icono, subtitulo = subtitulo) { onOpcion(opcion) }
+    // El archivo está en otro teléfono: aquí no hay nada que compartir ni que borrar
+    val deOtroTelefono = cancion != null && com.project.nepantla.red.esUriRemota(cancion.uri)
+    fun tarjeta(texto: String, icono: Int, opcion: OpcionPista, subtitulo: String? = null, valor: String? = null) =
+        TarjetaOpcion(texto, icono, subtitulo = subtitulo, valor = valor) { onOpcion(opcion) }
 
-    val acciones = buildList {
-        if (!enReproductor) {
-            add(tarjeta("Reproducir siguiente", R.drawable.ic_play_next, OpcionPista.REPRODUCIR_SIGUIENTE))
-            add(tarjeta("Agregar a la fila", R.drawable.ic_queue_add, OpcionPista.AGREGAR_A_FILA))
-        }
-        if (puntuacion == null) add(
-            tarjeta(
-                if (favorita) "Quitar de favoritos" else "Agregar a favoritos",
-                if (favorita) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
-                OpcionPista.FAVORITA
-            )
-        )
-        add(tarjeta("Agregar a la lista", R.drawable.ic_playlist_add, OpcionPista.ANADIR_A_LISTA))
-        if (quitarDe != null) add(tarjeta("Quitar de \"$quitarDe\"", R.drawable.ic_playlist, OpcionPista.QUITAR_DE_LISTA))
+    val botones = buildList {
+        if (puntuacion == null) add(BotonDeMenu(if (favorita) "Quitar" else "Favorita", if (favorita) R.drawable.ic_favorite else R.drawable.ic_favorite_border, favorita, if (favorita) "Quitar de favoritas" else "Agregar a favoritas") { onOpcion(OpcionPista.FAVORITA) })
+        add(BotonDeMenu("A una lista", R.drawable.ic_playlist_add, descripcion = "Agregar a una lista") { onOpcion(OpcionPista.ANADIR_A_LISTA) })
+        add(BotonDeMenu("Sigue esta", R.drawable.ic_play_next, descripcion = "Reproducir siguiente") { onOpcion(OpcionPista.REPRODUCIR_SIGUIENTE) })
+        add(BotonDeMenu("A la fila", R.drawable.ic_queue_add, descripcion = "Agregar a la fila") { onOpcion(OpcionPista.AGREGAR_A_FILA) })
     }
-
-    val sobreLaPista = buildList {
-        add(tarjeta("Ir al álbum", R.drawable.ic_album, OpcionPista.IR_AL_ALBUM))
-        add(tarjeta("Detalles", R.drawable.ic_info, OpcionPista.DETALLES))
-        // En el reproductor van los dos: este y el global
-        add(tarjeta("Asignar EQ", R.drawable.ic_equalizer, OpcionPista.EQ_DE_CANCION, "Solo para esta canción"))
-        if (!deOtroTelefono) add(tarjeta("Compartir", R.drawable.ic_share, OpcionPista.COMPARTIR))
-        add(tarjeta("Compartir letra", R.drawable.ic_lyrics, OpcionPista.COMPARTIR_LETRA))
-        if (enReproductor) {
-            add(tarjeta("Temporizador de apagado", R.drawable.ic_timer, OpcionPista.TEMPORIZADOR, Temporizador.descripcion()))
-            add(tarjeta("Ecualizador", R.drawable.ic_equalizer, OpcionPista.ECUALIZADOR, "Para toda tu música"))
-            // Con algo puesto dice qué (lo que rige: con BitPerfect, nada)
-            add(tarjeta("Velocidad y tono", R.drawable.ic_speed, OpcionPista.VELOCIDAD, textoResumenTempo(AjustesAudio.tempo)))
+    val eq = rememberEqDeCancion(cancion?.id)
+    val suEq = tarjeta("Asignar EQ", R.drawable.ic_equalizer, OpcionPista.EQ_DE_CANCION, valor = eq ?: "El global")
+    val grupos = buildList {
+        if (enReproductor) add(GrupoDeMenu("Mientras suena", buildList {
+            if (cancion != null) add(suEq)
+            // Lo que rige: con BitPerfect, nada
+            add(tarjeta("Velocidad y tono", R.drawable.ic_speed, OpcionPista.VELOCIDAD, valor = textoResumenTempo(AjustesAudio.tempo) ?: "1x"))
+            add(tarjeta("Temporizador", R.drawable.ic_timer, OpcionPista.TEMPORIZADOR, valor = Temporizador.descripcion() ?: "Apagado"))
             // Solo con alguno encendido en Ajustes › Extensiones
             if (Extensiones.visualizadores.isNotEmpty()) add(tarjeta("Visualizador", R.drawable.ic_waveform, OpcionPista.VISUALIZADOR))
-            add(
-                tarjeta(
-                    if (AjustesAudio.volumenVisible) "Ocultar volumen" else "Mostrar volumen",
-                    if (AjustesAudio.volumenVisible) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
-                    OpcionPista.VOLUMEN
-                )
-            )
+            add(TarjetaOpcion("Volumen en el reproductor", R.drawable.ic_volume_up, puesta = AjustesAudio.volumenVisible) { onOpcion(OpcionPista.VOLUMEN) })
+        }))
+        if (cancion != null) {
+            add(GrupoDeMenu("Compartir", buildList {
+                if (!deOtroTelefono) add(tarjeta("Compartir la canción", R.drawable.ic_share, OpcionPista.COMPARTIR))
+                add(tarjeta("Compartir la letra", R.drawable.ic_lyrics, OpcionPista.COMPARTIR_LETRA))
+                addAll(deRed)
+            }))
+            add(GrupoDeMenu("La canción", buildList {
+                if (!enReproductor) add(suEq)
+                add(tarjeta("Ir al álbum", R.drawable.ic_album, OpcionPista.IR_AL_ALBUM))
+                add(tarjeta("Detalles", R.drawable.ic_info, OpcionPista.DETALLES))
+                add(TarjetaOpcion(if (cancion.id in MarcasAudiolibro.ids) "Quitar de audiolibros" else "Marcar como audiolibro", R.drawable.ic_audiobook, iconoFinal = null) { onOpcion(OpcionPista.AUDIOLIBRO) })
+                if (quitarDe != null) add(TarjetaOpcion("Quitar de «$quitarDe»", R.drawable.ic_playlist, iconoFinal = null) { onOpcion(OpcionPista.QUITAR_DE_LISTA) })
+                if (!deOtroTelefono) add(TarjetaOpcion("Borrar del teléfono", R.drawable.ic_delete, iconoFinal = null) { onOpcion(OpcionPista.BORRAR) })
+            }))
         }
     }
-
-    HojaDeOpciones(titulo, artista, listOf(acciones, deRed, sobreLaPista), onCerrar, puntuacion)
+    HojaConTitulo(titulo, artista, onCerrar = onCerrar, completa = true) {
+        if (cancion != null) {
+            puntuacion?.let { it(); Spacer(Modifier.height(6.dp)) }
+            BotonesDeMenu(botones)
+        }
+        grupos.filter { it.opciones.isNotEmpty() }.forEach { g ->
+            TituloDeHoja(g.titulo)
+            GrupoTarjetas(g.opciones, separacion = 2.dp, rellenoVertical = 14.dp)
+        }
+    }
 }
 
-// La forma del menú contextual: título y grupos de tarjetas
+private class GrupoDeMenu(val titulo: String, val opciones: List<TarjetaOpcion>)
+
+internal class BotonDeMenu(val texto: String, val icono: Int, val puesto: Boolean = false, val descripcion: String = texto, val onClick: () -> Unit)
+
+// Lo que más se usa, en botones altos del mismo ancho: el icono y, debajo, su nombre
 @Composable
-fun HojaDeOpciones(
-    titulo: String,
-    subtitulo: String?,
-    grupos: List<List<TarjetaOpcion>>,
-    onCerrar: () -> Unit,
-    arriba: (@Composable () -> Unit)? = null
-) {
+internal fun BotonesDeMenu(botones: List<BotonDeMenu>) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val c = MaterialTheme.colorScheme
+    botones.forEach { b ->
+        val tinta = if (b.puesto) c.onPrimary else c.onSecondaryContainer
+        Column(
+            Modifier.weight(1f).clip(RoundedCornerShape(esquina(22))).background(if (b.puesto) c.primary else c.secondaryContainer)
+                .clickable(onClickLabel = b.descripcion, role = Role.Button, onClick = b.onClick).padding(horizontal = 4.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(painterResource(b.icono), null, Modifier.size(24.dp), tint = tinta)
+            Text(b.texto, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = tinta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+// La forma de un menú corto: título y grupos de tarjetas
+@Composable
+fun HojaDeOpciones(titulo: String, subtitulo: String?, grupos: List<List<TarjetaOpcion>>, onCerrar: () -> Unit) {
     HojaConTitulo(titulo, subtitulo, onCerrar = onCerrar, completa = true) {
-        arriba?.let { it(); Spacer(Modifier.height(6.dp)) }
         grupos.filter { it.isNotEmpty() }.forEachIndexed { i, grupo ->
             if (i > 0) Spacer(Modifier.height(10.dp))
             GrupoTarjetas(grupo, separacion = 2.dp, rellenoVertical = 14.dp)
@@ -119,7 +166,7 @@ fun HojaDeOpciones(
 
 private enum class PasoMenu { OPCIONES, DETALLES, LISTAS }
 
-// El menú de una canción cualquiera de la biblioteca (pulsación larga)
+// El menú de una canción cualquiera de la biblioteca (sus tres puntos)
 @Composable
 fun MenuCancion(
     cancion: Cancion,
@@ -132,6 +179,7 @@ fun MenuCancion(
     val irAlAlbum = LocalIrAlAlbum.current
     val ecualizar = LocalEcualizar.current
     val abrirLetra = LocalCompartirLetra.current
+    val eliminar = rememberEliminador(onCerrar)
     var paso by remember(cancion.id) { mutableStateOf(PasoMenu.OPCIONES) }
 
     fun aviso(texto: String) = Toast.makeText(context, texto, Toast.LENGTH_SHORT).show()
@@ -140,10 +188,10 @@ fun MenuCancion(
         PasoMenu.OPCIONES -> HojaOpcionesPista(
             titulo = cancion.titulo,
             artista = cancion.artista,
+            cancion = cancion,
             favorita = colecciones.esFavorito(cancion.id),
             quitarDe = listaActual,
             deRed = tarjetasDeRed(listOf(cancion), alElegir = onCerrar),
-            deOtroTelefono = com.project.nepantla.red.esUriRemota(cancion.uri),
             puntuacion = if (colecciones.formaDePuntuar == FormaDePuntuar.FAVORITAS) null else ({ TarjetaDePuntuacion(cancion.id, colecciones) }),
             onCerrar = onCerrar,
             onOpcion = { opcion ->
@@ -181,9 +229,11 @@ fun MenuCancion(
                         onCerrar()
                     }
                     OpcionPista.COMPARTIR_LETRA -> { onCerrar(); abrirLetra(cancion) }
+                    OpcionPista.AUDIOLIBRO -> marcarAudiolibro(context, cancion, onCerrar)
+                    // El menú se queda hasta que Android conteste: sin él se perdería su respuesta
+                    OpcionPista.BORRAR -> eliminar(listOf(cancion))
                     // Solo están en el reproductor
-                    OpcionPista.TEMPORIZADOR, OpcionPista.ECUALIZADOR,
-                    OpcionPista.VELOCIDAD, OpcionPista.VISUALIZADOR, OpcionPista.VOLUMEN -> Unit
+                    OpcionPista.TEMPORIZADOR, OpcionPista.VELOCIDAD, OpcionPista.VISUALIZADOR, OpcionPista.VOLUMEN -> Unit
                 }
             }
         )

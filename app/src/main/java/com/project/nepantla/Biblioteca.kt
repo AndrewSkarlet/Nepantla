@@ -233,7 +233,7 @@ fun PantallaBiblioteca(
     val gridAlbumes = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     val gridCanciones = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     val gridArtistas = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
-    val gridListas = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    val desplazamientoListas = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val estadosListas = remember {
         EstadosListasBiblioteca(listaAlbumes, listaCanciones, listaArtistas, gridAlbumes, gridCanciones, gridArtistas)
     }
@@ -244,9 +244,6 @@ fun PantallaBiblioteca(
 
     // Selección múltiple (pulsación larga en Canciones o Álbumes)
     val seleccion = remember { SeleccionBiblioteca() }
-    var panelExpandido by remember { mutableStateOf(true) }
-    LaunchedEffect(seleccion.activa) { if (seleccion.activa) panelExpandido = true }
-    val colapsarAlDesplazar = rememberColapsarAlDesplazar(seleccion.activa) { panelExpandido = false }
     val eliminar = rememberEliminador { seleccion.salir() }
     var seccion by rememberSaveable { mutableStateOf(SeccionBiblioteca.ALBUMES) }
     // Cuadrícula o lista, por sección. Canciones empieza en lista compacta (los cuadros
@@ -281,6 +278,8 @@ fun PantallaBiblioteca(
     var listaDelMenu by remember { mutableStateOf<String?>(null) }
     val importarLista = rememberImportarLista(datos.porId, colecciones)
     var creandoLista by remember { mutableStateOf(false) }
+    var listasElegidas by remember { mutableStateOf(emptySet<String>()) }
+    var agregandoLista by remember { mutableStateOf(false) }
     // Canciones (por ejemplo, un álbum completo) que se van a mandar a una lista
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
 
@@ -390,7 +389,7 @@ fun PantallaBiblioteca(
                     SeccionBiblioteca.ALBUMES -> if (cuadriculaAlbumes) subir(gridAlbumes) else subir(listaAlbumes)
                     SeccionBiblioteca.CANCIONES -> if (cuadriculaCanciones) subir(gridCanciones) else subir(listaCanciones)
                     SeccionBiblioteca.ARTISTAS -> if (cuadriculaArtistas) subir(gridArtistas) else subir(listaArtistas)
-                    SeccionBiblioteca.LISTAS -> subir(gridListas)
+                    SeccionBiblioteca.LISTAS -> subir(desplazamientoListas)
                 }
             }
         }
@@ -428,8 +427,7 @@ fun PantallaBiblioteca(
     }
 
     // La selección se cancela al cambiar de sección, de vista o al buscar
-    LaunchedEffect(seccion, subVista, buscando) { seleccion.salir() }
-    // Avisa a la app para esconder mini reproductor y pestañas mientras se selecciona
+    LaunchedEffect(seccion, subVista, buscando) { seleccion.salir(); listasElegidas = emptySet() }
     LaunchedEffect(seleccion.activa) { EstadoUI.seleccionActiva = seleccion.activa }
     DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
     // Si la app ya no está en Biblioteca (se cambió de pestaña), se sale de la selección
@@ -463,13 +461,10 @@ fun PantallaBiblioteca(
         return resultado.distinctBy { it.id }
     }
 
-    var altoPanel by remember { mutableIntStateOf(0) }
-    val densidad = LocalDensity.current
-    val espacioInferior = if (seleccion.activa) with(densidad) { altoPanel.toDp() } + 12.dp else EspacioFinal
 
-    Box(Modifier.fillMaxSize().nestedScroll(colapsarAlDesplazar)) {
+
+    Box(Modifier.fillMaxSize()) {
     CompositionLocalProvider(
-        LocalEspacioInferior provides espacioInferior,
         // Desde aquí el álbum se apila: «Atrás» regresa a donde estabas
         LocalIrAlAlbum provides { album -> abrirVista(PREFIJO_ALBUM + album) }
     ) {
@@ -578,14 +573,6 @@ fun PantallaBiblioteca(
                 seccion = seccion,
                 onSeccion = { seccion = it },
                 enCuadricula = enCuadricula,
-                onAlternarVista = {
-                    when (seccion) {
-                        SeccionBiblioteca.ALBUMES -> cuadriculaAlbumes = !cuadriculaAlbumes
-                        SeccionBiblioteca.CANCIONES -> cuadriculaCanciones = !cuadriculaCanciones
-                        SeccionBiblioteca.ARTISTAS -> cuadriculaArtistas = !cuadriculaArtistas
-                        SeccionBiblioteca.LISTAS -> {}
-                    }
-                },
                 buscando = buscando,
                 consulta = consulta,
                 onConsulta = { consulta = it },
@@ -600,11 +587,13 @@ fun PantallaBiblioteca(
                 estadosListas = estadosListas,
                 estadoPlegado = plegadoEncabezado,
                 seleccion = seleccion,
-                onImportarLista = importarLista
+                onAgregarLista = { agregandoLista = true },
+                onMenu = { abrirMenu(it, null) }
             ) {
                 VistaListas(
                     colecciones = colecciones, porId = porId, acciones = acciones,
-                    onAbrir = { abrirVista(PREFIJO_LISTA + it) }, onNueva = { creandoLista = true }, estado = gridListas
+                    onAbrir = { abrirVista(PREFIJO_LISTA + it) }, onNueva = { creandoLista = true },
+                    elegidas = listasElegidas, onElegidas = { listasElegidas = it }, estado = desplazamientoListas
                 )
             }
         }
@@ -617,6 +606,20 @@ fun PantallaBiblioteca(
     if (hojaFiltros) {
         HojaFiltrosBiblioteca(
             seccion = seccion,
+            quedan = when (seccion) {
+                SeccionBiblioteca.ALBUMES -> albumesVisibles.size
+                SeccionBiblioteca.CANCIONES -> cancionesVisibles.size
+                else -> artistasVisibles.size
+            },
+            enCuadricula = enCuadricula,
+            onCuadricula = {
+                when (seccion) {
+                    SeccionBiblioteca.ALBUMES -> cuadriculaAlbumes = it
+                    SeccionBiblioteca.CANCIONES -> cuadriculaCanciones = it
+                    SeccionBiblioteca.ARTISTAS -> cuadriculaArtistas = it
+                    SeccionBiblioteca.LISTAS -> {}
+                }
+            },
             orden = PreferenciasBiblioteca.orden(seccion),
             onOrden = { PreferenciasBiblioteca.fijarOrden(seccion, it) },
             filtros = filtros,
@@ -634,14 +637,12 @@ fun PantallaBiblioteca(
     // En la búsqueda o en un artista se eligen canciones, aunque la sección sea Álbumes
     val fueraDeSecciones = buscando || subVista != null
     val sonAlbumes = seccion == SeccionBiblioteca.ALBUMES && !fueraDeSecciones
+    ListasElegidas(listasElegidas, { listasElegidas = it }, porId, colecciones, acciones)
     PanelSeleccionCanciones(
         seleccion = seleccion,
         elegidas = ::cancionesSeleccionadas,
         acciones = acciones,
         colecciones = colecciones,
-        expandido = panelExpandido,
-        onCambiarExpandido = { panelExpandido = it },
-        onAlto = { altoPanel = it },
         singular = if (sonAlbumes) "álbum" else "pista",
         plural = if (sonAlbumes) "álbumes" else "pistas",
         albumCompleto = sonAlbumes,
@@ -662,7 +663,7 @@ fun PantallaBiblioteca(
     )
     }
 
-    // ---------- Menú de una canción (pulsación larga) ----------
+    // ---------- Menú de una canción (sus tres puntos) ----------
     menuCancion?.let { cancion ->
         // Desde aquí el álbum se apila: «Atrás» regresa a donde estabas
         CompositionLocalProvider(LocalIrAlAlbum provides { album -> abrirVista(PREFIJO_ALBUM + album) }) {
@@ -680,6 +681,7 @@ fun PantallaBiblioteca(
         AnadirALista(grupo, colecciones) { anadiendoALista = null }
     }
 
+    if (agregandoLista) HojaListaNueva(onNueva = { creandoLista = true }, onImportar = importarLista) { agregandoLista = false }
     if (creandoLista) DialogoNuevaLista(onCerrar = { creandoLista = false }) { nombre ->
         if (!colecciones.crearLista(nombre)) android.widget.Toast.makeText(context, "Ya existe una lista con ese nombre", android.widget.Toast.LENGTH_SHORT).show()
         creandoLista = false
@@ -715,7 +717,6 @@ fun VistaPrincipalBiblioteca(
     seccion: SeccionBiblioteca,
     onSeccion: (SeccionBiblioteca) -> Unit,
     enCuadricula: Boolean,
-    onAlternarVista: () -> Unit,
     buscando: Boolean,
     consulta: String,
     onConsulta: (String) -> Unit,
@@ -729,7 +730,8 @@ fun VistaPrincipalBiblioteca(
     estadosListas: EstadosListasBiblioteca,
     estadoPlegado: MutableFloatState,
     seleccion: SeleccionBiblioteca,
-    onImportarLista: () -> Unit,
+    onAgregarLista: () -> Unit,
+    onMenu: (Cancion) -> Unit,
     listas: @Composable () -> Unit
 ) {
     // La fila que sale de Canciones sigue en el orden de Canciones (modos Continua y Bucle)
@@ -764,7 +766,7 @@ fun VistaPrincipalBiblioteca(
     // Las listas no se filtran
     val etiquetas = remember(filtros, seccion) { if (seccion == SeccionBiblioteca.LISTAS) emptyList() else etiquetasDe(filtros) }
     val altoFlotante = AltoFilaFlotante + if (etiquetas.isEmpty()) 0.dp else AltoEtiquetas
-    val espacioSuperior: () -> Dp = remember(reservaArriba, altoFlotante) { { AltoBarraBusqueda + altoFlotante + reservaArriba() } }
+    val espacioSuperior: () -> Dp = remember(reservaArriba, altoFlotante) { { altoFlotante + reservaArriba() } }
     Column(
         Modifier
             .fillMaxSize()
@@ -774,31 +776,17 @@ fun VistaPrincipalBiblioteca(
             Spacer(Modifier.statusBarsPadding())
             // El título grande se oculta al buscar, como en Apple Music
             AnimatedVisibility(visible = !buscando) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 8.dp)) {
                     Text(
                         "Biblioteca",
                         style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)
                     )
-                    // Aquí y no junto a las secciones: con «Listas» son cuatro, y necesitan todo el ancho
-                    if (seccion == SeccionBiblioteca.LISTAS) BotonBurbuja(R.drawable.ic_file_download, "Importar .m3u8 / .m3u", onClick = onImportarLista)
-                    if (seccion == SeccionBiblioteca.CANCIONES && canciones.isNotEmpty()) {
-                        BotonBurbuja(R.drawable.ic_folder, "Ver por carpetas", onClick = onAbrirCarpetas)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    if (seccion != SeccionBiblioteca.LISTAS && canciones.isNotEmpty()) PildoraDividida(
-                        izquierda = MitadPildora(
-                            if (enCuadricula) R.drawable.ic_view_list else R.drawable.ic_grid,
-                            if (enCuadricula) "Ver como lista" else "Ver como cuadrícula",
-                            onClick = onAlternarVista
-                        ),
-                        derecha = MitadPildora(
-                            R.drawable.ic_shuffle, "Reproducción mixta",
-                            onClick = { accionesCanciones.mezclar(cancionesVisibles) }
-                        ),
-                        anchoMitad = 44.dp
-                    )
+                    if (canciones.isNotEmpty()) IconoDeEncabezado(R.drawable.ic_search, "Buscar en tu biblioteca", onClick = onActivarBusqueda)
+                    // Las listas van siempre por nombre: ahí no hay qué ordenar, y sí qué agregar
+                    if (seccion == SeccionBiblioteca.LISTAS) IconoDeEncabezado(R.drawable.ic_add, "Agregar una lista", onClick = onAgregarLista)
+                    else IconoDeEncabezado(R.drawable.ic_sort, "Ordenar y filtrar", conPunto = filtrosActivos, onClick = onAbrirFiltros)
                 }
             }
         }
@@ -810,17 +798,21 @@ fun VistaPrincipalBiblioteca(
                         canciones, albumes, artistasBusqueda, consulta, acciones, seleccion = seleccion,
                         bibliotecaArtistas = artistas,
                         onAbrirAlbum = onAbrirAlbum, onAbrirArtista = onAbrirArtista, colecciones = colecciones,
-                        listas = listasBuscables, onAbrirLista = onAbrirLista
+                        listas = listasBuscables, onAbrirLista = onAbrirLista, onMenu = onMenu
                     )
                 }
 
-                canciones.isEmpty() -> Box(Modifier.fillMaxSize().rellenoSuperiorVariable { AltoBarraBusqueda + reservaArriba() }) {
+                canciones.isEmpty() -> Box(Modifier.fillMaxSize().rellenoSuperiorVariable { reservaArriba() }) {
                     MensajeVacio()
                 }
 
                 else -> Box(Modifier.fillMaxSize()) {
                     // El contenido ocupa todo el espacio y se desliza POR DEBAJO de las
                     // píldoras; solo deja un hueco arriba para que el primer elemento se vea.
+                    // Sin canciones que ver no hay qué contar ni qué mezclar
+                    val cabecera: (@Composable () -> Unit)? = if (cancionesVisibles.isEmpty()) null else ({
+                        CabeceraDeCanciones(textoDeCantidad(cancionesVisibles.size, orden), onAbrirCarpetas, onMezclar = { accionesCanciones.mezclar(cancionesVisibles) })
+                    })
                     CompositionLocalProvider(LocalEspacioSuperior provides espacioSuperior) {
                         // ----- Contenido con animación al cambiar de sección o de vista -----
                         AnimatedContent(
@@ -843,7 +835,7 @@ fun VistaPrincipalBiblioteca(
                             label = "vistaBiblioteca",
                             modifier = Modifier
                                 .fillMaxSize()
-                                .desvanecerArriba(AltoBarraBusqueda)
+                                .desvanecerArriba(AltoFilaFlotante)
                                 .graphicsLayer {
                                     alpha = alfaContenido.value
                                     scaleX = asentado.value; scaleY = asentado.value
@@ -862,8 +854,8 @@ fun VistaPrincipalBiblioteca(
                                     else ListaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.listaAlbumes, seleccion, marcasAlbumes)
 
                                 SeccionBiblioteca.CANCIONES ->
-                                    if (cuadricula) CuadriculaCanciones(cancionesVisibles, accionesCanciones, onMantener, estadosListas.gridCanciones, seleccion, columnas = columnas)
-                                    else ListaCanciones(cancionesVisibles, accionesCanciones, colecciones, onMantener, estadosListas.listaCanciones, seleccion)
+                                    if (cuadricula) CuadriculaCanciones(cancionesVisibles, accionesCanciones, onMantener, estadosListas.gridCanciones, seleccion, columnas = columnas, cabecera = cabecera)
+                                    else ListaCanciones(cancionesVisibles, accionesCanciones, colecciones, onMantener, estadosListas.listaCanciones, seleccion, onMenu = onMenu, cabecera = cabecera)
 
                                 SeccionBiblioteca.ARTISTAS ->
                                     if (cuadricula) CuadriculaArtistas(artistasVisibles, estadosListas.gridArtistas, columnas, onAbrirArtista)
@@ -881,7 +873,7 @@ fun VistaPrincipalBiblioteca(
                         }
                         // Debajo de la búsqueda y las píldoras, que flotan encima
                         if (sinResultados) Box(Modifier.fillMaxSize().rellenoSuperiorVariable { espacioSuperior() }) {
-                            MensajeSuave("Nada coincide con los filtros. Cámbialos desde el botón de arriba.")
+                            MensajeSuave("Nada coincide con los filtros. Cámbialos en «Ordenar y filtrar», arriba.")
                         }
                     }
 
@@ -914,7 +906,7 @@ fun VistaPrincipalBiblioteca(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .padding(bottom = EspacioFinal + 8.dp, end = 2.dp)
-                            .rellenoSuperiorVariable { AltoBarraBusqueda + altoFlotante + reservaArriba() + 8.dp }
+                            .rellenoSuperiorVariable { altoFlotante + reservaArriba() + 8.dp }
                             .fillMaxHeight()
                     ) {
                     IndiceAlfabetico(
@@ -924,7 +916,8 @@ fun VistaPrincipalBiblioteca(
                                 SeccionBiblioteca.ALBUMES ->
                                     if (enCuadricula) estadosListas.gridAlbumes.scrollToItem(i) else estadosListas.listaAlbumes.scrollToItem(i)
                                 SeccionBiblioteca.CANCIONES ->
-                                    if (enCuadricula) estadosListas.gridCanciones.scrollToItem(i) else estadosListas.listaCanciones.scrollToItem(i)
+                                    // La primera es la cabecera (CabeceraDeCanciones)
+                                    if (enCuadricula) estadosListas.gridCanciones.scrollToItem(i + 1) else estadosListas.listaCanciones.scrollToItem(i + 1)
                                 SeccionBiblioteca.ARTISTAS ->
                                     if (enCuadricula) estadosListas.gridArtistas.scrollToItem(i) else estadosListas.listaArtistas.scrollToItem(i)
                                 SeccionBiblioteca.LISTAS -> {}
@@ -936,7 +929,7 @@ fun VistaPrincipalBiblioteca(
                 }
             }
 
-            // ----- Flotan sobre el contenido: [búsqueda] [filtro] y, debajo, las píldoras -----
+            // ----- Flotan sobre el contenido: las secciones y los filtros puestos (o el campo de búsqueda) -----
             // Sin fondo propio: entre y detrás de las píldoras se ve el contenido. Suben y bajan
             // juntas con el título.
             Column(
@@ -945,50 +938,15 @@ fun VistaPrincipalBiblioteca(
                     .fillMaxWidth()
                     .rellenoSuperiorVariable { reservaArriba() }
             ) {
-                BarraBusqueda(
-                    consulta = consulta,
-                    onConsulta = onConsulta,
-                    buscando = buscando,
-                    onActivar = onActivarBusqueda,
-                    onCancelar = onCancelarBusqueda,
-                    flotante = !buscando,
-                    // Botón de orden y filtros, a un lado de la búsqueda; el punto avisa que hay algo distinto al predeterminado
-                    acciones = {
-                        // Las listas van siempre por nombre
-                        if (seccion != SeccionBiblioteca.LISTAS) Box {
-                            FilledTonalIconButton(
-                                onClick = onAbrirFiltros,
-                                shape = CircleShape,
-                                modifier = Modifier.shadow(6.dp, CircleShape).size(48.dp)
-                            ) {
-                                Icon(painterResource(R.drawable.ic_sort), contentDescription = "Ordenar y filtrar", modifier = Modifier.size(22.dp))
-                            }
-                            if (filtrosActivos) {
-                                Box(
-                                    Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 2.dp, end = 2.dp)
-                                        .size(12.dp)
-                                        .background(MaterialTheme.colorScheme.primary, CircleShape)
-                                )
-                            }
-                        }
-                    }
+                // El campo solo mientras se busca: se abre con la lupa de arriba
+                if (buscando) BarraBusqueda(
+                    consulta = consulta, onConsulta = onConsulta, buscando = true, onActivar = onActivarBusqueda, onCancelar = onCancelarBusqueda
                 )
                 if (!buscando && canciones.isNotEmpty()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-                    ) {
-                        GrupoConectado(
-                            opciones = SeccionBiblioteca.entries.map { it.titulo },
-                            seleccion = seccion.ordinal,
-                            onSeleccion = { onSeccion(SeccionBiblioteca.entries[it]) },
-                            flotante = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    BarraDeSecciones(
+                        SeccionBiblioteca.entries.map { it.titulo }, seccion.ordinal,
+                        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                    ) { onSeccion(SeccionBiblioteca.entries[it]) }
                     if (etiquetas.isNotEmpty()) EtiquetasDeFiltros(
                         etiquetas,
                         when (seccion) {

@@ -310,11 +310,9 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
             }
 
-            // Mientras Biblioteca está en modo selección, mini reproductor y pestañas
-            // se esconden hacia abajo para dejarle lugar al panel de acciones
-            // También con el reproductor principal abierto: queda tapado por completo y
+            // Con el reproductor principal abierto, el mini y las pestañas se esconden: quedan tapados por completo y
             // así no se calcula el blur del vidrio (Haze) detrás de él
-            val ocultarBarras = EstadoUI.seleccionActiva || (reproductorAbierto && estado.titulo != null) || EstadoUI.estacionAbierta != null
+            val ocultarBarras = (reproductorAbierto && estado.titulo != null) || EstadoUI.estacionAbierta != null
             val elMini: @Composable (Modifier) -> Unit = { m ->
                 if (radio.enMini) MiniReproductorRadio(radio, m, estadoDesenfoque, enMuelle) { EstadoUI.estacionAbierta = it }
                 else MiniReproductor(

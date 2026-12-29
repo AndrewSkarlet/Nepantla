@@ -13,6 +13,7 @@ import androidx.compose.material3.HorizontalDivider
 import android.widget.Toast
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -55,12 +56,14 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -138,7 +141,10 @@ fun ListaCanciones(
     onMantener: (Cancion) -> Unit,
     estadoLista: LazyListState = rememberLazyListState(),
     seleccion: SeleccionBiblioteca? = null,
-    conIndice: Boolean = true // false: sin hueco a la derecha para el índice A–Z
+    conIndice: Boolean = true, // false: sin hueco a la derecha para el índice A–Z
+    onMenu: ((Cancion) -> Unit)? = null,
+    // Va antes de la primera y se desplaza con ellas
+    cabecera: (@Composable () -> Unit)? = null
 ) {
     LazyColumn(
         state = estadoLista,
@@ -146,6 +152,7 @@ fun ListaCanciones(
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        if (cabecera != null) item(key = "cabecera", contentType = "cabecera") { Box(Modifier.padding(horizontal = 16.dp)) { cabecera() } }
         itemsIndexed(canciones, key = { _, c -> "song_${c.id}" }, contentType = { _, _ -> "cancion" }) { i, c ->
             val clave = claveCancion(c)
             val modo = seleccion?.activa == true
@@ -166,7 +173,9 @@ fun ListaCanciones(
                         else -> seleccion.empezar(clave)
                     }
                 },
-                onAlternar = acciones.alternar
+                onAlternar = acciones.alternar,
+                onMenu = onMenu?.takeUnless { modo }?.let { abrir -> { abrir(c) } },
+                eligiendo = modo
             )
         }
     }
@@ -229,7 +238,7 @@ fun FilaAlbumAgrupada(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             .presionable(onClick = onClick, escalaPresion = 0.97f, forma = forma, onLongClick = onMantener)
             .background(fondoDeFila(sonando, seleccionado, colores.surfaceContainer))
             .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -305,6 +314,8 @@ fun ListaArtistas(
 
 fun textoCanciones(n: Int) = "$n ${if (n == 1) "canción" else "canciones"}"
 
+fun textoAlbumes(n: Int) = "$n ${if (n == 1) "álbum" else "álbumes"}"
+
 fun textoPistas(n: Int) = "$n ${if (n == 1) "pista" else "pistas"}"
 
 // Letra que encabeza un grupo de tarjetas
@@ -342,33 +353,33 @@ fun FilaTarjeta(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             .fillMaxWidth()
             .clip(formaTarjeta)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         if (imagen != null) {
             androidx.compose.foundation.Image(
                 imagen, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.size(60.dp).clip(forma ?: RoundedCornerShape(14.dp))
+                modifier = Modifier.size(52.dp).clip(forma ?: RoundedCornerShape(12.dp))
             )
         } else {
-            Caratula(titulo, tamano = 60.dp, esquinas = 14.dp, forma = forma, id = id, resolucionMax = 192)
+            Caratula(titulo, tamano = 52.dp, esquinas = 12.dp, forma = forma, id = id, resolucionMax = 144)
         }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 titulo,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 detalle,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -402,7 +413,11 @@ fun FilaCancionAgrupada(
     // Número de la canción en la lista (p. ej. 1–5 en la página del artista)
     numero: Int? = null,
     // Color de la tarjeta, cuando el de siempre se confunde con el fondo de la pantalla
-    colorFondo: Color? = null
+    colorFondo: Color? = null,
+    // Con menú, los tres puntos van donde estaba el botón de reproducir (tocar la fila ya la pone)
+    onMenu: (() -> Unit)? = null,
+    // Se están eligiendo varias: a la derecha, un círculo por marcar
+    eligiendo: Boolean = false
 ) {
     // derivedStateOf: cuando cambia la canción, solo se recomponen la fila que deja
     // de sonar y la que empieza (no toda la lista). El progreso nunca llega aquí.
@@ -416,7 +431,7 @@ fun FilaCancionAgrupada(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             .presionable(
                 onClick = onClick,
                 escalaPresion = 0.97f,
@@ -435,7 +450,7 @@ fun FilaCancionAgrupada(
         }
         Box {
             Caratula(cancion.titulo, tamano = 52.dp, esquinas = 12.dp, id = cancion.id, resolucionMax = 144)
-            MarcaSeleccion(seleccionado, Modifier.align(Alignment.Center))
+            if (!eligiendo) MarcaSeleccion(seleccionado, Modifier.align(Alignment.Center))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -468,8 +483,26 @@ fun FilaCancionAgrupada(
             )
         }
         Spacer(Modifier.width(8.dp))
-        BotonDePista(suena, reproduciendo, onReproducir = onClick, onAlternar = onAlternar)
+        when {
+            eligiendo -> CirculoDeEleccion(seleccionado)
+            onMenu == null -> BotonDePista(suena, reproduciendo, onReproducir = onClick, onAlternar = onAlternar)
+            else -> {
+                // Las barritas de la que suena se quedan: tocarlas pausa o reanuda
+                if (suena) BotonDePista(true, reproduciendo, onReproducir = onClick, onAlternar = onAlternar)
+                IconButton(onClick = onMenu, modifier = Modifier.offset(x = 8.dp)) { Icon(painterResource(R.drawable.ic_more_vert), "Más opciones de ${cancion.titulo}", tint = colores.onSurfaceVariant) }
+            }
+        }
     }
+}
+
+// Lleno con palomita, o solo la orilla
+@Composable
+internal fun CirculoDeEleccion(elegida: Boolean) {
+    val c = MaterialTheme.colorScheme
+    Box(
+        Modifier.padding(horizontal = 8.dp).size(28.dp).then(if (elegida) Modifier.background(c.primary, CircleShape) else Modifier.border(2.dp, c.outline, CircleShape)),
+        contentAlignment = Alignment.Center
+    ) { if (elegida) Icon(painterResource(R.drawable.ic_check), "Elegida", Modifier.size(18.dp), tint = c.onPrimary) }
 }
 
 // ---------- Cuadrículas ----------
@@ -596,7 +629,8 @@ fun CuadriculaCanciones(
     onMantener: (Cancion) -> Unit,
     estadoGrid: LazyGridState = rememberLazyGridState(),
     seleccion: SeleccionBiblioteca? = null,
-    columnas: Int = 3
+    columnas: Int = 3,
+    cabecera: (@Composable () -> Unit)? = null
 ) {
     LazyVerticalGrid(
         state = estadoGrid,
@@ -606,6 +640,7 @@ fun CuadriculaCanciones(
         verticalArrangement = Arrangement.spacedBy(espacioEntre(columnas) + 2.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        if (cabecera != null) item(key = "cabecera", span = { GridItemSpan(maxLineSpan) }, contentType = "cabecera") { cabecera() }
         itemsIndexed(canciones, key = { _, c -> "song_${c.id}" }, contentType = { _, _ -> "cancion" }) { i, c ->
             val interaccion = remember { MutableInteractionSource() }
             val clave = claveCancion(c)
@@ -670,7 +705,6 @@ fun CuadriculaArtistas(
             val forma = FormaArtista
             val interaccion = remember { MutableInteractionSource() }
             Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.animateItem().tocable(
                     interaccion,
                     onClick = { onAbrir(artista.id) },
@@ -687,21 +721,16 @@ fun CuadriculaArtistas(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     artista.nombre,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = estiloTitulo(columnas),
                     fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center
                 )
-                // Marca discreta (informativa): identidad que no está verificada
-                if (!artista.verificado) {
-                    Text(
-                        TEXTO_SIN_VERIFICAR,
-                        style = estiloDetalle(columnas),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        maxLines = 1
-                    )
-                }
+                // «Sin verificar» se dice en su página: aquí casi todos lo llevaban y no dejaba ver lo demás
+                Text(
+                    textoAlbumes(artista.albumes.size).takeIf { artista.albumes.isNotEmpty() } ?: textoCanciones(artista.canciones.size),
+                    style = estiloDetalle(columnas), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+                )
             }
         }
     }

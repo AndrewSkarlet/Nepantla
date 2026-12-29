@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import android.widget.Toast
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideOutVertically
@@ -133,10 +134,10 @@ fun PantallaReproductor(
     }
     var arrastreProgreso by remember { mutableStateOf<Float?>(null) }
     var menuAbierto by remember { mutableStateOf(false) }
+    val eliminar = rememberEliminador()
     var eligiendoRepeticion by remember { mutableStateOf(false) }
     var salidaAbierta by remember { mutableStateOf(false) }
     var diagnosticoAbierto by remember { mutableStateOf(false) }
-    var ecualizadorAbierto by remember { mutableStateOf(false) }
     var asignandoEq by remember { mutableStateOf<Cancion?>(null) }
     var compartiendoLetra by remember { mutableStateOf<Cancion?>(null) }
     var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
@@ -213,7 +214,7 @@ fun PantallaReproductor(
     }
     // Con «Siempre activado», 5 segundos sin tocar nada y se queda solo el visualizador. En pausa, con la letra o con algo abierto, no
     val toques = remember { mutableIntStateOf(0) }
-    val ocupado = verLetras || menuAbierto || salidaAbierta || diagnosticoAbierto || ecualizadorAbierto || asignandoEq != null || compartiendoLetra != null || eligiendoRepeticion || dialogo != null || anadiendoALista != null || arrastreProgreso != null || fila.seVe
+    val ocupado = verLetras || menuAbierto || salidaAbierta || diagnosticoAbierto || asignandoEq != null || compartiendoLetra != null || eligiendoRepeticion || dialogo != null || anadiendoALista != null || arrastreProgreso != null || fila.seVe
     LaunchedEffect(visual != null, soloVideo, ocupado, estado.reproduciendo) {
         // Con TalkBack los controles se buscan sin tocarlos
         val conTalkBack = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
@@ -687,18 +688,17 @@ fun PantallaReproductor(
     if (diagnosticoAbierto) {
         HojaDiagnostico(onCerrar = { diagnosticoAbierto = false })
     }
-    if (ecualizadorAbierto) PantallaEqCompleta(null) { ecualizadorAbierto = false }
     asignandoEq?.let { c -> PantallaEqCompleta(DestinoEq.cancion(c)) { asignandoEq = null } }
     compartiendoLetra?.let { c -> PantallaCompartirLetra(c) { compartiendoLetra = null } }
     if (menuAbierto) {
         HojaOpcionesPista(
             titulo = estado.titulo ?: "",
             artista = estado.artista ?: "",
+            cancion = cancionActual,
             favorita = cancionActual?.let { colecciones.esFavorito(it.id) } == true,
             enReproductor = true,
             onCerrar = { menuAbierto = false },
             deRed = cancionActual?.let { c -> tarjetasDeRed(listOf(c)) { menuAbierto = false } }.orEmpty(),
-            deOtroTelefono = cancionActual?.let { com.project.nepantla.red.esUriRemota(it.uri) } == true,
             puntuacion = if (id == null || colecciones.formaDePuntuar == FormaDePuntuar.FAVORITAS) null else ({ TarjetaDePuntuacion(id, colecciones) }),
             onOpcion = { opcion ->
                 menuAbierto = false
@@ -708,15 +708,24 @@ fun PantallaReproductor(
                     OpcionPista.COMPARTIR -> cancionActual?.let { compartirArchivo(context, it) }
                     OpcionPista.COMPARTIR_LETRA -> compartiendoLetra = cancionActual
                     OpcionPista.TEMPORIZADOR -> dialogo = DialogoReproductor.TEMPORIZADOR
-                    OpcionPista.ECUALIZADOR -> ecualizadorAbierto = true
                     OpcionPista.EQ_DE_CANCION -> asignandoEq = cancionActual
                     OpcionPista.VELOCIDAD -> dialogo = DialogoReproductor.VELOCIDAD
                     OpcionPista.VISUALIZADOR -> dialogo = DialogoReproductor.VISUALIZADOR
                     OpcionPista.VOLUMEN -> AjustesAudio.cambiarVolumenVisible(!AjustesAudio.volumenVisible)
                     OpcionPista.FAVORITA -> cancionActual?.let { colecciones.alternarFavorito(it.id) }
                     OpcionPista.ANADIR_A_LISTA -> cancionActual?.let { anadiendoALista = listOf(it) }
-                    // No se ofrecen en el reproductor
-                    OpcionPista.REPRODUCIR_SIGUIENTE, OpcionPista.AGREGAR_A_FILA, OpcionPista.QUITAR_DE_LISTA -> Unit
+                    OpcionPista.REPRODUCIR_SIGUIENTE -> cancionActual?.let {
+                        acciones.reproducirSiguiente(listOf(it))
+                        Toast.makeText(context, acciones.avisoDeSiguiente(varias = false), Toast.LENGTH_SHORT).show()
+                    }
+                    OpcionPista.AGREGAR_A_FILA -> cancionActual?.let {
+                        acciones.agregarAFila(listOf(it))
+                        Toast.makeText(context, "Agregada a la fila", Toast.LENGTH_SHORT).show()
+                    }
+                    OpcionPista.AUDIOLIBRO -> cancionActual?.let { marcarAudiolibro(context, it) {} }
+                    OpcionPista.BORRAR -> cancionActual?.let { eliminar(listOf(it)) }
+                    // No se ofrece en el reproductor
+                    OpcionPista.QUITAR_DE_LISTA -> Unit
                 }
             }
         )

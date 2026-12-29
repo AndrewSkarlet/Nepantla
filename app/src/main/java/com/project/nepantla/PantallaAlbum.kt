@@ -113,12 +113,8 @@ fun PantallaAlbum(
 
     // Selección múltiple de pistas: el mismo panel que en Biblioteca
     val seleccion = remember { SeleccionBiblioteca() }
-    var panelExpandido by remember { mutableStateOf(true) }
-    var altoPanel by remember { mutableIntStateOf(0) }
-    val colapsarAlDesplazar = rememberColapsarAlDesplazar(seleccion.activa) { panelExpandido = false }
     val eliminar = rememberEliminador { seleccion.salir() }
     LaunchedEffect(seleccion.activa) {
-        if (seleccion.activa) panelExpandido = true
         EstadoUI.seleccionActiva = seleccion.activa
     }
     DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
@@ -188,7 +184,7 @@ fun PantallaAlbum(
 
     MaterialTheme(colorScheme = esquema) {
         // Raíz de borde a borde: el fondo se dibuja también detrás de la barra de notificaciones
-        Box(Modifier.fillMaxSize().nestedScroll(colapsarAlDesplazar)) {
+        Box(Modifier.fillMaxSize()) {
             val estadoLista = rememberLazyListState()
             if (delTema.plano) FondoDeTema(
                 primera?.id, fondo, delTema.fondo == FondoReproductorTema.DEGRADADO, oscuro, respaldo = portadaPropia, hasta = 0.55f,
@@ -212,7 +208,7 @@ fun PantallaAlbum(
             LazyColumn(
                 state = estadoLista,
                 contentPadding = PaddingValues(
-                    bottom = if (seleccion.activa) with(LocalDensity.current) { altoPanel.toDp() } + 12.dp else EspacioFinal
+                    bottom = EspacioFinal
                 ),
                 modifier = Modifier
                     .fillMaxSize()
@@ -474,9 +470,6 @@ fun PantallaAlbum(
                 elegidas = ::elegidas,
                 acciones = acciones,
                 colecciones = colecciones,
-                expandido = panelExpandido,
-                onCambiarExpandido = { panelExpandido = it },
-                onAlto = { altoPanel = it },
                 onSeleccionarTodo = { seleccion.elegirTodos(ordenadas.map { claveCancion(it) }) },
                 onAnadirALista = onAnadirALista,
                 // En una lista el botón rojo quita de la lista; en un álbum borra los archivos

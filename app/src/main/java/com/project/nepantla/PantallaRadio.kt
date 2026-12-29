@@ -216,7 +216,7 @@ internal fun LogoDeEstacion(e: Estacion) = Box(Modifier.size(52.dp).clip(Rounded
 @Composable
 internal fun FilaEstacionEncontrada(e: Estacion, posicion: Int, total: Int) = Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(formaEnGrupo(posicion, total)).background(MaterialTheme.colorScheme.surfaceContainer)
+    modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(formaEnGrupo(posicion, total)).background(MaterialTheme.colorScheme.surfaceContainer)
         .clickable { ponerEstacion(e) }.padding(horizontal = 16.dp, vertical = 12.dp)
 ) {
     LogoDeEstacion(e)

@@ -28,6 +28,14 @@ enum class CriterioBiblioteca(
 
     fun detalle(ascendente: Boolean, plural: String) = concordar(if (ascendente) asc else desc, plural)
 
+    // Para una pastilla: «Agregadas», «Más oídas»
+    fun corto(plural: String) = concordar(
+        when (this) {
+            AGREGADO -> "Agregad{o}s"; TITULO -> "Título"; ARTISTA -> "Artista"; ANIO -> "Año"; CANCIONES -> "Canciones"
+            DURACION -> "Duración"; ULTIMA -> "Última vez"; REPRODUCCIONES -> "Más oíd{o}s"; ESTRELLAS -> "Estrellas"
+        }, plural
+    )
+
     private fun concordar(texto: String, plural: String): String {
         val genero = if (plural == pluralDe(SeccionBiblioteca.CANCIONES) || plural == pluralDe(SeccionBiblioteca.LISTAS)) "a" else "o"
         // «Los» es la excepción: su femenino es «Las»

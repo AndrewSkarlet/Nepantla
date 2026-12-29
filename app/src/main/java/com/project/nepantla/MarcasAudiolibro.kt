@@ -81,5 +81,8 @@ fun accionAudiolibro(
     onHecho()
 }
 
+// Desde el menú de una canción: la marca, o la quita si ya lo era
+fun marcarAudiolibro(context: Context, c: Cancion, onHecho: () -> Unit) = accionAudiolibro(context, c.id in MarcasAudiolibro.ids, { listOf(c) }, onHecho).alPulsar()
+
 fun sonTodasAudiolibros(canciones: List<Cancion>): Boolean =
     canciones.isNotEmpty() && canciones.all { it.id in MarcasAudiolibro.ids }

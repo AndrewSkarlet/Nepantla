@@ -89,213 +89,33 @@ class SeleccionBiblioteca {
 fun claveCancion(c: Cancion) = "c${c.id}"
 fun claveAlbum(nombre: String) = "a$nombre"
 
-// Panel inferior Expressive. No bloquea la lista: solo ocupa su propio espacio.
-//
-// Dos estados:
-//  · Expandido: encabezado + 4 píldoras + botón rojo Eliminar.
-//  · Colapsado: tarjeta flotante compacta (solo encabezado). Pasa a este estado al
-//    hacer scroll en la lista o al deslizar el panel hacia abajo; se vuelve a abrir
-//    tocándolo o deslizándolo hacia arriba. Solo la X (o Atrás) cancela la selección.
+class AccionDeSeleccion(@param:DrawableRes val icono: Int, val texto: String, val onClick: () -> Unit)
+
+// Arriba, encima del título (rediseño, interfaz 0.35.0): cuántas van y lo que más se usa. Lo demás, en los tres puntos. Antes era un panel
+// abajo que tapaba media pantalla y escondía el reproductor
 @Composable
-fun PanelSeleccion(
-    cantidad: Int,
-    singular: String,             // "pista" / "álbum"
-    plural: String,               // "pistas" / "álbumes"
-    expandido: Boolean,
-    onCambiarExpandido: (Boolean) -> Unit,
-    onSalir: () -> Unit,
-    onSeleccionarTodo: () -> Unit,
-    onAnadirALista: () -> Unit,
-    onReproducirSiguiente: () -> Unit,
-    onAgregarAFila: () -> Unit,
-    todosFavoritos: Boolean,
-    onFavoritos: () -> Unit,
-    // null: sin botón final. En una lista no se borran archivos: la etiqueta cambia a «Quitar de la lista»
-    onEliminar: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-    etiquetaEliminar: ((Int) -> String)? = null,
-    audiolibro: AccionAudiolibro? = null,
-    // null: lo elegido es de varios álbumes, o ya se está en el suyo
-    onIrAlAlbum: (() -> Unit)? = null,
-    // null: hay más de una canción elegida
-    onEcualizar: (() -> Unit)? = null,
-    // PRUEBA (23 dic): Detalles y Compartir del menú de canción, con una sola elegida. null = no se muestran
-    onDetalles: (() -> Unit)? = null,
-    onCompartir: (() -> Unit)? = null,
-    // null: no hay otro teléfono con quien enviar o guardar
-    onOtroTelefono: (() -> Unit)? = null
-) {
-    val onCambiarActual by rememberUpdatedState(onCambiarExpandido)
-
-    // Colapsar NO cambia su tamaño ni lo hace flotar: la hoja sigue de ancho completo,
-    // pegada abajo y pasando por detrás de la barra de gestos; solo se esconden las
-    // opciones, así que el encabezado "baja" y queda a la vista con aire abajo.
-    Box(modifier.fillMaxWidth()) {
-        Surface(
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = 16.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                // Deslizar hacia abajo colapsa; hacia arriba expande
-                .pointerInput(Unit) {
-                    var total = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { total = 0f },
-                        onVerticalDrag = { cambio, dy -> total += dy; cambio.consume() },
-                        onDragEnd = {
-                            if (total > 30f) onCambiarActual(false)
-                            else if (total < -30f) onCambiarActual(true)
-                        }
-                    )
-                }
-                // Colapsado: tocar la tarjeta la vuelve a abrir
-                .then(
-                    if (!expandido) Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { onCambiarActual(true) } else Modifier
-                )
-        ) {
-            Column(
-                Modifier
-                    .navigationBarsPadding()
-                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp)
-            ) {
-                // Barrita
-                Box(
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .size(width = 36.dp, height = 4.dp)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape)
-                )
-                Spacer(Modifier.height(12.dp))
-
-                // Encabezado: X · "N seleccionado(s)" · Seleccionar todo
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalIconButton(onClick = onSalir, shape = CircleShape, modifier = Modifier.size(40.dp)) {
-                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Salir de la selección", modifier = Modifier.size(20.dp))
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    // weight(1f): se mide al final, así el botón de la derecha siempre cabe completo
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "$cantidad ${if (cantidad == 1) "seleccionado" else "seleccionados"}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            "Toca para seleccionar",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = onSeleccionarTodo, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                        Icon(painterResource(R.drawable.ic_select_all), contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Seleccionar todo", maxLines = 1, softWrap = false)
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = expandido,
-                    enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                    exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) + fadeOut()
-                ) {
-                    Column {
-                        Spacer(Modifier.height(16.dp))
-                        // Acciones en cuadrícula 2×2 de píldoras tonales
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PildoraAccion("Agregar a la lista", R.drawable.ic_playlist_add, onAnadirALista, Modifier.weight(1f))
-                            PildoraAccion("Reproducir siguiente", R.drawable.ic_play_next, onReproducirSiguiente, Modifier.weight(1f))
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PildoraAccion("Agregar a la fila", R.drawable.ic_queue_add, onAgregarAFila, Modifier.weight(1f))
-                            PildoraAccion(
-                                if (todosFavoritos) "Quitar de favoritos" else "Agregar a favoritos",
-                                if (todosFavoritos) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
-                                onFavoritos,
-                                Modifier.weight(1f)
-                            )
-                        }
-                        if (onIrAlAlbum != null) {
-                            Spacer(Modifier.height(10.dp))
-                            PildoraAccion("Ir al álbum", R.drawable.ic_album, onIrAlAlbum, Modifier.fillMaxWidth())
-                        }
-                        if (onEcualizar != null) {
-                            Spacer(Modifier.height(10.dp))
-                            PildoraAccion(ASIGNAR_EQ, R.drawable.ic_equalizer, onEcualizar, Modifier.fillMaxWidth())
-                        }
-                        if (onOtroTelefono != null) {
-                            Spacer(Modifier.height(10.dp))
-                            PildoraAccion("Enviar o guardar", R.drawable.ic_conectar, onOtroTelefono, Modifier.fillMaxWidth())
-                        }
-                        // PRUEBA (23 dic): lo que el menú de canción tenía y el panel no
-                        if (onDetalles != null) {
-                            Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                PildoraAccion("Detalles", R.drawable.ic_info, onDetalles, Modifier.weight(1f))
-                                if (onCompartir != null) PildoraAccion("Compartir", R.drawable.ic_share, onCompartir, Modifier.weight(1f))
-                            }
-                        }
-                        if (audiolibro != null) {
-                            Spacer(Modifier.height(10.dp))
-                            PildoraAccion(
-                                if (audiolibro.quitar) "Quitar de audiolibros" else "Marcar como audiolibro",
-                                R.drawable.ic_audiobook, audiolibro.alPulsar, Modifier.fillMaxWidth()
-                            )
-                        }
-                        if (onEliminar != null) {
-                            Spacer(Modifier.height(12.dp))
-                            // Acción destructiva: rojo intenso
-                            Button(
-                                onClick = onEliminar,
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
-                            ) {
-                                Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    etiquetaEliminar?.invoke(cantidad) ?: "Eliminar $cantidad ${if (cantidad == 1) singular else plural}",
-                                    maxLines = 1,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-
-                        }
-                    }
-                }
-            }
+fun BarraDeSeleccion(titulo: String, acciones: List<AccionDeSeleccion>, mas: List<List<TarjetaOpcion>>, onSalir: () -> Unit, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    var abierto by remember { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(esquina(28)), color = c.primaryContainer, contentColor = c.onPrimaryContainer, shadowElevation = 6.dp,
+        modifier = modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(60.dp).padding(horizontal = 6.dp)) {
+            IconButton(onClick = onSalir) { Icon(painterResource(R.drawable.ic_close), "Dejar de elegir") }
+            Text(
+                titulo, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            acciones.forEach { a -> IconButton(onClick = a.onClick) { Icon(painterResource(a.icono), a.texto) } }
+            if (mas.any { it.isNotEmpty() }) IconButton(onClick = { abierto = true }) { Icon(painterResource(R.drawable.ic_more_vert), "Más opciones") }
         }
     }
+    if (abierto) HojaDeOpciones(titulo, null, mas.map { g -> g.map { o -> o.copy(onClick = { abierto = false; o.onClick() }) } }, onCerrar = { abierto = false })
 }
 
-@Composable
-internal fun PildoraAccion(texto: String, @DrawableRes icono: Int, onClick: () -> Unit, modifier: Modifier, habilitada: Boolean = true) {
-    FilledTonalButton(
-        onClick = onClick,
-        enabled = habilitada,
-        shape = CircleShape,
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        modifier = modifier.height(52.dp)
-    ) {
-        Icon(painterResource(icono), contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(texto, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-    }
-}
+// «3 elegidas»; los álbumes, «3 elegidos»
+internal fun textoDeElegidas(n: Int, masculino: Boolean = false) = "$n elegid${if (masculino) "o" else "a"}${if (n == 1) "" else "s"}"
 
 // «Ir al álbum» del panel: solo si todo lo elegido es del mismo
 @Composable
@@ -324,9 +144,6 @@ fun BoxScope.PanelSeleccionCanciones(
     elegidas: () -> List<Cancion>,
     acciones: AccionesReproductor,
     colecciones: Colecciones,
-    expandido: Boolean,
-    onCambiarExpandido: (Boolean) -> Unit,
-    onAlto: (Int) -> Unit,
     onSeleccionarTodo: () -> Unit,
     onAnadirALista: (List<Cancion>) -> Unit,
     onEliminar: (() -> Unit)?,
@@ -362,72 +179,62 @@ fun BoxScope.PanelSeleccionCanciones(
     detallesDe?.let { c -> HojaDetalles(c, info = null, duracionMs = c.duracionMs) { detallesDe = null } }
     AnimatedVisibility(
         visible = seleccion.activa,
-        enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .onSizeChanged { onAlto(it.height) }
+        enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { -it } + fadeIn(),
+        exit = slideOutVertically { -it } + fadeOut(),
+        modifier = Modifier.align(Alignment.TopCenter)
     ) {
-        PanelSeleccion(
-            cantidad = seleccion.cantidad,
-            singular = singular,
-            plural = plural,
-            expandido = expandido,
-            onCambiarExpandido = onCambiarExpandido,
-            onSalir = { seleccion.salir() },
-            onSeleccionarTodo = onSeleccionarTodo,
-            onAnadirALista = {
-                onAnadirALista(elegidas())
-                seleccion.salir()
+        val cuantas = seleccion.cantidad
+        val masculino = singular == "álbum"
+        // Los archivos de otro teléfono no se borran desde aquí; quitar de una lista sí se puede
+        val borrar = onEliminar.takeUnless { todasDeOtro && etiquetaEliminar == null }
+        BarraDeSeleccion(
+            titulo = textoDeElegidas(cuantas, masculino),
+            acciones = buildList {
+                add(AccionDeSeleccion(R.drawable.ic_queue_add, "Agregar a la fila") {
+                    val lista = elegidas()
+                    acciones.agregarAFila(lista)
+                    Toast.makeText(context, if (lista.size == 1) "Agregada a la fila" else "Agregadas a la fila", Toast.LENGTH_SHORT).show()
+                    seleccion.salir()
+                })
+                add(AccionDeSeleccion(R.drawable.ic_playlist_add, "Agregar a una lista") { onAnadirALista(elegidas()); seleccion.salir() })
+                if (borrar != null) add(AccionDeSeleccion(R.drawable.ic_delete, etiquetaEliminar?.invoke(cuantas) ?: "Eliminar $cuantas ${if (cuantas == 1) singular else plural}", borrar))
             },
-            onReproducirSiguiente = {
-                val lista = elegidas()
-                acciones.reproducirSiguiente(lista)
-                Toast.makeText(context, acciones.avisoDeSiguiente(varias = lista.size > 1), Toast.LENGTH_SHORT).show()
-                seleccion.salir()
-            },
-            onAgregarAFila = {
-                val lista = elegidas()
-                acciones.agregarAFila(lista)
-                Toast.makeText(context, if (lista.size == 1) "Agregada a la fila" else "Agregadas a la fila", Toast.LENGTH_SHORT).show()
-                seleccion.salir()
-            },
-            todosFavoritos = todosFavoritos,
-            onFavoritos = {
-                val lista = elegidas()
-                val quitar = lista.all { colecciones.esFavorito(it.id) }
-                colecciones.fijarFavoritos(lista.map { it.id }, favorito = !quitar)
-                Toast.makeText(context, (if (quitar) "Quitada" else "Agregada") + (if (lista.size == 1) "" else "s") + if (quitar) " de favoritos" else " a favoritos", Toast.LENGTH_SHORT).show()
-                seleccion.salir()
-            },
-            // Los archivos de otro teléfono no se borran desde aquí; quitar de una lista sí se puede
-            onEliminar = onEliminar.takeUnless { todasDeOtro && etiquetaEliminar == null },
-            etiquetaEliminar = etiquetaEliminar,
-            onOtroTelefono = if (hayOtroTelefono) ({ enviando = elegidas(); seleccion.salir() }) else null,
-            onIrAlAlbum = onIrAlAlbum,
-            onEcualizar = onEcualizar,
-            onDetalles = sola?.takeIf { singular == "pista" }?.let { c -> { detallesDe = c; seleccion.salir() } },
-            onCompartir = sola?.takeIf { singular == "pista" && !todasDeOtro }?.let { c -> { compartirArchivo(context, c); seleccion.salir() } },
-            audiolibro = accionAudiolibro(context, sonAudiolibros, elegidas) { seleccion.salir() }
+            mas = listOf(
+                listOf(
+                    TarjetaOpcion("Elegir todo", R.drawable.ic_select_all, iconoFinal = null, onClick = onSeleccionarTodo),
+                    TarjetaOpcion("Reproducir siguiente", R.drawable.ic_play_next, iconoFinal = null) {
+                        val lista = elegidas()
+                        acciones.reproducirSiguiente(lista)
+                        Toast.makeText(context, acciones.avisoDeSiguiente(varias = lista.size > 1), Toast.LENGTH_SHORT).show()
+                        seleccion.salir()
+                    },
+                    TarjetaOpcion(
+                        if (todosFavoritos) "Quitar de favoritas" else "Agregar a favoritas",
+                        if (todosFavoritos) R.drawable.ic_favorite else R.drawable.ic_favorite_border, iconoFinal = null
+                    ) {
+                        val lista = elegidas()
+                        val quitar = lista.all { colecciones.esFavorito(it.id) }
+                        colecciones.fijarFavoritos(lista.map { it.id }, favorito = !quitar)
+                        Toast.makeText(context, (if (quitar) "Quitada" else "Agregada") + (if (lista.size == 1) "" else "s") + if (quitar) " de favoritas" else " a favoritas", Toast.LENGTH_SHORT).show()
+                        seleccion.salir()
+                    }
+                ),
+                buildList {
+                    onIrAlAlbum?.let { add(TarjetaOpcion("Ir al álbum", R.drawable.ic_album, onClick = it)) }
+                    onEcualizar?.let { add(TarjetaOpcion(ASIGNAR_EQ, R.drawable.ic_equalizer, onClick = it)) }
+                    // Nepantla Red: solo con otro teléfono conectado
+                    if (hayOtroTelefono) add(TarjetaOpcion("Enviar o guardar", R.drawable.ic_conectar) { enviando = elegidas(); seleccion.salir() })
+                    // Con una sola: lo que trae el menú de una canción
+                    sola?.takeIf { !masculino }?.let { c ->
+                        add(TarjetaOpcion("Detalles", R.drawable.ic_info) { detallesDe = c; seleccion.salir() })
+                        if (!todasDeOtro) add(TarjetaOpcion("Compartir", R.drawable.ic_share) { compartirArchivo(context, c); seleccion.salir() })
+                    }
+                    val libro = accionAudiolibro(context, sonAudiolibros, elegidas) { seleccion.salir() }
+                    add(TarjetaOpcion(if (libro.quitar) "Quitar de audiolibros" else "Marcar como audiolibro", R.drawable.ic_audiobook, iconoFinal = null, onClick = libro.alPulsar))
+                }
+            ),
+            onSalir = { seleccion.salir() }
         )
-    }
-}
-
-// Al hacer scroll en la lista de fondo, el panel se colapsa (no se cancela la selección)
-@Composable
-fun rememberColapsarAlDesplazar(activo: Boolean, onColapsar: () -> Unit): androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-    val activoActual by rememberUpdatedState(activo)
-    val onColapsarActual by rememberUpdatedState(onColapsar)
-    return remember {
-        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-            override fun onPreScroll(
-                available: androidx.compose.ui.geometry.Offset,
-                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
-            ): androidx.compose.ui.geometry.Offset {
-                if (activoActual && kotlin.math.abs(available.y) > 2f) onColapsarActual()
-                return androidx.compose.ui.geometry.Offset.Zero
-            }
-        }
     }
 }
 

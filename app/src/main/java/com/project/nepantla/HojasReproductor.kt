@@ -96,6 +96,10 @@ data class TarjetaOpcion(
     @param:DrawableRes val iconoFinal: Int? = R.drawable.ic_chevron_right,
     // false: se ve atenuada y no responde (p. ej. «Próximamente»)
     val habilitada: Boolean = true,
+    // Lo que tiene puesto, a la derecha: «1x», «Apagado»
+    val valor: String? = null,
+    // Se prende y se apaga: en lugar de la flecha va el interruptor
+    val puesta: Boolean? = null,
     val onClick: () -> Unit
 )
 
@@ -115,17 +119,25 @@ fun GrupoTarjetas(
                     .background(colorTarjeta())
                     .clickable(enabled = o.habilitada, onClick = o.onClick)
                     .graphicsLayer { alpha = if (o.habilitada) 1f else 0.38f }
-                    .padding(horizontal = 18.dp, vertical = rellenoVertical)
+                    .padding(start = 14.dp, end = 16.dp, top = rellenoVertical - 4.dp, bottom = rellenoVertical - 4.dp)
             ) {
-                Icon(painterResource(o.icono), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(18.dp))
+                // Como en Ajustes: el icono sobre su cuadro
+                IconoEnContenedor(o.icono, tamano = 40.dp)
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(o.texto, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(o.texto, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     o.subtitulo?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                o.iconoFinal?.let {
+                o.valor?.let {
+                    Text(
+                        it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 10.dp).widthIn(max = 150.dp)
+                    )
+                }
+                if (o.puesta != null) Interruptor(o.puesta, null, Modifier.padding(start = 10.dp))
+                else o.iconoFinal?.let {
                     Spacer(Modifier.width(8.dp))
                     Icon(painterResource(it), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                 }
