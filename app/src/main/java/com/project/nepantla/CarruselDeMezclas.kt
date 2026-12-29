@@ -28,7 +28,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Icon
@@ -216,6 +219,8 @@ internal fun CarruselDeMezclas(
             BotonDelCarrusel(
                 deEnfrente,
                 Modifier.offset(x = LADOS + frente - BOTON_X - BOTON / 2, y = ALTO - BOTON_Y - BOTON / 2)
+                    // Está encima de las tarjetas: sin esto, deslizar empezando en el botón no movía nada
+                    .scrollable(paginas, Orientation.Horizontal, enabled = varias, reverseDirection = true, flingBehavior = PagerDefaults.flingBehavior(paginas))
             ) { onReproducir(deEnfrente) }
         }
     }

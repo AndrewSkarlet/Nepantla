@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -129,7 +130,8 @@ fun PantallaRadio(audiolibros: List<Cancion>, acciones: AccionesReproductor, col
             if (!enLibros) IconoDeEncabezado(R.drawable.ic_add, "Agregar estación") { agregando = true }
         }
         GrupoConectado(listOf("En vivo", "Audiolibros"), if (enLibros) 1 else 0, { enLibros = it == 1 }, Modifier.padding(horizontal = 16.dp), fondoSinElegir = colorTarjeta())
-    }, scroll = scroll, separacion = 0.dp) {
+        // Con el teclado abierto, lo de internet queda detrás: así se puede deslizar hasta ahí
+    }, Modifier.imePadding(), scroll = scroll, separacion = 0.dp) {
         Spacer(Modifier.height(8.dp))
         if (enLibros) AudiolibrosEnRadio(libros, acciones) { libroAbierto = it.clave } else EnVivo()
     }
@@ -143,7 +145,7 @@ private fun EnVivo() {
     var genero by rememberSaveable { mutableStateOf<String?>(null) }
     var opcionesDe by remember { mutableStateOf<Estacion?>(null) }
     var consulta by rememberSaveable { mutableStateOf("") }
-    CampoDeEstaciones(consulta) { consulta = it }
+    CampoDeEstaciones(consulta, { consulta = it })
     if (consulta.isNotBlank()) {
         AtrasEnPestana { consulta = "" }
         EstacionesBuscadas(consulta, ahora) { opcionesDe = it }
@@ -178,12 +180,13 @@ private fun TituloDeEstaciones(texto: String, arriba: Dp) =
     Text(texto, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = arriba, bottom = 10.dp))
 
 @Composable
-private fun CampoDeEstaciones(consulta: String, onCambio: (String) -> Unit) = OutlinedTextField(
+private fun CampoDeEstaciones(consulta: String, onCambio: (String) -> Unit, foco: androidx.compose.ui.focus.FocusManager = LocalFocusManager.current) = OutlinedTextField(
     consulta, onCambio, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), singleLine = true, shape = CircleShape,
     placeholder = { Text("Buscar estaciones por nombre", maxLines = 1, overflow = TextOverflow.Ellipsis) },
     leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.padding(start = 6.dp)) },
     trailingIcon = if (consulta.isEmpty()) null else ({ IconButton({ onCambio("") }) { Icon(painterResource(R.drawable.ic_close), "Borrar lo escrito") } }),
-    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Search)
+    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { foco.clearFocus() })
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -230,7 +233,9 @@ private fun EstacionesBuscadas(consulta: String, ahora: RadioAhora, onOpciones: 
     var fallo by remember(consulta) { mutableStateOf(false) }
     var halladas by remember(consulta) { mutableStateOf<List<Estacion>?>(null) }
     var avisando by remember { mutableStateOf(false) }
+    val foco = LocalFocusManager.current
     fun buscar() {
+        foco.clearFocus() // el teclado taparía lo que se encuentre
         buscando = true
         fallo = false
         alcance.launch { DirectorioRadio.buscar(consulta).let { halladas = it; fallo = it == null; buscando = false } }
