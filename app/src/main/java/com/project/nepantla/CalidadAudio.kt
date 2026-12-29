@@ -380,7 +380,19 @@ object AjustesAudio {
         aplicarEfectos()
     }
 
-    fun aplicarEfectos() = MotorNepantla.efectos(efectosVigentes(efectos, bitPerfect))
+    fun aplicarEfectos() = MotorNepantla.efectos(efectosVigentes(efectos, bitPerfect, UsbDac.extraDeNepantla()))
+
+    // Directo al DAC: hasta dónde llega la barra de volumen (VolumenDelDac.kt)
+    var topeVolumen by mutableStateOf(TOPE_DE_FABRICA)
+        private set
+    fun cambiarTopeVolumen(tope: Int) {
+        val v = acotarTope(tope)
+        if (v == topeVolumen) return
+        topeVolumen = v
+        prefs?.edit()?.putInt(CLAVE_TOPE_VOLUMEN, v)?.apply()
+        // Si iba más arriba, baja al tope nuevo
+        ReproductorEnUso.fijarVolumenDelDac()
+    }
 
     // ----- Velocidad y tono (0.23.0): la hoja del reproductor (HojaVelocidadTono) -----
     var tempoPedido by mutableStateOf(AjusteTempo())
@@ -521,6 +533,7 @@ object AjustesAudio {
         cambiarRecordarDirecto(false)
         cambiarSeguirSiNoCabe(true)
         cambiarFrecuenciaXMixed(null)
+        cambiarTopeVolumen(TOPE_DE_FABRICA)
     }
 
     // Avanzado → Simple: si no se tocó el remuestreo, el automático; si se tocó, sigue lo elegido
@@ -651,6 +664,7 @@ object AjustesAudio {
         limitadorSuave = p.getBoolean("limitador_suave", true)
         ahorro = p.getBoolean(CLAVE_AHORRO, false)
         recordarDirecto = p.getBoolean(CLAVE_DIRECTO_RECORDAR, false)
+        topeVolumen = acotarTope(p.getInt(CLAVE_TOPE_VOLUMEN, TOPE_DE_FABRICA))
         seguirSiNoCabe = p.getBoolean(CLAVE_SEGUIR_SI_NO_CABE, true)
         frecuenciaXMixed = p.getInt(CLAVE_FRECUENCIA_XMIXED, 0).takeIf { it > 0 }
         Audifonos.iniciar(context)
@@ -680,6 +694,7 @@ object AjustesAudio {
     const val CLAVE_DIRECTO_RECORDAR = "directo_recordar"
     const val CLAVE_SEGUIR_SI_NO_CABE = "bitperfect_seguir"
     const val CLAVE_FRECUENCIA_XMIXED = "xmixed_frecuencia"
+    const val CLAVE_TOPE_VOLUMEN = "directo_tope_volumen"
     const val CLAVE_DIRECTO_MODO = "directo_modo"
     const val CLAVE_DIRECTO_SIN_TERMINAR = "directo_sin_terminar"
     const val CLAVE_CROSSFEED = "crossfeed"
@@ -714,23 +729,26 @@ object AjustesAudio {
     fun textoPildora(info: InfoAudio): String {
         val ruta = RutaSalidaActual
         val salida = if (pildoraMuestraRuta) ruta.texto ?: ruta.dispositivo else ruta.dispositivo
-        return textoPildora(info, modoDirecto(ruta.cadena, UsbDac.exclusivo != null, bitPerfect), salida, ruta.replayGain)
+        return textoPildora(info, modoDirecto(ruta.cadena, UsbDac.exclusivo != null, bitPerfect)?.titulo, salida, ruta.replayGain)
     }
+
+    // El color de la píldora. null = el de siempre
+    fun modoEnPildora(): ModoDeSalida? = modoDirecto(RutaSalidaActual.cadena, UsbDac.exclusivo != null, bitPerfect)
 }
 
 // Cómo va directo al DAC. Lo dice Core de la canción que suena, no el botón: con BitPerfect encendido, una que no
 // llega intacta va por BitperfectXMixed: a esa solo la procesó Nepantla. null = no se sabe, o no va directo
-fun modoDirecto(cadena: CadenaCore?, exclusivo: Boolean, bitPerfect: Boolean): String? = when {
+fun modoDirecto(cadena: CadenaCore?, exclusivo: Boolean, bitPerfect: Boolean): ModoDeSalida? = when {
     !exclusivo || cadena == null || cadena.backend != BACKEND_USB -> null
-    !bitPerfect -> "BitperfectXMixed"
+    !bitPerfect -> ModoDeSalida.XMIXED
     cadena.cambios == null || "ANDROID" in cadena.cambios -> null
-    cadena.cambios.isEmpty() -> "BitPerfect"
-    else -> "BitperfectXMixed"
+    cadena.cambios.isEmpty() -> ModoDeSalida.BITPERFECT
+    else -> ModoDeSalida.XMIXED
 }
 
-// Como la pidió Andrew (26 dic 2026): por dónde sale y los números del archivo, sin su formato. Directo al DAC, solo el modo y la calidad
+// Como la pidió Andrew: por dónde sale y los números del archivo, sin su formato (26 dic 2026). Directo al DAC, solo el nombre del modo (29 dic 2026)
 fun textoPildora(info: InfoAudio, modo: String?, salida: String?, replayGain: Boolean): String =
-    (if (modo != null) unirPildora(modo, info.detalle, false) else unirPildora(salida.orEmpty(), info.detalle, replayGain))
+    (modo ?: unirPildora(salida.orEmpty(), info.detalle, replayGain))
         // Sin nada que decir quedaría vacía
         .ifEmpty { info.formato }
 

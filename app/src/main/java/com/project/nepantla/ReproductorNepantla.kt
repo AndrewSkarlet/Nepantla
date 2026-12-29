@@ -1551,6 +1551,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     internal fun alCambiarUsb() {
         if (liberado) return
         AjustesAudio.aplicarCrossfeed()
+        // Cada modo tiene su tope. Al salir, el extra también se quita
+        UsbDac.fijarVolumen(UsbDac.volumen)
+        AjustesAudio.aplicarEfectos()
         reaplicarConfiguracion("USB_EXCLUSIVO")
         invalidateState()
     }
@@ -1622,7 +1625,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // Todo lo que va en getState, menos la fila y la posición
     private fun restoDeAhora(estado: Int): List<Any?> =
-        listOf(AjustesAudio.bitPerfect, indice, playWhenReady, pausaPorFoco.activa, motivoPlayWhenReady, estado, modo, aleatorio, AjustesAudio.tempo, UsbDac.exclusivo, UsbDac.volumen)
+        listOf(AjustesAudio.bitPerfect, indice, playWhenReady, pausaPorFoco.activa, motivoPlayWhenReady, estado, modo, aleatorio, AjustesAudio.tempo, UsbDac.exclusivo, UsbDac.volumen, UsbDac.pasosMaximos())
 
     // 0 = no avanza. Recién saltada con crossfade, tampoco hasta que se oye
     private fun avanceDeAhora(estado: Int) =
@@ -1654,7 +1657,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             .setPlayWhenReady(playWhenReady || pausaPorFoco.activa, if (pausaPorFoco.activa) Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST else motivoPlayWhenReady)
             .setPlaybackSuppressionReason(if (pausaPorFoco.activa) Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS else Player.PLAYBACK_SUPPRESSION_REASON_NONE)
             // En USB exclusivo Android ya no pone el volumen: así sus teclas y la barra mueven el del DAC
-            .setDeviceInfo(if (usb) DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(PASOS_VOLUMEN).build() else DeviceInfo.UNKNOWN)
+            .setDeviceInfo(if (usb) DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(UsbDac.pasosMaximos()).build() else DeviceInfo.UNKNOWN)
             .setDeviceVolume(if (usb) UsbDac.volumen else 0)
             .setPlaybackState(estado)
             .setRepeatMode(modo.media3)

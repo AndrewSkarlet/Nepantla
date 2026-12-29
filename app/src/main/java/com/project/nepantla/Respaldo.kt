@@ -43,9 +43,9 @@ val AJUSTES_NEP: Map<String, Map<String, TipoAjuste>> = mapOf(
         deTipo(
             TipoAjuste.SI_NO, "audioAvanzado", "volumenVisible", "portadaLigera", "remuestreo_empinado", "limitador_suave", AjustesAudio.CLAVE_AHORRO,
             AjustesAudio.CLAVE_CROSSFADE_LINEAL, AjustesAudio.CLAVE_CROSSFADE_ALBUMES, AjustesAudio.CLAVE_MANTENER_TONO, AjustesAudio.CLAVE_MONO,
-            "negro_amoled", "fondo_con_portada", "animaciones", "mostrar_ajolote", "video_cancion", AjustesVisual.CLAVE_LETRA, AjustesVisual.CLAVE_VU, AjustesVisual.CLAVE_SIEMPRE, "acepto_avanzado", "fiestaTurnos", "fiestaAprobar", Vibracion.CLAVE, AjustesAudio.CLAVE_DIRECTO_RECORDAR, AjustesAudio.CLAVE_SEGUIR_SI_NO_CABE, AjustesAudio.CLAVE_FRECUENCIA_XMIXED
+            "negro_amoled", "fondo_con_portada", "animaciones", "mostrar_ajolote", "video_cancion", AjustesVisual.CLAVE_LETRA, AjustesVisual.CLAVE_VU, AjustesVisual.CLAVE_SIEMPRE, "acepto_avanzado", "fiestaTurnos", "fiestaAprobar", Vibracion.CLAVE, AjustesAudio.CLAVE_DIRECTO_RECORDAR, AjustesAudio.CLAVE_SEGUIR_SI_NO_CABE
         ) +
-        deTipo(TipoAjuste.ENTERO, "remuestreo_longitud_sinc", "frecuencia_salida", "fiestaTope", AjustesAudio.CLAVE_CROSSFADE, AjustesAudio.CLAVE_BALANCE, AjustesAudio.CLAVE_ANCHO, AjustesAudio.CLAVE_REVERBERACION, Vibracion.CLAVE_INTENSIDAD, Vibracion.CLAVE_DETALLE, AjustesVisual.CLAVE_RETRASO) +
+        deTipo(TipoAjuste.ENTERO, "remuestreo_longitud_sinc", "frecuencia_salida", "fiestaTope", AjustesAudio.CLAVE_CROSSFADE, AjustesAudio.CLAVE_BALANCE, AjustesAudio.CLAVE_ANCHO, AjustesAudio.CLAVE_REVERBERACION, Vibracion.CLAVE_INTENSIDAD, Vibracion.CLAVE_DETALLE, AjustesVisual.CLAVE_RETRASO, AjustesAudio.CLAVE_FRECUENCIA_XMIXED, AjustesAudio.CLAVE_TOPE_VOLUMEN) +
         deTipo(TipoAjuste.DECIMAL, "rg_preamp", "rg_referencia", "margen_remuestreo", AjustesAudio.CLAVE_VELOCIDAD, AjustesAudio.CLAVE_SEMITONOS) +
         deTipo(
             TipoAjuste.TEXTO, "modo_audio", "remuestreo_tipo", "remuestreo_calidad", "remuestreo_fase", "bits_salida", AjustesAudio.CLAVE_RG_MODO, AjustesAudio.CLAVE_CROSSFEED, Vibracion.CLAVE_FUENTE,

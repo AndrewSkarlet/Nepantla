@@ -58,13 +58,16 @@ data class EfectosSonido(
     // De 0 a 100
     val ancho: Int = 0,
     val sala: TipoSala = TipoSala.APAGADA,
-    val reverberacion: Int = REVERBERACION_DE_FABRICA
+    val reverberacion: Int = REVERBERACION_DE_FABRICA,
+    // En décimas de dB. Solo en BitperfectXMixed, y no se guarda: sale del volumen que lleve (VolumenDelDac.kt)
+    val extraDecimas: Int = 0
 ) {
     fun acotado() = copy(balance = balance.coerceIn(-100, 100), ancho = ancho.coerceIn(0, 100), reverberacion = reverberacion.coerceIn(0, 100))
 }
 
 // Con BitPerfect no se toca nada, tampoco al pausar
-fun efectosVigentes(e: EfectosSonido, bitPerfect: Boolean): EfectosSonido = if (bitPerfect) EfectosSonido(fundidoPausa = FundidoPausa.APAGADO) else e
+fun efectosVigentes(e: EfectosSonido, bitPerfect: Boolean, extraDecimas: Int = 0): EfectosSonido =
+    if (bitPerfect) EfectosSonido(fundidoPausa = FundidoPausa.APAGADO) else e.copy(extraDecimas = extraDecimas)
 
 fun textoBalance(balance: Int): String = when {
     balance == 0 -> "Al centro"
@@ -146,7 +149,7 @@ fun EfectosDelEcualizador() {
 }
 
 @Composable
-private fun ControlDeSonido(titulo: String, valor: String, posicion: Float, rango: ClosedFloatingPointRange<Float>, pasos: Int = 19, onCambio: (Float) -> Unit) {
+internal fun ControlDeSonido(titulo: String, valor: String, posicion: Float, rango: ClosedFloatingPointRange<Float>, pasos: Int = 19, onCambio: (Float) -> Unit) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)

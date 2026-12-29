@@ -131,6 +131,13 @@ En Ajustes › Audio y salida. **Sin probar en un teléfono.**
   «Seguir si el DAC no acepta una canción» apagado, la música se detiene en ella.
 - **Gapless**, solo entre canciones con los mismos bits y frecuencia: el DAC se calla al cambiar de reloj. Andrew lo acepta.
 - **Salida de BitperfectXMixed**: una misma frecuencia para todas, si el DAC la tiene. Los bits, los más que acepte.
+- **Volumen hasta 120** (Andrew): el tope se elige de 100 (de fábrica) a 120, y la barra y las teclas llegan ahí. Pasando de 100, cada paso son 2 puntos (0.6 dB); los 20 son 6 dB. Sube primero el DAC y,
+  solo en BitperfectXMixed, lo que falte lo pone el motor (`efectos.rs`) con el limitador detrás. En BitPerfect no se tocan las muestras: **el KT y los EarPods ya dan su máximo (0 dB) en 100, así que ahí no
+  ganan nada**, y la pantalla no lo ofrece.
+- **Se perdía volumen al subir y bajar** (Andrew, 29 dic, en sus dos teléfonos). Encontrado en el código: si el DAC no contestaba al bajar un paso, Nepantla bajaba la señal entera (22 dB en vez de 2), y al
+  volver al nivel de antes nadie lo deshacía. Ahora baja solo la diferencia y repite el nivel hasta que el DAC lo confirma. Reproducido con un DAC simulado; **que fuera eso en sus teléfonos es lo más probable,
+  no está comprobado**. El reporte lleva ahora `volumen_rechazos`, `volumen_leido_db` y `volumen_de_nepantla`.
+- **Burbuja del reproductor** (Andrew): directo al DAC, solo el nombre del modo, en su color. Una que BitPerfect tuvo que convertir dice BitperfectXMixed.
 
 ## Cómo suena (bloque 2)
 

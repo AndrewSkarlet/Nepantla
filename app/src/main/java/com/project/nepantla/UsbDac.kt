@@ -83,6 +83,9 @@ object UsbDac {
     private var tomado: Tomado? = null
     // Lo que contestó Core al entrar: en qué bits y a qué frecuencias se le manda
     private var formato: FormatoDac? = null
+    // Lo más que da su propio volumen, en dB. null = no tiene
+    var maximoDb: Double? = null
+        private set
     // La ficha del que se tomó, para que la pantalla no siga con la de otro
     private var ficha: List<String> = emptyList()
     // El DAC que se le quitó a Android y no se ha reconectado. Al reconectarlo, Android le pone otro nombre
@@ -229,6 +232,7 @@ object UsbDac {
             val estado = MotorNepantla.usbEntrar(bytes, con.fileDescriptor, guardado)
             estado?.optJSONObject("error")?.let { return null to "${it.optString("mensaje")}. $RECONECTAR" }
             formato = estado?.let(::formatoDe) ?: return null to "El motor no contestó. $RECONECTAR"
+            maximoDb = estado.optDouble("volumen_maximo_db").takeIf { it.isFinite() }
             estado.optJSONArray("originales")?.let { o -> conexion?.copy(originales = o.toString())?.let { RegistroDac.guardar(app, it) } }
             bien = true
             val oyente = object : BroadcastReceiver() {
@@ -318,11 +322,16 @@ object UsbDac {
         return true
     }
 
+    fun pasosMaximos(): Int = pasosMaximos(AjustesAudio.topeVolumen, AjustesAudio.bitPerfect, maximoDb)
+    fun extraDeNepantla(): Int = if (exclusivo == null) 0 else extraDeNepantla(volumen, AjustesAudio.bitPerfect, maximoDb)
+
     // En el hilo principal
     fun fijarVolumen(paso: Int) {
         if (exclusivo == null) return
-        volumen = paso.coerceIn(0, PASOS_VOLUMEN)
-        MotorNepantla.usbVolumen(centesimasDe(volumen))
+        volumen = paso.coerceIn(0, pasosMaximos())
+        MotorNepantla.usbVolumen(centesimasDe(volumen, maximoDb))
+        // Lo que pase de 100 y no dé el DAC
+        AjustesAudio.aplicarEfectos()
     }
 
     // La salida mientras dure: es la del DAC, y no la que diga Android
@@ -399,9 +408,6 @@ fun textoCierre(mudo: Boolean, sinCable: Boolean): String = "Nepantla se cerró 
 fun quedaMudoAlSalir(hardware: String?, fabricante: String?): Boolean =
     fabricante.equals("Mediatek", ignoreCase = true) || Regex("mt\\d{4}.*", RegexOption.IGNORE_CASE).matches(hardware.orEmpty())
 
-const val PASOS_VOLUMEN = 30
-// −40 dB: el mismo con el que Core deja el DAC al entrar
-const val VOLUMEN_INICIAL = 10
 
 // En cuántos bits recibe la música, y a qué frecuencias. `modos`: todo lo que acepta, en (bits, Hz), también con menos bits
 data class FormatoDac(val bits: Int, val frecuencias: List<Int>, val modos: List<Pair<Int, Int>> = frecuencias.map { bits to it })
@@ -435,8 +441,6 @@ fun textoAhoraDac(e: JSONObject): String = buildList {
 }.joinToString(" · ")
 
 // 2 dB por paso, de −58 a 0. 0 = mudo
-fun centesimasDe(paso: Int): Int = if (paso <= 0) Int.MIN_VALUE else (paso.coerceAtMost(PASOS_VOLUMEN) - PASOS_VOLUMEN) * 200
-fun textoVolumen(paso: Int): String = if (paso <= 0) "Mudo" else "${-centesimasDe(paso) / 100}".let { if (it == "0") "0 dB, el máximo" else "−$it dB" }
 
 // Todas las del audio, y la de control primero: si se tomara solo una, el controlador de Android se quedaría a medias
 fun ordenDeToma(interfaces: List<Int>, control: Int): List<Int> = interfaces.distinct().sortedBy { if (it == control) -1 else it }

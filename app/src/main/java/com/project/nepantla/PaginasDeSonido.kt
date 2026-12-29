@@ -135,6 +135,18 @@ internal fun PaginaTecnica() {
     }
     if (avanzado) { FilasDelMotor(); MargenAntesDeSaturar() }
     SeccionDeFilas("Directo al DAC USB") {
+        fila("tope-volumen") {
+            val conDac = UsbDac.exclusivo != null
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                if (sinVolumenDeSobra(conDac, AjustesAudio.bitPerfect, UsbDac.maximoDb)) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Volumen máximo", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    ValorEnPastilla("100")
+                } else ControlDeSonido("Volumen máximo", "${AjustesAudio.topeVolumen}", AjustesAudio.topeVolumen.toFloat(), TOPE_DE_FABRICA.toFloat()..TOPE_MAXIMO.toFloat(), pasos = (TOPE_MAXIMO - TOPE_DE_FABRICA) / PUNTOS_POR_PASO - 1) {
+                    AjustesAudio.cambiarTopeVolumen(Math.round(it))
+                }
+                Text(ayudaDelTope(conDac, AjustesAudio.bitPerfect, UsbDac.maximoDb), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         fila("seguir-si-no-cabe") {
             FilaInterruptor(
                 "Seguir si el DAC no acepta una canción", "En BitPerfect, si no tiene su frecuencia o sus bits, solo esa canción pasa a BitperfectXMixed y la app te avisa. Apagado, la música se detiene ahí",

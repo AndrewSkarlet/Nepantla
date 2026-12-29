@@ -403,8 +403,8 @@ de salida en el reproductor».
   `cancionConTempo` es la que suena si manda el suyo, y entonces `cambiarTempo` guarda en ella. `recordarTempo(id, si)` lo enciende o lo quita. Dos canciones con distinto tempo no se encadenan sin cortes.
 - `AjustesAudio.recordarDirecto` (app 0.14.0; `cambiarRecordarDirecto`): al abrir, `UsbDac.volverAlDirecto` vuelve al modo que quedó encendido. Se apaga a mano con `UsbDac.apagarBitPerfect()` o `apagarDirecto()`, no con `salir()`.
 - `UsbDac.porDevolver` (0.19.1): la app se cerró con el DAC tomado. `UsbDac.devolver(context)` se lo devuelve a Android como estaba.
-- La burbuja del reproductor (0.17.1): `textoPildora(info)`. «EarPods · 24-bit · 48 kHz», sin el formato del archivo. Directo al DAC, `modoDirecto` y la calidad del archivo: «BitPerfect · 24-bit · 48 kHz» solo si
-  `cadena.cambios` está vacía, o «BitperfectXMixed · …». Con BitPerfect encendido, una
+- La burbuja del reproductor (0.17.1): `textoPildora(info)`. «EarPods · 24-bit · 48 kHz», sin el formato del archivo. Directo al DAC, solo el nombre del modo (0.37.0), y `modoEnPildora()` da su color: «BitPerfect» solo si
+  `cadena.cambios` está vacía, o «BitperfectXMixed». Con BitPerfect encendido, una
   que no llega intacta dice «BitperfectXMixed» (0.37.0).
 - `cadena.cambios` (`CadenaCore.cambios`): todo lo que cambia la canción que suena antes de llegar al DAC. `[]` = llega intacta; null = no se sabe. Claves: `REMUESTREO`, `FORMATO` (no cabe exacta
   en los bits de la salida), `VOLUMEN_PAREJO`, `CANALES`, `ECUALIZADOR`, `CROSSFEED`, `EFECTOS`, `MEZCLA`, `VELOCIDAD_Y_TONO`, `ANDROID` (no va directo por USB), `VOLUMEN` (lo baja Nepantla y no el DAC)
@@ -412,6 +412,8 @@ de salida en el reproductor».
 - `cadena.comprobado` (0.44.0; `CadenaCore.comprobado`): `{iguales, distintas, paquetes_perdidos}` de la canción que suena, en muestras, o null si no se comprueba. La app lo guarda en segundos.
 - `AjustesAudio.seguirSiNoCabe` (app 0.32.0, encendido de fábrica): una que el DAC no acepta sigue, convertida, y se avisa. Apagado, el motor termina con `DAC_NO_ACEPTA` y el reproductor se pausa en ella.
 - `AjustesAudio.frecuenciaXMixed` (app 0.32.0; null = la de cada canción): la misma para todas en BitperfectXMixed, si está en `UsbDac.frecuencias()`.
+- `AjustesAudio.topeVolumen` (app 0.32.0): de 100 (de fábrica) a 120, solo directo al DAC. El volumen va de 0 a `UsbDac.pasosMaximos()`, que es el `maxVolume` de la sesión: 30 pasos hasta 100, y luego
+  uno por cada 2 puntos (0.6 dB). `UsbDac.maximoDb`: lo más que da el volumen del DAC.
 - El plan de salida lleva en BitPerfect `modos_dac` (`[[bits, hz], …]`) y `detener_si_no_cabe`.
 - `estadoBitPerfect(cadena, dac)` lo pone en palabras. Es lo que Core entrega: que el DAC no le haga nada después no se puede saber.
 

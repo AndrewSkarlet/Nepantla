@@ -47,10 +47,10 @@ class BitPerfectTest {
         assertEquals("EarPods · 24-bit · 48 kHz · RG", textoPildora(flac, null, "EarPods", true))
         assertEquals("24-bit · 48 kHz", textoPildora(flac, null, null, false))
         assertEquals("MP3", textoPildora(InfoAudio("MP3", null, null, CategoriaCalidad.LOSSY), null, null, false))
-        assertEquals("BitPerfect · 24-bit · 48 kHz", textoPildora(flac, modoDirecto(cadena("[]"), true, true), "KT", false))
-        assertEquals("BitperfectXMixed · 24-bit · 48 kHz", textoPildora(flac, modoDirecto(cadena("""["ECUALIZADOR"]"""), true, false), "KT", true))
+        assertEquals("BitPerfect", textoPildora(flac, modoDirecto(cadena("[]"), true, true)?.titulo, "KT", false))
+        assertEquals("BitperfectXMixed", textoPildora(flac, modoDirecto(cadena("""["ECUALIZADOR"]"""), true, false)?.titulo, "KT", true))
         // BitPerfect encendido y esta no llega intacta: es una de BitperfectXMixed
-        assertEquals("BitperfectXMixed", modoDirecto(cadena("""["REMUESTREO"]"""), true, true))
+        assertEquals(ModoDeSalida.XMIXED, modoDirecto(cadena("""["REMUESTREO"]"""), true, true))
         // No se sabe o todavía va por Android: no se afirma
         for (c in listOf(null, cadena(null), cadena("""["ANDROID"]"""), cadena("[]", backend = "AAUDIO_NATIVO"))) assertNull(modoDirecto(c, true, true))
         assertNull(modoDirecto(cadena("[]"), false, false))

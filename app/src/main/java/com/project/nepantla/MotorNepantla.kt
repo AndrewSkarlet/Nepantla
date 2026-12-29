@@ -166,7 +166,7 @@ object MotorNepantla {
 
     // Lo que rige (EfectosSonido.kt). Como el crossfeed: se oye cuando se acaba lo que ya estaba en el búfer. El fundido, desde la siguiente pausa
     fun efectos(e: EfectosSonido) {
-        if (disponible) runCatching { nativeEfectos(e.balance, e.mono, e.compresor.ordinal, e.ancho, e.sala.ordinal, e.reverberacion, e.fundidoPausa.ms) }
+        if (disponible) runCatching { nativeEfectos(e.balance, e.mono, e.compresor.ordinal, e.ancho, e.sala.ordinal, e.reverberacion, e.extraDecimas, e.fundidoPausa.ms) }
     }
 
     // Vibrar con la música (Vibracion.kt). Encendido, Core busca los golpes; el sonido no cambia.
@@ -412,7 +412,7 @@ object MotorNepantla {
     @Keep private external fun nativeCancelarSiguiente(): Boolean
     @Keep private external fun nativeCrossfade(ms: Int, lineal: Boolean)
     @Keep private external fun nativeCrossfeed(nivel: Int)
-    @Keep private external fun nativeEfectos(balance: Int, mono: Boolean, compresor: Int, ancho: Int, sala: Int, reverberacion: Int, fundidoPausaMs: Int)
+    @Keep private external fun nativeEfectos(balance: Int, mono: Boolean, compresor: Int, ancho: Int, sala: Int, reverberacion: Int, extraDecimas: Int, fundidoPausaMs: Int)
     @Keep private external fun nativeVibracion(si: Boolean, fuente: Int, detalle: Int)
     @Keep private external fun nativeSiguienteGolpe(adelantoMs: Int): Int
     @Keep private external fun nativeVisual(si: Boolean)

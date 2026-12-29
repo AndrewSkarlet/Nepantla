@@ -23,4 +23,7 @@ object ReproductorEnUso {
     // Directo, y no por el MediaController: si se conectó antes de empezar a controlar, Media3 no le cuenta que el reproductor nuevo acepta
     // órdenes de volumen, y las descarta sin avisar
     fun fijarVolumenRemoto(nivel: Int) { actual?.fijarVolumen(nivel) }
+
+    // Cambió el tope: el DAC de este teléfono se queda dentro, y la barra se entera
+    fun fijarVolumenDelDac() { if (UsbDac.exclusivo != null) ReproductorNepantla.activo?.get()?.fijarVolumen(UsbDac.volumen) }
 }

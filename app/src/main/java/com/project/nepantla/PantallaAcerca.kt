@@ -97,13 +97,15 @@ val CREDITOS_MOTOR = listOf(
 val NOVEDADES = listOf(
     "Nepantla 0.32.0 Beta" to listOf(
         "BitPerfect: si tu DAC no acepta la frecuencia o los bits de una canción, solo esa va por BitperfectXMixed y la app te avisa. En Sonido › Detalles técnicos puedes hacer que la música se detenga ahí.",
-        "BitperfectXMixed: puedes elegir una misma frecuencia de salida para todas las canciones."
+        "BitperfectXMixed: puedes elegir una misma frecuencia de salida para todas las canciones.",
+        "Directo al DAC, el volumen puede llegar hasta 120: elige el máximo en Sonido › Detalles técnicos. Sube primero tu DAC y, en BitperfectXMixed, después Nepantla con un limitador. En BitPerfect solo sube si tu DAC tiene de sobra."
     ),
     "Motor 0.44.0" to listOf(
         "BitPerfect manda cada canción con los bits y la frecuencia de su archivo, y ya no suaviza el sonido al empezar ni al buscar.",
+        "Directo al DAC, subir y bajar el volumen ya no lo deja más bajo si el DAC tarda en contestar.",
         "Compara cada muestra que entrega por USB con la que leyó del archivo."
     ),
-    "Interfaz 0.37.0" to listOf("BitPerfect dice cuánta música se comprobó y si el USB perdió algo. BitperfectXMixed dice con qué bits y frecuencia sale."),
+    "Interfaz 0.37.0" to listOf("La burbuja del reproductor dice solo BitPerfect o BitperfectXMixed, en su color.", "BitPerfect dice cuánta música se comprobó y si el USB perdió algo. BitperfectXMixed dice con qué bits y frecuencia sale."),
     "Interfaz 0.36.0" to listOf(
         "Inicio: al deslizar las tarjetas de arriba, una se encoge mientras la otra crece, y el botón se queda en su lugar.",
         "La fila del reproductor sube y baja con la misma portada, sin cambiar de color ni cargarla otra vez.",
