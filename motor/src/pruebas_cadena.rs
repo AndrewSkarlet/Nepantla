@@ -32,7 +32,7 @@ mod virtuales;
 
 /// WAV PCM 16 bits estéreo. Cada frame es distinto (patrón con semilla) para que
 /// un hueco, una pérdida o una repetición se noten al comparar.
-fn wav(frecuencia: u32, frames: u32, semilla: i32, frames_declarados: Option<u32>) -> Vec<u8> {
+pub(crate) fn wav(frecuencia: u32, frames: u32, semilla: i32, frames_declarados: Option<u32>) -> Vec<u8> {
     let declarados = frames_declarados.unwrap_or(frames);
     let mut v = Vec::new();
     v.extend_from_slice(b"RIFF");
@@ -57,7 +57,7 @@ fn wav(frecuencia: u32, frames: u32, semilla: i32, frames_declarados: Option<u32
     v
 }
 
-fn fuente(token: u64, bytes: Vec<u8>, extension: &str) -> Fuente {
+pub(crate) fn fuente(token: u64, bytes: Vec<u8>, extension: &str) -> Fuente {
     let tam = bytes.len() as u64;
     Fuente { token, lector: Box::new(LectorContado::nuevo(Cursor::new(bytes), Some(tam), Arc::new(Metricas::nuevas()))), extension: extension.into(), ganancia: None, nombre: None, dsd: Default::default() }
 }
@@ -83,7 +83,7 @@ fn decodificado_f64(bytes: &[u8], extension: &str) -> Vec<f64> {
 fn a_enteros(v: &[f64]) -> Vec<i32> { v.iter().map(|x| crate::contratos::a_i32(*x)).collect() }
 
 /// La referencia: lo decodificado convertido a entero de 32 bits como lo hace el motor
-fn decodificado(bytes: &[u8], extension: &str) -> Vec<i32> {
+pub(crate) fn decodificado(bytes: &[u8], extension: &str) -> Vec<i32> {
     a_enteros(&decodificado_f64(bytes, extension))
 }
 
@@ -1060,7 +1060,7 @@ fn wav_cuadrada(frecuencia: u32, frames: u32, periodo: u32) -> Vec<u8> {
 }
 
 /// WAV PCM 24 bits estéreo a partir de muestras f64 (mismo valor en los dos canales)
-fn wav_24(frecuencia: u32, muestras: &[f64]) -> Vec<u8> {
+pub(crate) fn wav_24(frecuencia: u32, muestras: &[f64]) -> Vec<u8> {
     let frames = muestras.len() as u32;
     let mut v = Vec::new();
     v.extend_from_slice(b"RIFF");

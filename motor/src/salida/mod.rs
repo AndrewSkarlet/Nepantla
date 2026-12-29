@@ -233,8 +233,10 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
     let m = &c.metricas;
     let solicitados = (destino.len() / 2) as u64;
     let pausa = c.pausa.load(Relaxed);
+    // BitPerfect: ningún fundido. Donde hace falta cortar, se corta en lo más callado
+    let exacta = consumidor.exacta();
     // El fundido de la pausa: `apagado` va de 0 a `largo` al pausar, y de vuelta al reanudar. Mientras baja se sigue sonando
-    let largo = c.fundido_pausa_frames.load(Relaxed);
+    let largo = if exacta { 0 } else { c.fundido_pausa_frames.load(Relaxed) };
     let apagado = if pausa && (!c.sonaba.load(Relaxed) || c.pausa_de_golpe.load(Relaxed)) { largo } else { c.pausa_apagado.load(Relaxed).min(largo) };
     c.pausa_apagado.store(apagado, Relaxed);
     let callado = pausa && apagado == largo;
@@ -252,7 +254,12 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
             let n = (c.fundido_frames.load(Relaxed) as usize)
                 .min(consumidor.occupied_len() / 2)
                 .min(destino.len() / 2);
-            fundidos = consumidor.entregar(&mut destino[..n * 2], |i| (1.0 - (i + 1) as f64 / n as f64) * de_pausa(i)) / 2;
+            fundidos = if exacta {
+                let hasta = if n > 0 { consumidor.mas_callado(n) + 1 } else { 0 };
+                consumidor.entregar(&mut destino[..hasta * 2], |_| 1.0)
+            } else {
+                consumidor.entregar(&mut destino[..n * 2], |i| (1.0 - (i + 1) as f64 / n as f64) * de_pausa(i))
+            } / 2;
         }
         destino[fundidos * 2..].fill(T::SILENCIO);
         let tirados = consumidor.saltar(consumidor.occupied_len() & !1);
@@ -284,7 +291,17 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
     let oidos = (destino.len() / 2) as u32;
     c.pausa_apagado.store(if pausa { apagado + oidos } else { apagado.saturating_sub(oidos) }, Relaxed);
     // Fundido de entrada tras una búsqueda: los primeros frames de este callback
-    let rampa = c.rampa_entrada.load(Relaxed) as usize;
+    let mut rampa = c.rampa_entrada.load(Relaxed) as usize;
+    if exacta && rampa > 0 {
+        // Lo que se salta cuenta como oído: la posición sigue siendo la del archivo
+        let saltados = consumidor.mas_callado(rampa);
+        consumidor.saltar(saltados * 2);
+        c.posicion_frames.fetch_add(saltados as u64, Relaxed);
+        m.frames_descartados_busqueda.fetch_add(saltados as u64, Relaxed);
+        c.entregado(consumidor.leidas(), true);
+        c.rampa_entrada.store(0, Relaxed);
+        rampa = 0;
+    }
     let total = (c.fundido_frames.load(Relaxed) as usize).max(rampa);
     let entrada = |i: usize| de_pausa(i) * if i < rampa { (total - rampa + i + 1) as f64 / total as f64 } else { 1.0 };
     // 0.23.0: hasta el corte suena lo que había; ahí se salta lo que se rehízo, si la versión nueva ya

@@ -423,6 +423,8 @@ pub struct Sesion {
     buscar_cruce: AtomicU64,
     /// Última pista que entró mezclada con otra (para «bit_perfecta»)
     mezcla_pista: AtomicU64,
+    /// Las cuentas del USB al empezar la canción que suena (`comprobado`)
+    comprobado_al_empezar: Mutex<[u64; 3]>,
 }
 
 /// 0.16.0 #4D: guarda el EQ de una pista y olvida los más viejos pasando de EQ_PISTAS_MAX, pero
@@ -462,17 +464,17 @@ const BUSQUEDA_MAXIMA_MS: u64 = 3_600_000_000;
 
 /// 0.15.0 #4/#6: formato que el plan pide para una pista (16 o 24 bits, float, entero de 32, o el de la
 /// pista en Avanzado); sin plan, entero de 32.
-pub fn formato_pedido(s: &Sesion, formato_muestra: Option<&str>) -> i32 {
+pub fn formato_pedido(s: &Sesion, formato_muestra: Option<&str>, frecuencia: u32, destino: u32) -> i32 {
     match s.plan() {
-        Some(p) => p.formato_para(formato_muestra),
+        Some(p) => p.formato_en(formato_muestra, frecuencia, destino),
         None => crate::salida::codigos::FORMATO_I32,
     }
 }
 
 /// El que se usa: el pedido o, si Android ya lo rechazó en esta sesión (#4.1), el primero de
 /// su cadena de respaldo que no haya rechazado
-pub fn formato_para_pista(s: &Sesion, formato_muestra: Option<&str>) -> i32 {
-    let pedido = formato_pedido(s, formato_muestra);
+pub fn formato_para_pista(s: &Sesion, formato_muestra: Option<&str>, frecuencia: u32, destino: u32) -> i32 {
+    let pedido = formato_pedido(s, formato_muestra, frecuencia, destino);
     let rechazados = s.formatos_rechazados.load(Relaxed);
     cadena_formatos(pedido).iter().copied().find(|f| rechazados & (1 << *f) == 0).unwrap_or(pedido)
 }
@@ -482,6 +484,16 @@ pub fn formato_para_pista(s: &Sesion, formato_muestra: Option<&str>) -> i32 {
 fn destino_de(s: &Sesion, plan: &PlanSalida, frecuencia: u32, mezclador: Option<u32>) -> u32 {
     let d = plan.destino_para(frecuencia, mezclador);
     if s.frecuencias_rechazadas.lock().map(|r| r.contains(&d)).unwrap_or(false) { plan.destino(mezclador) } else { d }
+}
+
+/// BitPerfect, si se pidió detenerse: por qué el DAC no puede con esta canción tal cual. Solo por su frecuencia o sus bits: una con pérdida, en DSD o de más
+/// canales no es cosa del DAC
+fn no_cabe(s: &Sesion, p: &PistaConfigurada) -> Option<ErrorMotor> {
+    if !s.plan().is_some_and(|x| x.intacta() && x.detener_si_no_cabe) { return None; }
+    if p.destino != p.frecuencia { return Some(ErrorMotor::fatal(codigo::DAC_NO_ACEPTA, format!("El DAC no acepta {} Hz", p.frecuencia))); }
+    let entera = p.info.formato_muestra.as_deref().is_some_and(|f| f.starts_with("ENTERO_") || f.starts_with("SIN_SIGNO_"));
+    (entera && p.remuestreo.salida_exacta == Some(false))
+        .then(|| ErrorMotor::fatal(codigo::DAC_NO_ACEPTA, format!("El DAC no acepta los {} bits de esta canción a {} Hz", p.info.bits.map_or("?".into(), |b| b.to_string()), p.frecuencia)))
 }
 
 /// 0.15.0 #4.1: formatos que se intentan, en orden, si Android rechaza el pedido: float →
@@ -573,6 +585,7 @@ impl Sesion {
             en_cruce: Mutex::new(false),
             buscar_cruce: AtomicU64::new(decodificador::SIN_BUSQUEDA),
             mezcla_pista: AtomicU64::new(0),
+            comprobado_al_empezar: Mutex::new([0; 3]),
         })
     }
 
@@ -588,11 +601,7 @@ impl Sesion {
                 // Se buscó sonando: entra con fundido. En pausa no (como al reanudar).
                 let reabierta = self.tomar_entrada_con_fundido();
                 if (tiempos.as_ref().is_some_and(|t| t.sonando) || reabierta) && !self.compartido.pausa.load(Relaxed) {
-                    self.compartido.rampa_entrada.store(self.compartido.fundido_frames.load(Relaxed), Relaxed);
-                    if reabierta {
-                        self.evento(Modulo::Salida, Nivel::Info, codigo::ENTRADA_CON_FUNDIDO,
-                            "Reapertura: entra con fundido de entrada", Some(json!({"fundido_frames": self.compartido.fundido_frames.load(Relaxed)})));
-                    }
+                    self.preparar_entrada(reabierta);
                 }
                 self.compartido.listo.store(true, Relaxed);
                 if let Some(TiemposBusqueda { inicio, posicionada, ms, .. }) = tiempos {
@@ -714,9 +723,19 @@ impl Sesion {
     /// Al empezar a sonar sin búsqueda: si es una reapertura (y no está en pausa), fundido de entrada
     fn fundido_si_reabierta(&self) {
         if self.tomar_entrada_con_fundido() && !self.compartido.pausa.load(Relaxed) {
-            self.compartido.rampa_entrada.store(self.compartido.fundido_frames.load(Relaxed), Relaxed);
-            self.evento(Modulo::Salida, Nivel::Info, codigo::ENTRADA_CON_FUNDIDO,
-                "Reapertura: entra con fundido de entrada", Some(json!({"fundido_frames": self.compartido.fundido_frames.load(Relaxed)})));
+            self.preparar_entrada(true);
+        }
+    }
+
+    /// Entra a media canción. En BitPerfect el callback no funde nada: usa esos mismos milisegundos para buscar dónde entrar
+    fn preparar_entrada(&self, reabierta: bool) {
+        let frames = self.compartido.fundido_frames.load(Relaxed);
+        self.compartido.rampa_entrada.store(frames, Relaxed);
+        if !reabierta { return; }
+        if self.plan().is_some_and(|p| p.intacta()) {
+            self.evento(Modulo::Salida, Nivel::Info, "ENTRADA_SIN_FUNDIDO", "Reapertura: entra sin fundido, en lo más callado", None);
+        } else {
+            self.evento(Modulo::Salida, Nivel::Info, codigo::ENTRADA_CON_FUNDIDO, "Reapertura: entra con fundido de entrada", Some(json!({"fundido_frames": frames})));
         }
     }
 
@@ -1487,7 +1506,18 @@ impl Sesion {
         let mut v = self.cambios_de_core(r.filter(|_| con_salida)?);
         if self.backend() != Backend::Usb { v.push("ANDROID"); }
         else if crate::usb::exclusivo::activo().is_some_and(|e| e.baja_el_volumen()) { v.push("VOLUMEN"); }
+        // Nada de lo de arriba lo explica: es una falla de Nepantla, y se dice
+        if v.is_empty() && self.comprobado().is_some_and(|c| c[1] > 0) { v.push("MUESTRAS"); }
         Some(v)
+    }
+
+    /// BitPerfect, desde que empezó la canción: muestras que se le dieron al USB iguales a las del archivo, distintas, y paquetes que el USB no mandó. None = no se
+    /// está comprobando
+    fn comprobado(&self) -> Option<[u64; 3]> {
+        if self.backend() != Backend::Usb || !self.plan()?.intacta() { return None; }
+        let ahora = crate::usb::exclusivo::activo()?.comprobado();
+        let antes = *self.comprobado_al_empezar.lock().unwrap_or_else(|e| e.into_inner());
+        Some([0, 1, 2].map(|k| ahora[k].saturating_sub(antes[k])))
     }
 
     /// 0.15.0 #5: la cadena real de la pista que suena, para la pestaña Audio: de dónde viene,
@@ -1527,6 +1557,8 @@ impl Sesion {
             "mezclador_hz": salida.as_ref().and_then(|s| s.frecuencia_mezclador_sondeo),
             "salida_exacta": remuestreo.as_ref().and_then(|r| r.salida_exacta),
             "cambios": self.cambios_hasta_el_dac(remuestreo.as_ref(), salida.is_some()),
+            // En BitPerfect: lo entregado al USB contra lo leído del archivo. null = no se comprueba
+            "comprobado": self.comprobado().filter(|_| salida.is_some()).map(|c| json!({"iguales": c[0], "distintas": c[1], "paquetes_perdidos": c[2]})),
         })
     }
 
@@ -2127,7 +2159,8 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
     }
     // El formato de salida lo decide el plan: 16 bits (mezclador de 16), float, entero de 32 o el
     // de la pista (Avanzado); con los respaldos que Android ya pidió en esta sesión
-    let formato_salida = formato_para_pista(s, info.formato_muestra.as_deref());
+    let previsto = s.plan().map_or(frecuencia, |p| destino_de(s, &p, frecuencia, mezclador));
+    let formato_salida = formato_para_pista(s, info.formato_muestra.as_deref(), frecuencia, previsto);
     s.evento(Modulo::Pcm, Nivel::Info, codigo::FORMATO_PCM_ELEGIDO,
         format!("PCM interno: FLOTANTE_64 estéreo entrelazado; salida {}", crate::salida::codigos::texto_formato(formato_salida)),
         serde_json::to_value(&pcm).ok());
@@ -2147,7 +2180,7 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
         conversiones.push(format!("Limitador suave con anticipación (techo {:.1} dBFS de pico de muestra, sin rodilla): ReplayGain sube la señal y no se conoce su pico",
             crate::limitador::TECHO_DBFS).replace('-', "−"));
     }
-    remuestreo.formato_pedido = Some(crate::salida::codigos::texto_formato(formato_pedido(s, info.formato_muestra.as_deref())));
+    remuestreo.formato_pedido = Some(crate::salida::codigos::texto_formato(formato_pedido(s, info.formato_muestra.as_deref(), frecuencia, previsto)));
     let mut p = PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither: false, salida_corta: false, salida_flotante: false, formato: 0, eq_diferido: 0, posicion_salida: 0 };
     fijar_formato(s, &mut p, formato_salida);
     p
@@ -2230,6 +2263,7 @@ fn textos_etapa(r: &InfoRemuestreo, de: u32, a: u32, motor: String) -> Vec<Strin
 /// con el evento FRECUENCIA_SALIDA_DEGRADADA; las pistas siguientes a esa frecuencia ya van ahí.
 fn abrir_para_pista(s: &Sesion, pista: PistaConfigurada, mezclador: Option<u32>, abrir: &mut AbrirSalida<'_>) -> Result<(PistaConfigurada, SalidaAbierta), ErrorMotor> {
     let mut pista = pista;
+    if let Some(e) = no_cabe(s, &pista) { return Err(e); }
     let error = match abrir_salida_para(s, pista.destino, pista.formato, mezclador, abrir) {
         Ok(salida) => {
             fijar_formato(s, &mut pista, salida.formato);
@@ -2291,7 +2325,9 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
         RENDIMIENTO_BAJA_LATENCIA => &[RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO],
         _ => &[RENDIMIENTO_NINGUNO],
     };
-    let formatos: &[i32] = cadena_formatos(formato);
+    // Por USB no hay respaldo: el DAC ya dijo qué acepta, y un tropiezo no debe dejar la sesión en menos bits
+    let solo = [formato];
+    let formatos: &[i32] = if plan.as_ref().is_some_and(|p| p.es_usb()) { &solo } else { cadena_formatos(formato) };
     // Una frecuencia fija o la de la pista que no abre no se espera: ya hay a dónde bajar (abrir_para_pista)
     let del_mezclador = plan.as_ref().is_none_or(|p| p.destino(mezclador) == destino);
     let esperas = if del_mezclador { ESPERAS_REAPERTURA } else { &[] };
@@ -2344,7 +2380,8 @@ fn intentar_abrir(s: &Sesion, destino: u32, formato: i32, formatos: &[i32], inte
     let mut rechazos: Vec<serde_json::Value> = Vec::new();
     for (i, &fmt) in formatos.iter().enumerate() {
         for (n, &rend) in intentos.iter().enumerate() {
-            let (productor, consumidor) = bufer::crear(muestras_bufer, destino);
+            let (productor, mut consumidor) = bufer::crear(muestras_bufer, destino);
+            consumidor.fijar_intacta(s.plan().is_some_and(|p| p.intacta()));
             let peticion = Peticion { frecuencia: destino, canales: 2, rendimiento: rend, formato: fmt, dispositivo, backend: s.backend() };
             match abrir(peticion, consumidor, s.compartido.clone()) {
                 Ok((flujo, info_salida)) => {
@@ -2459,6 +2496,7 @@ impl Sesion {
     fn empieza_a_oirse(&self, d: &mut Datos, token: u64) {
         if d.sub_al_empezar.is_none_or(|(t, ..)| t != token) {
             let m = &self.metricas;
+            if let Some(e) = crate::usb::exclusivo::activo() { *self.comprobado_al_empezar.lock().unwrap_or_else(|x| x.into_inner()) = e.comprobado(); }
             d.sub_al_empezar = Some((token, m.subdesbordamientos_motor.load(Relaxed), m.subdesbordamientos_backend.load(Relaxed).max(0) as u64));
         }
     }
@@ -2505,6 +2543,8 @@ fn a_estereo_con_ganancia(muestras: &[f64], canales: usize, downmix: Option<&cra
 struct Trozo<'a> {
     datos: &'a [f64],
     dither: bool,
+    /// BitPerfect: estas mismas muestras como salieron del archivo, para comprobar lo que reciba el USB. None = no se comprueba
+    originales: Option<&'a [i32]>,
 }
 
 /// Después de convertir: limitador suave (con remuestreo), nivel (pico, RMS, saturadas) y si hace falta dither
@@ -2717,7 +2757,7 @@ impl Nivelador {
                 r.pico_dbfs = crate::diagnostico::metricas::a_dbfs(p);
             });
         }
-        Trozo { datos, dither }
+        Trozo { datos, dither, originales: None }
     }
 
     fn cerrar(&self, s: &Sesion) {
@@ -2939,6 +2979,9 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     let mut resto: Vec<f64> = Vec::new();
     let conservar = AtomicBool::new(false);
     let formato = salida.formato;
+    // Lo que Core convierte no se puede comparar con el archivo, y ya se dice por qué
+    let comprobar = s.plan().is_some_and(|x| x.intacta()) && p.convertidor.is_none() && p.downmix.is_none() && p.remuestreo.salida_exacta == Some(true);
+    let mut originales: Vec<i32> = Vec::new();
 
     let downmix = p.downmix.as_ref();
     let sesion = s.clone();
@@ -2998,6 +3041,11 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     return true;
                 }
             };
+            originales.clear();
+            // Antes de todo lo demás: si algo de abajo cambiara una muestra, se notaría al salir
+            if let Some((muestras, canales)) = audio.filter(|a| comprobar && a.1 > 0) {
+                for f in muestras.chunks_exact(canales) { originales.extend([f[0], f[canales.min(2) - 1]].map(|v| (v * 2_147_483_648.0) as i32)); }
+            }
             let datos: &mut Vec<f64> = match (audio, convertidor.as_mut()) {
                 // Ya venía convertido
                 (None, _) => &mut estereo,
@@ -3039,7 +3087,10 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
             let ecualizado = ecualizar(&sesion, eq, datos);
             historial.agregar(datos, sesion.crossfade_ms.load(Relaxed) > 0);
             nivelador.cruzado = cruzar_oidos(&sesion, oidos, datos);
-            let trozo = nivelador.procesar(&sesion, datos, false, ecualizado);
+            // El limitador las entrega corridas, y estirarlas cambia cuántas son
+            let en_su_sitio = tempo.is_none() && nivelador.limitador.is_none();
+            let mut trozo = nivelador.procesar(&sesion, datos, false, ecualizado);
+            trozo.originales = Some(&originales[..]).filter(|o| comprobar && en_su_sitio && o.len() == trozo.datos.len());
             if !empujar(trozo, productor, &sesion, vigia, flujo, umbral) {
                 return false;
             }
@@ -3549,7 +3600,8 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
         // Misma salida y mismo remuestreo: la nueva sigue con el filtro de la anterior; si no,
         // la cola del filtro de la anterior se entrega antes de marcar la frontera
         // 0.15.0 #6: con «bits de la pista» el formato puede cambiar entre pistas: otra salida
-        let misma_salida = nueva.destino == salida.frecuencia && nueva.formato == salida.formato;
+        // Una con la que el DAC no puede no se encadena: al reabrir se detiene (`no_cabe`)
+        let misma_salida = nueva.destino == salida.frecuencia && nueva.formato == salida.formato && no_cabe(&s, &nueva).is_none();
         if !(misma_salida && continuar_remuestreo(&s, &mut pista, &mut nueva)) {
             if let Some(e) = vaciar_pendiente(&s, &mut pista, &mut salida, &mut vigia, umbral, !misma_salida) {
                 s.evento(Modulo::Pcm, Nivel::Error, codigo::ERROR_DECODIFICADOR, e.clone(), None);
@@ -3862,6 +3914,7 @@ fn empujar(
     umbral_inicio: usize,
 ) -> bool {
     let mut resto = trozo.datos;
+    let mut originales = trozo.originales;
     loop {
         let marca = sesion.marca_aviso();
         // Una búsqueda tiene prioridad sobre la espera de espacio: lo que falta por
@@ -3881,7 +3934,9 @@ fn empujar(
         let viejos = sesion.compartido.corte_frames.load(Relaxed) as usize * 2;
         let libre = objetivo.saturating_sub(productor.occupied_len().saturating_sub(viejos)).min(productor.vacant_len()) & !1;
         let en = productor.escritas();
-        let n = productor.escribir(&resto[..resto.len().min(libre)], trozo.dither);
+        let caben = resto.len().min(libre);
+        let n = productor.escribir_con(&resto[..caben], trozo.dither, originales.map(|o| &o[..caben]));
+        originales = originales.map(|o| &o[n..]);
         sesion.compartido.vibracion.escrito(&resto[..n], en);
         sesion.compartido.visual.escrito(&resto[..n], en);
         resto = &resto[n..];

@@ -250,9 +250,9 @@ fn salida(a: Alterno, mapa: &Mapa, clase: Clase) -> Option<Salida> {
 /// Las que se le buscan a cada DAC: las de la música que hay. Lo de otra frecuencia lo convierte Core
 pub const FRECUENCIAS: [u32; 10] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000, 705_600, 768_000];
 
-/// Una frecuencia del DAC, y por cuál de sus salidas (su lugar en `Dac::salidas`)
+/// Una frecuencia del DAC, en cuántos bits, y por cuál de sus salidas (su lugar en `Dac::salidas`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct Modo { pub hz: u32, pub salida: usize }
+pub struct Modo { pub hz: u32, pub bits: u8, pub salida: usize }
 
 /// 16, 24 o 32: los bits en que Core le entrega la música a esa salida. None = no se sabe mandar así
 pub fn entrega(s: &Salida) -> Option<u8> {
@@ -277,11 +277,25 @@ pub fn modos(d: &Dac, c: Option<&Consulta>) -> (u8, Vec<Modo>) {
     let de = |bits: u8| -> Vec<Modo> {
         let Some(primera) = d.salidas.iter().find(|s| entrega(s) == Some(bits) && FRECUENCIAS.iter().any(|f| acepta(s, c, *f) == Some(true))) else { return Vec::new() };
         FRECUENCIAS.iter().filter_map(|&hz| {
-            d.salidas.iter().position(|s| entrega(s) == Some(bits) && s.interfaz == primera.interfaz && s.volumen == primera.volumen && acepta(s, c, hz) == Some(true)).map(|salida| Modo { hz, salida })
+            d.salidas.iter().position(|s| entrega(s) == Some(bits) && s.interfaz == primera.interfaz && s.volumen == primera.volumen && acepta(s, c, hz) == Some(true)).map(|salida| Modo { hz, bits, salida })
         }).collect()
     };
     let (de_24, de_32) = (de(24), de(32));
     if de_32.len() >= de_24.len() && !de_32.is_empty() { (32, de_32) } else if !de_24.is_empty() { (24, de_24) } else { (16, de(16)) }
+}
+
+/// Todas las formas de mandarle música, en 16, 24 y 32 bits: para BitPerfect, que le da a cada canción los suyos. Por la misma interfaz y con el mismo
+/// volumen que las de `modos`, que van primero
+pub fn todos_los_modos(d: &Dac, c: Option<&Consulta>) -> (u8, Vec<Modo>) {
+    let (bits, mut todos) = modos(d, c);
+    let Some(primera) = todos.first().and_then(|m| d.salidas.get(m.salida)) else { return (bits, todos) };
+    for otros in [16, 24, 32].into_iter().filter(|b| *b != bits) {
+        todos.extend(FRECUENCIAS.iter().filter_map(|&hz| {
+            d.salidas.iter().position(|s| entrega(s) == Some(otros) && s.interfaz == primera.interfaz && s.volumen == primera.volumen && acepta(s, c, hz) == Some(true))
+                .map(|salida| Modo { hz, bits: otros, salida })
+        }));
+    }
+    (bits, todos)
 }
 
 /// ¿Sirve para el modo exclusivo? Si no, por qué

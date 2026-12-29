@@ -449,7 +449,8 @@ fn convertir(s: &Sesion, p: &mut PistaConfigurada, m: &[f64], canales: usize, rg
 pub(super) fn misma_salida(s: &Sesion, a: &Abierto, frecuencia: u32, formato: i32) -> bool {
     let mezclador = match s.mezclador_sesion.load(Relaxed) { 0 => None, m => Some(m) };
     let f = a.info.frecuencia.unwrap_or(0);
-    ruta_prevista(s, f, mezclador).map_or(f, |(d, _)| d) == frecuencia && formato_para_pista(s, a.info.formato_muestra.as_deref()) == formato
+    let destino = ruta_prevista(s, f, mezclador).map_or(f, |(d, _)| d);
+    destino == frecuencia && formato_para_pista(s, a.info.formato_muestra.as_deref(), f, destino) == formato
 }
 
 /// Los frames de salida que dura una pista (None = el archivo no lo dice)

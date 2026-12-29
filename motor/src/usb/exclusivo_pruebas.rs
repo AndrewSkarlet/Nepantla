@@ -60,7 +60,10 @@ impl Puerto for Falso {
         Ok(())
     }
     fn ritmo(&self, _: &Extremo) -> Result<u32, String> { Ok(if self.uac2 { 8_000 } else { 1_000 }) }
-    fn flujo(&self, _: &Extremo) -> Box<dyn Isocrono> { Box::new(Tubo { visto: self.visto.clone(), fuera: VecDeque::new(), se_va_tras: self.se_va_tras, ancho: if self.uac2 { 4 } else { 3 } }) }
+    fn flujo(&self, e: &Extremo) -> Box<dyn Isocrono> {
+        // En uac1(), la salida de 16 bits es la de paquetes de 200 bytes
+        Box::new(Tubo { visto: self.visto.clone(), fuera: VecDeque::new(), se_va_tras: self.se_va_tras, ancho: if self.uac2 { 4 } else if e.max_bytes == 200 { 2 } else { 3 } })
+    }
 }
 impl Isocrono for Tubo {
     fn enviar(&mut self, paquetes: &[u32], datos: &[u8]) -> Result<(), Perdido> {
@@ -70,7 +73,7 @@ impl Isocrono for Tubo {
         let db = *if self.ancho == 4 { &v.db[..1] } else { &v.db[1..] }.iter().max().unwrap();
         v.paquetes.extend(paquetes);
         for m in datos.chunks_exact(self.ancho) {
-            v.muestras.push(if self.ancho == 4 { i32::from_le_bytes(m.try_into().unwrap()) } else { i32::from_le_bytes([0, m[0], m[1], m[2]]) >> 8 });
+            v.muestras.push(match self.ancho { 4 => i32::from_le_bytes(m.try_into().unwrap()), 3 => i32::from_le_bytes([0, m[0], m[1], m[2]]) >> 8, _ => (i16::from_le_bytes(m.try_into().unwrap()) as i32) << 8 });
             v.con_db.push(db);
         }
         self.fuera.push_back(());
@@ -137,14 +140,14 @@ fn si_le_cambian_la_frecuencia_la_vuelve_a_poner() {
     let correr = |hz: u32| {
         let (p, visto) = falso(true, usize::MAX);
         let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
-        e.poner_frecuencia(96_000).unwrap();
+        e.poner(96_000, 24).unwrap();
         let (mut escritor, mut l) = bufer::crear(48_000, FRECUENCIA);
         escritor.escribir(&vec![0.5; 20_000], false);
         let c = Compartido::nuevo(Default::default());
         c.listo.store(true, Relaxed);
         let (parar, quieto) = (AtomicBool::new(false), AtomicBool::new(false));
         std::thread::scope(|h| {
-            let hilo = h.spawn(|| sonar_en(&e, e.salida_de(FRECUENCIA).unwrap(), hz, &mut l, &c, &parar, &quieto));
+            let hilo = h.spawn(|| sonar_en(&e, e.salida_de(FRECUENCIA, 24).unwrap(), (hz, 24), &mut l, &c, &parar, &quieto));
             let ini = std::time::Instant::now();
             while c.posicion_frames.load(Relaxed) < 10_000 && !hilo.is_finished() && ini.elapsed().as_secs() < 5 { std::thread::sleep(Duration::from_millis(1)); }
             parar.store(true, Relaxed);
@@ -240,7 +243,7 @@ fn solo_es_un_corte_si_se_acaba_lo_que_iba_en_camino() {
         c.listo.store(con_musica, Relaxed);
         let (parar, quieto) = (AtomicBool::new(false), AtomicBool::new(false));
         std::thread::scope(|h| {
-            h.spawn(|| bombear(&e, e.salida_de(FRECUENCIA).unwrap(), FRECUENCIA, &mut Lento(0, tarda), &mut l, &c, &parar, &quieto));
+            h.spawn(|| bombear(&e, e.salida_de(FRECUENCIA, 24).unwrap(), (FRECUENCIA, 24), &mut Lento(0, tarda), &mut l, &c, &parar, &quieto));
             std::thread::sleep(Duration::from_millis(tarda + 50));
             parar.store(true, Relaxed);
         });
@@ -279,7 +282,7 @@ fn un_corte_al_empezar_la_musica_tambien_se_cuenta() {
             let c = Compartido::nuevo(Default::default());
             let (parar, quieto) = (AtomicBool::new(false), AtomicBool::new(false));
             let mut dac = Ritmico { c: &c, parar: &parar, traba, tarda, enviados: 0, terminan: VecDeque::new(), ultimo: Instant::now() };
-            bombear(&e, e.salida_de(FRECUENCIA).unwrap(), FRECUENCIA, &mut dac, &mut l, &c, &parar, &quieto).unwrap();
+            bombear(&e, e.salida_de(FRECUENCIA, 24).unwrap(), (FRECUENCIA, 24), &mut dac, &mut l, &c, &parar, &quieto).unwrap();
             assert_eq!(e.vaciados.load(Relaxed), cortes, "{tarda} ms en el envío {traba}");
             let corte = *e.corte.lock().unwrap();
             assert_eq!(corte.is_some(), cortes > 0);
@@ -484,7 +487,7 @@ fn el_ritmo_de_los_paquetes() {
 fn solo_el_formato_del_dac() {
     let (p, _) = falso(true, usize::MAX);
     let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
-    for mala in [Peticion { formato: codigos::FORMATO_I16, ..PETICION }, Peticion { frecuencia: 44_100, ..PETICION }, Peticion { canales: 1, ..PETICION }] {
+    for mala in [Peticion { formato: codigos::FORMATO_I16, frecuencia: 96_000, ..PETICION }, Peticion { formato: codigos::FORMATO_FLOTANTE, ..PETICION }, Peticion { frecuencia: 44_100, ..PETICION }, Peticion { canales: 1, ..PETICION }] {
         let (_, l) = bufer::crear(8, FRECUENCIA);
         assert_eq!(abrir(e.clone(), mala, l, Arc::new(Compartido::nuevo(Default::default()))).err().unwrap().codigo, "USB_FORMATO");
     }
@@ -526,5 +529,141 @@ fn un_registro_malo_no_le_manda_nada_raro() {
         let mut o = Originales(vec![(0x21, 512, 512, vec![1, 2])]);
         o.retomar(malo);
         assert_eq!(o.0, [(0x21, 512, 512, vec![1, 2])], "{malo}");
+    }
+}
+
+// ---------- BitPerfect ----------
+
+use crate::pruebas_cadena::{decodificado, fuente, wav, wav_24};
+use crate::salida::plan::PlanSalida;
+use crate::sesion::{correr_cadena, Fuente, Sesion};
+
+fn de_24(hz: u32, frames: usize, semilla: usize) -> Vec<u8> {
+    // Empieza fuerte: una entrada poco a poco se notaría en la primera muestra
+    wav_24(hz, &(0..frames).map(|i| (((i + semilla) * 7_919 + 8_000_000) % 16_777_216) as f64 / 8_388_608.0 - 1.0).collect::<Vec<_>>())
+}
+
+/// Las canciones, una tras otra, con la sesión de verdad y un DAC de mentira. `en_medio`: mientras suenan
+fn tocar(e: &Arc<Exclusivo>, detener: bool, mut canciones: Vec<Fuente>, en_medio: impl FnOnce(&Sesion)) -> Arc<Sesion> {
+    let s = Sesion::nueva(crate::salida::Backend::Usb, crate::remuestreo::Remuestreador::Ninguno);
+    let modos: Vec<(u8, u32)> = serde_json::from_value(e.estado()["modos"].clone()).unwrap();
+    let frecuencias_dac = serde_json::from_value(e.estado()["frecuencias"].clone()).unwrap();
+    s.fijar_plan(Some(PlanSalida { mezclador_hz: Some(48_000), bits_24: true, frecuencias_dac, modos_dac: modos, detener_si_no_cabe: detener, ..Default::default() }));
+    let primera = canciones.remove(0);
+    if let Some(sig) = canciones.pop() { s.preparar_siguiente(sig); }
+    let (s2, e2) = (s.clone(), e.clone());
+    let h = std::thread::spawn(move || correr_cadena(s2, primera, &|| None, &mut |p, l, c| abrir(e2.clone(), p, l, c)));
+    en_medio(&s);
+    let ini = std::time::Instant::now();
+    while !h.is_finished() { assert!(ini.elapsed().as_secs() < 30, "no terminó"); std::thread::sleep(Duration::from_millis(2)); }
+    h.join().unwrap();
+    s
+}
+
+/// `v` sin el silencio que manda el DAC antes, después y mientras se reabre
+fn contiene(v: &[i32], cancion: &[i32]) -> bool { v.windows(cancion.len()).any(|x| x == cancion) }
+
+/// De la primera muestra a la última: lo que recibe el USB es el archivo, y cada canción va en sus bits y su frecuencia. Y Core lo comprueba solo
+#[test]
+fn en_bitperfect_el_usb_recibe_el_archivo() {
+    let (p, visto) = falso(true, usize::MAX);
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+    assert_eq!(e.estado()["modos"], serde_json::json!([[24, 48_000], [24, 96_000], [16, 44_100], [16, 48_000]]));
+    let (a, b) = (de_24(96_000, 60_000, 0), wav(44_100, 50_000, 5, None));
+    let (ea, eb) = (decodificado(&a, "wav"), decodificado(&b, "wav"));
+    let s = tocar(&e, false, vec![fuente(1, a, "wav"), fuente(2, b, "wav")], |_| ());
+    assert_eq!(s.cadena()["formato_entregado"], "ENTERO_16");
+    let v = visto.lock().unwrap();
+    assert_eq!(v.hechos.iter().filter(|h| h.starts_with("alterno")).map(String::as_str).collect::<Vec<_>>()[3..], ["alterno 1.0", "alterno 1.2", "alterno 1.0", "alterno 1.1"], "24 bits a 96, y 16 a 44.1");
+    let m: Vec<i32> = v.muestras.iter().map(|x| x << 8).collect();
+    assert!(contiene(&m, &ea), "la de 24 bits");
+    assert!(contiene(&m, &eb), "la de 16");
+    let [iguales, distintas, _] = e.comprobado();
+    assert_eq!(distintas, 0);
+    // Todo, menos el último tramo de cada una, que no se llena
+    let enteras = |x: &[i32]| x.len() as u64 / bufer::TRAMO * bufer::TRAMO;
+    assert_eq!(iguales, enteras(&ea) + enteras(&eb));
+}
+
+/// Dos seguidas con el mismo formato: sin cerrar la salida, sin una muestra de más, y comprobadas también en la unión
+#[test]
+fn en_bitperfect_sigue_el_gapless() {
+    let (p, visto) = falso(true, usize::MAX);
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+    let (a, b) = (de_24(48_000, 40_001, 0), de_24(48_000, 40_000, 99));
+    let juntas = [decodificado(&a, "wav"), decodificado(&b, "wav")].concat();
+    tocar(&e, false, vec![fuente(1, a, "wav"), fuente(2, b, "wav")], |_| ());
+    assert!(contiene(&visto.lock().unwrap().muestras.iter().map(|x| x << 8).collect::<Vec<_>>(), &juntas));
+    assert_eq!(e.comprobado(), [juntas.len() as u64 / bufer::TRAMO * bufer::TRAMO, 0, 0]);
+}
+
+/// Al buscar no hay fundidos: todo lo que suena, antes y después, son pedazos del archivo tal cual
+#[test]
+fn en_bitperfect_buscar_no_cambia_ni_una_muestra() {
+    let (p, visto) = falso(true, usize::MAX);
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+    let a = de_24(48_000, 400_000, 0);
+    let original = decodificado(&a, "wav");
+    let s = tocar(&e, false, vec![fuente(1, a, "wav")], |s| {
+        let ini = std::time::Instant::now();
+        while s.posicion_ms() < 300 { assert!(ini.elapsed().as_secs() < 10); std::thread::sleep(Duration::from_millis(1)); }
+        assert!(s.buscar(6_000));
+    });
+    let m: Vec<i32> = visto.lock().unwrap().muestras.iter().map(|x| x << 8).collect();
+    let desde = m.iter().position(|x| *x != 0).unwrap();
+    let hasta = m[desde..].windows(200).position(|w| w.iter().all(|x| *x == 0)).unwrap() + desde;
+    assert_eq!(m[desde..hasta], original[..hasta - desde], "hasta el corte");
+    // Entra a lo más 8 ms después de donde se pidió, y llega entera al final
+    let fin = m.iter().rposition(|x| *x != 0).unwrap() + 1;
+    let otra = fin - m[..fin].iter().rev().zip(original.iter().rev()).take_while(|(x, y)| x == y).count();
+    let entro = original.len() - (fin - otra);
+    assert!((6 * 96_000..=6 * 96_000 + 8 * 96).contains(&entro), "entró en {entro}");
+    assert!(m[hasta..otra].iter().all(|x| *x == 0), "en medio, silencio");
+    assert_eq!(e.comprobado()[1], 0);
+    assert_eq!(s.cadena()["cambios"], serde_json::json!([]));
+}
+
+/// Una muestra cambiada en cualquier parte se nota. Sin esto, «0 distintas» no diría nada
+#[test]
+fn una_muestra_cambiada_se_nota() {
+    let (p, _) = falso(true, usize::MAX);
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+    let originales: Vec<i32> = (0..20_480).map(|i| (i * 7_919 % 8_000_000) << 8).collect();
+    let mut datos: Vec<f64> = originales.iter().map(|x| *x as f64 / 2_147_483_648.0).collect();
+    datos[10_000] += 1.0 / 8_388_608.0;
+    let (mut w, mut l) = bufer::crear(40_960, FRECUENCIA);
+    l.fijar_intacta(true);
+    assert_eq!(w.escribir_con(&datos, false, Some(&originales)), 20_480);
+    let c = Arc::new(Compartido::nuevo(Default::default()));
+    c.listo.store(true, Relaxed);
+    let (flujo, _) = abrir(e.clone(), PETICION, l, c.clone()).unwrap();
+    while c.posicion_frames.load(Relaxed) < 10_240 { std::thread::sleep(Duration::from_millis(1)); }
+    drop(flujo);
+    assert_eq!(e.comprobado(), [20_480 - bufer::TRAMO, bufer::TRAMO, 0]);
+}
+
+/// Una que el DAC no tiene: se convierte, y no se compara con el archivo; o, si así se pidió, no suena y se dice
+#[test]
+fn si_el_dac_no_la_acepta() {
+    let sonar = |detener: bool, canciones: Vec<Fuente>| {
+        let (p, visto) = falso(true, usize::MAX);
+        let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+        let s = tocar(&e, detener, canciones, |_| ());
+        let suena = visto.lock().unwrap().muestras.iter().filter(|x| **x != 0).count();
+        (serde_json::to_value(s.informe()).unwrap(), s.cadena()["cambios"].clone(), e.comprobado(), suena)
+    };
+    let (_, cambios, comprobado, suena) = sonar(false, vec![fuente(1, de_24(88_200, 30_000, 0), "wav")]);
+    assert_eq!((cambios, comprobado), (serde_json::json!(["REMUESTREO"]), [0, 0, 0]));
+    assert!(suena > 30_000);
+    let (informe, _, _, suena) = sonar(true, vec![fuente(1, de_24(88_200, 30_000, 0), "wav")]);
+    assert!(informe.to_string().contains("DAC_NO_ACEPTA") && informe.to_string().contains("El DAC no acepta 88200 Hz"), "{informe}");
+    assert_eq!(suena, 0);
+    // La que sí cabe suena entera, y se detiene en la otra: por la frecuencia (que se convertiría a la misma) o por los bits
+    for otra in [de_24(24_000, 30_000, 0), de_24(44_100, 30_000, 0)] {
+        let a = de_24(48_000, 30_000, 0);
+        let entera = decodificado(&a, "wav").iter().filter(|x| **x != 0).count();
+        let (informe, _, comprobado, suena) = sonar(true, vec![fuente(1, a, "wav"), fuente(2, otra, "wav")]);
+        assert!(informe.to_string().contains("DAC_NO_ACEPTA"));
+        assert_eq!((suena, comprobado[1]), (entera, 0));
     }
 }

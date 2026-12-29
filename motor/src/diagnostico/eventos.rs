@@ -62,6 +62,8 @@ pub mod codigo {
     /// 0.15.0 #3: reabrir la canción con otra configuración (fundidos como una búsqueda)
     pub const SALIDA_APAGADA_PARA_REABRIR: &str = "SALIDA_APAGADA_PARA_REABRIR";
     pub const ENTRADA_CON_FUNDIDO: &str = "ENTRADA_CON_FUNDIDO";
+    /// 0.44.0: BitPerfect con «detenerse», y el DAC no tiene la frecuencia o los bits de la canción
+    pub const DAC_NO_ACEPTA: &str = "DAC_NO_ACEPTA";
     /// 0.15.0 #4.1: Android rechazó el formato del plan y la salida abrió en uno de respaldo
     pub const FORMATO_SALIDA_DEGRADADO: &str = "FORMATO_SALIDA_DEGRADADO";
     /// 0.15.0 #6: Android no abrió la frecuencia pedida (fija o la de la pista): va a la del mezclador

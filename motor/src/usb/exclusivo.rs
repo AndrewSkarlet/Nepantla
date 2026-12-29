@@ -190,11 +190,12 @@ impl Originales {
 pub struct Exclusivo {
     puerto: Arc<dyn Puerto>,
     dac: Dac,
-    /// En cuántos bits se le entrega, y a qué frecuencias
+    /// En cuántos bits se le entrega siempre, salvo en BitPerfect, y todo lo que acepta
     bits: u8,
     modos: Vec<Modo>,
     /// La frecuencia puesta en el DAC (0 = ninguna: se quedó a medias) y sus paquetes por segundo
     hz: AtomicU32,
+    bits_puestos: AtomicU32,
     por_segundo: AtomicU32,
     /// Hablarle del volumen, de uno en uno
     turno_volumen: Mutex<()>,
@@ -209,6 +210,9 @@ pub struct Exclusivo {
     vivo: AtomicBool,
     pub enviados: AtomicU64,
     pub fallidos: AtomicU64,
+    /// BitPerfect: muestras entregadas al USB iguales a las leídas del archivo, y distintas
+    pub iguales: AtomicU64,
+    pub distintas: AtomicU64,
     /// Veces que el DAC se quedó sin música porque el teléfono tardó en mandarla, y lo más que tardó
     pub vaciados: AtomicU32,
     pub peor_espera_ms: AtomicU32,
@@ -229,8 +233,8 @@ impl Exclusivo {
         let p = puerto.as_ref();
         let d = descriptores::leer(bytes)?;
         let c = consulta::consultar(&d, &mut Lee(p));
-        let (bits, modos) = descriptores::modos(&d, Some(&c));
-        let Some(primero) = modos.iter().find(|m| m.hz == FRECUENCIA_INICIAL).or(modos.first()).copied() else { return Err(descriptores::compatible(&d, Some(&c)).motivo) };
+        let (bits, modos) = descriptores::todos_los_modos(&d, Some(&c));
+        let Some(primero) = modos.iter().find(|m| m.hz == FRECUENCIA_INICIAL && m.bits == bits).or(modos.first()).copied() else { return Err(descriptores::compatible(&d, Some(&c)).motivo) };
         let s = d.salidas[primero.salida].clone();
         let mut originales = Originales::leer(p, &d, &s, primero.hz);
         originales.retomar(guardado);
@@ -244,11 +248,11 @@ impl Exclusivo {
         }
         let propio = repartir(perilla.as_ref(), VOLUMEN_INICIAL).1;
         let e = Self {
-            puerto: puerto.clone(), dac: d, bits, modos, hz: AtomicU32::new(0), por_segundo: AtomicU32::new(0), turno_volumen: Mutex::new(()), originales, perilla,
+            puerto: puerto.clone(), dac: d, bits, modos, hz: AtomicU32::new(0), bits_puestos: AtomicU32::new(0), por_segundo: AtomicU32::new(0), turno_volumen: Mutex::new(()), originales, perilla,
             objetivo: AtomicI32::new(VOLUMEN_INICIAL), actual: AtomicI32::new(VOLUMEN_INICIAL), propio: AtomicU64::new(propio.to_bits()), perdido: AtomicBool::new(false),
-            vivo: AtomicBool::new(true), enviados: AtomicU64::new(0), fallidos: AtomicU64::new(0), vaciados: AtomicU32::new(0), peor_espera_ms: AtomicU32::new(0), corte: Mutex::new(None), prioridad: AtomicI32::new(i32::MIN), uno: Mutex::new(()),
+            vivo: AtomicBool::new(true), enviados: AtomicU64::new(0), fallidos: AtomicU64::new(0), iguales: AtomicU64::new(0), distintas: AtomicU64::new(0), vaciados: AtomicU32::new(0), peor_espera_ms: AtomicU32::new(0), corte: Mutex::new(None), prioridad: AtomicI32::new(i32::MIN), uno: Mutex::new(()),
         };
-        if let Err(m) = e.poner_frecuencia(primero.hz) { e.devolver(); return Err(m); }
+        if let Err(m) = e.poner(primero.hz, bits) { e.devolver(); return Err(m); }
         // El silencio, al final: con el volumen ya bajo
         if let Some(v) = s.volumen.iter().find(|v| !v.silencio.is_empty()) {
             for canal in &v.silencio { let _ = p.escribir(0x21, 0x01, 1 << 8 | *canal as u16, (v.unidad as u16) << 8 | e.dac.interfaz_control as u16, &[0]); }
@@ -264,13 +268,13 @@ impl Exclusivo {
         self.originales.devolver(self.puerto.as_ref())
     }
 
-    fn salida_de(&self, hz: u32) -> Option<&Salida> { self.modos.iter().find(|m| m.hz == hz).and_then(|m| self.dac.salidas.get(m.salida)) }
+    fn salida_de(&self, hz: u32, bits: u8) -> Option<&Salida> { self.modos.iter().find(|m| m.hz == hz && m.bits == bits).and_then(|m| self.dac.salidas.get(m.salida)) }
 
-    /// Deja el DAC en `hz`, con el volumen que tenía. Quien llama se asegura de que no haya nada sonando
-    fn poner_frecuencia(&self, hz: u32) -> Result<(), String> {
-        if self.hz.load(Relaxed) == hz { return Ok(()); }
+    /// Deja el DAC en `hz` y `bits`, con el volumen que tenía. Quien llama se asegura de que no haya nada sonando
+    fn poner(&self, hz: u32, bits: u8) -> Result<(), String> {
+        if self.hz.load(Relaxed) == hz && self.bits_puestos.load(Relaxed) == bits as u32 { return Ok(()); }
         let (p, d) = (self.puerto.as_ref(), &self.dac);
-        let s = self.salida_de(hz).ok_or_else(|| format!("El DAC no tiene {hz} Hz"))?;
+        let s = self.salida_de(hz, bits).ok_or_else(|| format!("El DAC no tiene {hz} Hz en {bits} bits"))?;
         // Si algo falla en medio, la próxima vez se pone todo otra vez
         self.hz.store(0, Relaxed);
         p.alterno(s.interfaz, 0)?;
@@ -303,12 +307,10 @@ impl Exclusivo {
             }
         }
         self.por_segundo.store(por_segundo, Relaxed);
+        self.bits_puestos.store(bits as u32, Relaxed);
         self.hz.store(hz, Relaxed);
         Ok(())
     }
-
-    /// El formato en que Core le entrega la música
-    fn formato(&self) -> i32 { match self.bits { 16 => codigos::FORMATO_I16, 24 => codigos::FORMATO_I24, _ => codigos::FORMATO_I32 } }
 
     pub fn fijar_volumen(&self, cdb: i32) { self.objetivo.store(if cdb == MUDO { MUDO } else { cdb.clamp(PISO, 0) }, Relaxed); }
 
@@ -335,16 +337,21 @@ impl Exclusivo {
         self.actual.store(nuevo, Relaxed);
     }
 
+    /// Muestras iguales a las del archivo, distintas, y paquetes que el USB no mandó, desde que se entró
+    pub fn comprobado(&self) -> [u64; 3] { [&self.iguales, &self.distintas, &self.fallidos].map(|x| x.load(Relaxed)) }
+
     /// Cómo estaba el DAC: lo que se le devuelve al salir
     pub fn originales(&self) -> serde_json::Value { self.originales.a_json() }
 
     pub fn estado(&self) -> serde_json::Value {
         let cdb = |v: i32| if v == MUDO { serde_json::Value::Null } else { serde_json::json!(v as f64 / 100.0) };
         let hz = self.hz.load(Relaxed);
-        let salida = self.salida_de(hz);
+        let bits = self.bits_puestos.load(Relaxed) as u8;
+        let salida = self.salida_de(hz, bits);
         serde_json::json!({
-            "interfaz": salida.map(|s| s.interfaz), "alterno": salida.map(|s| s.alterno), "frecuencia": (hz > 0).then_some(hz), "bits": self.bits,
-            "bytes_por_muestra": salida.map(|s| s.bytes_por_muestra), "frecuencias": self.modos.iter().map(|m| m.hz).collect::<Vec<_>>(),
+            "interfaz": salida.map(|s| s.interfaz), "alterno": salida.map(|s| s.alterno), "frecuencia": (hz > 0).then_some(hz), "bits": self.bits, "bits_puestos": (hz > 0).then_some(bits),
+            "bytes_por_muestra": salida.map(|s| s.bytes_por_muestra), "frecuencias": self.modos.iter().filter(|m| m.bits == self.bits).map(|m| m.hz).collect::<Vec<_>>(),
+            "modos": self.modos.iter().map(|m| (m.bits as u32, m.hz)).collect::<Vec<_>>(), "iguales": self.iguales.load(Relaxed), "distintas": self.distintas.load(Relaxed),
             "paquetes_por_segundo": self.por_segundo.load(Relaxed), "bufer_ms": BUFER_MS,
             "volumen_db": cdb(self.actual.load(Relaxed)), "volumen_del_dac": self.perilla.is_some(), "perdido": self.perdido.load(Relaxed),
             "paquetes": self.enviados.load(Relaxed), "fallidos": self.fallidos.load(Relaxed), "vaciados": self.vaciados.load(Relaxed), "peor_espera_ms": self.peor_espera_ms.load(Relaxed),
@@ -393,9 +400,10 @@ impl Drop for FlujoUsb {
 
 pub fn abrir(e: Arc<Exclusivo>, peticion: Peticion, mut lector: Lector, compartido: Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
     if e.perdido.load(Relaxed) { return Err(ErrorMotor::fatal("USB_DESCONECTADO", "El DAC USB ya no está")); }
-    let (hz, formato) = (peticion.frecuencia, e.formato());
-    let Some(salida) = e.salida_de(hz).filter(|_| peticion.canales == 2 && peticion.formato == formato).cloned() else {
-        return Err(ErrorMotor::fatal("USB_FORMATO", format!("El DAC recibe {}, y se pidió {} a {hz} Hz", codigos::texto_formato(formato), codigos::texto_formato(peticion.formato))));
+    let (hz, formato) = (peticion.frecuencia, peticion.formato);
+    let bits = bits_de(formato);
+    let Some((bits, salida)) = bits.and_then(|b| Some((b, e.salida_de(hz, b)?.clone()))).filter(|_| peticion.canales == 2) else {
+        return Err(ErrorMotor::fatal("USB_FORMATO", format!("El DAC recibe {} bits, y se pidió {} a {hz} Hz", e.bits, codigos::texto_formato(formato))));
     };
     {
         // El anterior termina de callarse antes de cambiar la frecuencia
@@ -408,7 +416,7 @@ pub fn abrir(e: Arc<Exclusivo>, peticion: Peticion, mut lector: Lector, comparti
                 Err(_) => return Err(ErrorMotor::fatal("USB_OCUPADO", "El DAC todavía suena con lo anterior")),
             }
         };
-        e.poner_frecuencia(hz).map_err(|m| ErrorMotor::fatal("USB_FRECUENCIA", m))?;
+        e.poner(hz, bits).map_err(|m| ErrorMotor::fatal("USB_FRECUENCIA", m))?;
     }
     let (parar, quieto) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     let info = InfoSalida {
@@ -421,13 +429,16 @@ pub fn abrir(e: Arc<Exclusivo>, peticion: Peticion, mut lector: Lector, comparti
     let cortes_antes = e.vaciados.load(Relaxed);
     let hilo = std::thread::Builder::new().name("nepantla-usb".into()).spawn(move || {
         if let Some(p) = prioridad_de_audio() { e.prioridad.store(p, Relaxed); }
-        sonar_en(&e, &salida, hz, &mut lector, &compartido, &p, &q);
+        sonar_en(&e, &salida, (hz, bits), &mut lector, &compartido, &p, &q);
     }).map_err(|x| ErrorMotor::fatal("USB_SIN_HILO", x.to_string()))?;
     Ok((Box::new(FlujoUsb { exclusivo: e2, cortes_antes, parar, quieto, hilo: Some(hilo) }), info))
 }
 
+/// En cuántos bits va un formato de Core. None = no se manda así por USB
+fn bits_de(formato: i32) -> Option<u8> { match formato { codigos::FORMATO_I16 => Some(16), codigos::FORMATO_I24 => Some(24), codigos::FORMATO_I32 => Some(32), _ => None } }
+
 /// Lo que hace el hilo del flujo: toma el turno, deja el DAC en su frecuencia y manda la música hasta que le pidan parar
-fn sonar_en(e: &Exclusivo, salida: &Salida, hz: u32, lector: &mut Lector, compartido: &Compartido, parar: &AtomicBool, quieto: &AtomicBool) {
+fn sonar_en(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), lector: &mut Lector, compartido: &Compartido, parar: &AtomicBool, quieto: &AtomicBool) {
     let _uno = e.uno.lock().unwrap_or_else(|x| x.into_inner());
     if parar.load(Relaxed) || !e.vivo.load(Relaxed) { return; }
     // Entra desde el silencio
@@ -435,8 +446,8 @@ fn sonar_en(e: &Exclusivo, salida: &Salida, hz: u32, lector: &mut Lector, compar
     let falla = |tipo: u64| { compartido.metricas.errores_salida.fetch_add(1, Relaxed); compartido.error_backend.store(tipo, Relaxed); };
     // Otro flujo pudo cambiarla antes de que este empezara. Con el turno ya no suena nadie más: se pone otra vez, y si no se puede, se dice.
     // 2 = la app vuelve a abrir la salida
-    if let Err(m) = e.poner_frecuencia(hz) { log::warn!("El DAC no volvió a {hz} Hz: {m}"); return falla(2); }
-    if let Err(Perdido(motivo)) = bombear(e, salida, hz, e.puerto.flujo(&salida.extremo).as_mut(), lector, compartido, parar, quieto) {
+    if let Err(m) = e.poner(hz, bits) { log::warn!("El DAC no volvió a {hz} Hz: {m}"); return falla(2); }
+    if let Err(Perdido(motivo)) = bombear(e, salida, (hz, bits), e.puerto.flujo(&salida.extremo).as_mut(), lector, compartido, parar, quieto) {
         log::warn!("El DAC USB se perdió: {motivo}");
         e.perdido.store(true, Relaxed);
         // 1 = desconectado
@@ -509,16 +520,17 @@ fn ensanchar(de_3: &[u8], de_4: &mut [u8]) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn bombear(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, lector: &mut Lector, compartido: &Compartido, parar: &AtomicBool, quieto: &AtomicBool) -> Result<(), Perdido> {
+fn bombear(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), iso: &mut dyn Isocrono, lector: &mut Lector, compartido: &Compartido, parar: &AtomicBool, quieto: &AtomicBool) -> Result<(), Perdido> {
     let por_segundo = e.por_segundo.load(Relaxed);
     let por_envio = (por_segundo * ENVIO_MS / 1000).max(1) as usize;
     let mut ritmo = Ritmo::nuevo(hz, por_segundo);
     let mut largos = vec![0u32; por_envio];
-    let (formato, ancho) = (e.formato(), salida.bytes_por_muestra as usize);
+    let formato = match bits { 16 => codigos::FORMATO_I16, 24 => codigos::FORMATO_I24, _ => codigos::FORMATO_I32 };
+    let ancho = salida.bytes_por_muestra as usize;
     // Alineado para enteros de 32 bits. `anchos`: solo si los 24 bits viajan en 4 bytes
     let mayor = por_envio * ritmo.mayor() as usize * 2;
     let mut datos = vec![0i32; mayor];
-    let mut anchos = vec![0u8; if e.bits == 24 && ancho == 4 { mayor * 4 } else { 0 }];
+    let mut anchos = vec![0u8; if bits == 24 && ancho == 4 { mayor * 4 } else { 0 }];
     let (mut en_camino, mut callados) = (0, 0);
     // Los últimos envíos que fueron puro silencio
     let mut en_silencio = 0;
@@ -537,8 +549,9 @@ fn bombear(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, lect
         while en_camino < (if en_silencio > 0 { EN_CAMINO_CALLADO } else { EN_CAMINO }) && !termina && !descansa {
             let mut muestras = 0;
             for l in &mut largos { let n = ritmo.siguiente() as usize * 2; muestras += n; *l = (n * ancho) as u32; }
-            let suyos = muestras * if e.bits == 24 { 3 } else { ancho };
+            let suyos = muestras * if bits == 24 { 3 } else { ancho };
             lector.fijar_volumen(f64::from_bits(e.propio.load(Acquire)));
+            lector.olvidar_corrida();
             // SAFETY: `datos` tiene sitio para `muestras` de hasta 4 bytes, alineado a 4
             let roto = unsafe {
                 let destino = datos.as_mut_ptr().cast::<u8>();
@@ -549,10 +562,13 @@ fn bombear(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, lect
             let bytes = unsafe { std::slice::from_raw_parts(datos.as_ptr().cast::<u8>(), suyos) };
             // Antes de mandar: lo que se trabe ahí dentro también cuenta
             let ahora = Instant::now();
-            if anchos.is_empty() { iso.enviar(&largos, bytes)?; } else {
-                ensanchar(bytes, &mut anchos[..muestras * 4]);
-                iso.enviar(&largos, &anchos[..muestras * 4])?;
-            }
+            if !anchos.is_empty() { ensanchar(bytes, &mut anchos[..muestras * 4]); }
+            let salen = if anchos.is_empty() { bytes } else { &anchos[..muestras * 4] };
+            // Se miran los mismos bytes que se mandan: después de esto Nepantla ya no los toca
+            let (iguales, distintas) = if roto { (0, 0) } else { lector.comprobar(salen, ancho) };
+            iso.enviar(&largos, salen)?;
+            e.iguales.fetch_add(iguales, Relaxed);
+            e.distintas.fetch_add(distintas, Relaxed);
             en_camino += 1;
             // Si pasó más de lo que había en camino con el envío anterior, el DAC se quedó sin nada. Al empezar la música aún no hay `BUFER_MS`.
             // Si lo anterior era silencio, no se oyó
