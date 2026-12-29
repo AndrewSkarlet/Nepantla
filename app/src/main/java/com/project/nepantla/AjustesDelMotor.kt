@@ -1,5 +1,8 @@
 package com.project.nepantla
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 
@@ -22,13 +25,16 @@ internal fun FilasDelMotor() = SeccionDeFilas("Motor") {
 }
 
 @Composable
-internal fun CurvaDeMezcla() = TarjetaFuncion("Curva de la mezcla", "Natural mantiene el volumen durante la mezcla. Lineal lo baja un poco a la mitad.") {
+internal fun CurvaDeMezcla() {
+    TituloSeccion("Curva de la mezcla")
     GrupoConectado(
-        fondoSinElegir = colorSobreTarjeta(),
+        modifier = Modifier.padding(horizontal = 16.dp),
+        fondoSinElegir = colorTarjeta(),
         opciones = listOf("Natural", "Lineal"),
         seleccion = if (AjustesAudio.crossfadeLineal) 1 else 0,
         onSeleccion = { AjustesAudio.cambiarCrossfade(lineal = it == 1) }
     )
+    NotaDeSeccion("Natural mantiene el volumen durante la mezcla. Lineal lo baja un poco a la mitad.")
 }
 
 @Composable

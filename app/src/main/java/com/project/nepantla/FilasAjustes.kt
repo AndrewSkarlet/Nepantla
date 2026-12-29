@@ -6,6 +6,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -195,3 +196,27 @@ internal fun ValorYFlecha(valor: String?) = Row(verticalAlignment = Alignment.Ce
     valor?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 6.dp)) }
     Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
+
+// Una de varias, con palomita en la elegida: cuando cada opción necesita explicarse
+@Composable
+internal fun FilaElegible(titulo: String, detalle: String?, elegida: Boolean, @DrawableRes icono: Int? = null, onElegir: () -> Unit) = Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = Modifier.fillMaxWidth().selectable(selected = elegida, role = Role.RadioButton, onClick = onElegir).padding(horizontal = 16.dp, vertical = 14.dp)
+) {
+    val c = MaterialTheme.colorScheme
+    if (icono != null) {
+        IconoEnContenedor(icono)
+        Spacer(Modifier.width(14.dp))
+    }
+    Column(Modifier.weight(1f)) {
+        Text(titulo, style = MaterialTheme.typography.bodyLarge, color = if (elegida) c.primary else Color.Unspecified, fontWeight = if (elegida) androidx.compose.ui.text.font.FontWeight.SemiBold else null)
+        detalle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+    }
+    if (elegida) Icon(painterResource(R.drawable.ic_check), null, Modifier.padding(start = 12.dp).size(24.dp), tint = c.primary)
+}
+
+// Lo que explica un grupo, debajo de él
+@Composable
+internal fun NotaDeSeccion(texto: String) = Text(
+    texto, Modifier.padding(start = 32.dp, end = 32.dp, top = 6.dp, bottom = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+)

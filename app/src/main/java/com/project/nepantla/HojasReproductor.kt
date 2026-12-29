@@ -152,27 +152,34 @@ fun GrupoTarjetas(
 @Composable
 fun HojaSalidaAudio(onCerrar: () -> Unit) {
     val context = LocalContext.current
-    HojaConTitulo("Salida de audio", onCerrar = onCerrar) {
-        GrupoTarjetas(
-            listOf(
-                TarjetaOpcion("Este dispositivo y Bluetooth", R.drawable.ic_smartphone) {
-                    onCerrar()
-                    abrirSalidaDeAudio(context)
-                },
-                TarjetaOpcion("Transmitir a TV", R.drawable.ic_cast, subtitulo = "Dispositivos Google Cast en la misma red Wi-Fi") {
-                    onCerrar()
-                    try {
-                        context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } catch (e: Exception) {
-                        Toast.makeText(context, "Tu teléfono no tiene ajustes de transmisión", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                TarjetaOpcion("Otras TV y bocinas", R.drawable.ic_speaker, subtitulo = "Dispositivos DLNA y FCast en la misma red Wi-Fi") {
-                    onCerrar()
-                    Toast.makeText(context, "La transmisión DLNA y FCast llegará pronto", Toast.LENGTH_SHORT).show()
+    HojaConTitulo("Dónde suena", onCerrar = onCerrar, completa = true) {
+        GrupoTarjetas(listOf(
+            TarjetaOpcion(RutaSalidaActual.dispositivo ?: "Este teléfono", R.drawable.ic_speaker, subtitulo = RutaSalidaActual.texto, iconoFinal = R.drawable.ic_check, onClick = onCerrar),
+            TarjetaOpcion("Bluetooth, cable y otras salidas", R.drawable.ic_headphones, subtitulo = "Las escoges en la ventana de Android") {
+                onCerrar()
+                abrirSalidaDeAudio(context)
+            }
+        ))
+        TituloDeHoja("Otros aparatos")
+        GrupoTarjetas(listOf(
+            TarjetaOpcion("Transmitir a TV", R.drawable.ic_cast, subtitulo = "Dispositivos Google Cast en la misma red Wi-Fi") {
+                onCerrar()
+                try {
+                    context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Tu teléfono no tiene ajustes de transmisión", Toast.LENGTH_SHORT).show()
                 }
-            )
-        )
+            },
+            // Se ve y no responde: decirlo antes de tocarla
+            TarjetaOpcion("Otras TV y bocinas", R.drawable.ic_speaker, subtitulo = "DLNA y FCast. Próximamente", habilitada = false) {}
+        ))
+        TituloDeHoja("Lo que recuerda")
+        GrupoTarjetas(listOf(
+            TarjetaOpcion("Mis dispositivos", R.drawable.ic_tune, subtitulo = "El ecualizador de cada salida") {
+                onCerrar()
+                EstadoUI.paginaDeSonidoPedida = PaginaSonido.DISPOSITIVOS.name
+            }
+        ))
     }
 }
 
@@ -465,29 +472,9 @@ private var avisoBreve: Toast? = null
 // Al mantener el botón: los seis, con lo que hace cada uno
 @Composable
 fun HojaRepeticion(actual: ModoRepeticion, onElegir: (ModoRepeticion) -> Unit, onCerrar: () -> Unit) {
-    HojaConTitulo("Repetición", onCerrar = onCerrar, completa = true) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            ModoRepeticion.entries.forEachIndexed { i, m ->
-                val elegido = m == actual
-                val color = if (elegido) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(formaEnGrupo(i, ModoRepeticion.entries.size))
-                        .background(if (elegido) MaterialTheme.colorScheme.primaryContainer else colorTarjeta())
-                        .selectable(selected = elegido, role = androidx.compose.ui.semantics.Role.RadioButton) { onElegir(m); onCerrar() }
-                        .padding(horizontal = 18.dp, vertical = 13.dp)
-                ) {
-                    Icon(painterResource(m.icono), null, tint = color, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.width(18.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(m.titulo, style = MaterialTheme.typography.titleMedium, color = color)
-                        Text(m.detalle, style = MaterialTheme.typography.bodySmall, color = if (elegido) color else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (elegido) Icon(painterResource(R.drawable.ic_check), null, tint = color, modifier = Modifier.size(22.dp))
-                }
-            }
+    HojaConTitulo("Al terminar", onCerrar = onCerrar, completa = true) {
+        GrupoDeFilas(arriba = 0.dp, lados = 0.dp) {
+            ModoRepeticion.entries.forEach { m -> fila(m) { FilaElegible(m.titulo, m.detalle, m == actual, m.icono) { onElegir(m); onCerrar() } } }
         }
     }
 }

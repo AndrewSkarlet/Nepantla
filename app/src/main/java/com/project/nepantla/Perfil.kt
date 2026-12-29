@@ -278,7 +278,6 @@ private fun ResumenDeEscucha(canciones: List<Cancion>, periodo: Int, onPeriodo: 
 @Composable
 internal fun MisDispositivos() {
     val context = LocalContext.current
-    var ayuda by remember { mutableStateOf(false) }
     var abierto by remember { mutableStateOf<String?>(null) }
     var ecualizando by remember { mutableStateOf<DispositivoAudio?>(null) }
     val dispositivos = rememberMisDispositivos()
@@ -286,13 +285,7 @@ internal fun MisDispositivos() {
     val ecualizadores by produceState(emptyMap<ObjetivoEq, String>(), cambios) {
         value = AlmacenEq.enHilo { AlmacenEq.edicion(context).resumen() }.let { r -> r.usos.mapNotNull { (o, id) -> r.perfiles.firstOrNull { it.id == id }?.let { o to it.nombre } }.toMap() }
     }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 32.dp, end = 16.dp, top = 8.dp)) {
-        Text("Mis dispositivos", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        TextButton({ ayuda = !ayuda }) { Text(if (ayuda) "Cerrar" else "+ Agregar", fontWeight = FontWeight.Bold) }
-    }
-    AnimatedVisibility(ayuda || dispositivos.isEmpty()) {
-        Tarjeta { Text("Conecta tus audífonos, bocina o DAC, pon una canción y aparecerá aquí.", style = MaterialTheme.typography.bodyMedium) }
-    }
+    NotaDeSeccion("Nepantla recuerda sola cada salida por la que ya sonó tu música.")
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         dispositivos.forEachIndexed { i, d ->
             Column(
@@ -300,11 +293,11 @@ internal fun MisDispositivos() {
                     .clickable { abierto = if (abierto == d.clave) null else d.clave }.padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconoEnContenedor(iconoDeSalida(d.clave), redondo = true)
+                    IconoEnContenedor(iconoDeSalida(d.clave))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(d.nombre, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text(ecualizadores[ObjetivoEq.dispositivo(d.clave)]?.let { "EQ: «$it»" } ?: "EQ: el general", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(listOfNotNull(ecualizadores[ObjetivoEq.dispositivo(d.clave)] ?: "Ecualizador general", d.formato).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (d.enUso) Text(
                         "En uso", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
@@ -321,6 +314,7 @@ internal fun MisDispositivos() {
             }
         }
     }
+    NotaDeSeccion("¿Falta uno? Conéctalo, pon una canción y aparece aquí. Esta lista no sale del teléfono.")
     ecualizando?.let { d -> PantallaEqCompleta(DestinoEq.dispositivo(d)) { ecualizando = null } }
 }
 

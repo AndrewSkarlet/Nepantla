@@ -75,7 +75,7 @@ import kotlinx.coroutines.launch
 
 internal enum class PaginaSonido(val titulo: String) {
     ESTILO("Estilo"), ECUALIZADOR("Ecualizador"), MIS_AUDIFONOS("Ecualizador"), VOLUMEN("Volumen parejo"), CAMBIO("Cambio de canción"),
-    AUDIFONOS("Audífonos"), DISPOSITIVOS("Salidas"), TECNICO("Detalles técnicos");
+    AUDIFONOS("Audífonos"), DISPOSITIVOS("Mis dispositivos"), TECNICO("Detalles técnicos");
 
     // De dónde se abrió: «atrás» regresa ahí. null: el inicio de Sonido
     val padre: PaginaSonido? get() = if (this == MIS_AUDIFONOS) AUDIFONOS else null
@@ -120,7 +120,7 @@ fun PantallaSonido() {
                     PaginaSonido.VOLUMEN -> PaginaVolumenParejo()
                     PaginaSonido.CAMBIO -> PaginaCambioDeCancion()
                     PaginaSonido.AUDIFONOS -> PaginaAudifonos { abierta = PaginaSonido.MIS_AUDIFONOS }
-                    PaginaSonido.DISPOSITIVOS -> { AjustesSalidas(); MisDispositivos() }
+                    PaginaSonido.DISPOSITIVOS -> { MisDispositivos(); AjustesSalidas() }
                     PaginaSonido.TECNICO -> PaginaTecnica()
                     PaginaSonido.ECUALIZADOR, PaginaSonido.MIS_AUDIFONOS -> {}
                 }

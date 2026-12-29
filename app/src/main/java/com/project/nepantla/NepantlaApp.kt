@@ -146,7 +146,14 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     var ecualizando by remember { mutableStateOf<DestinoEq?>(null) }
     var compartiendoLetra by remember { mutableStateOf<Cancion?>(null) }
     // Desde la notificación: abre el reproductor principal (si hay algo sonando)
-    LaunchedEffect(EstadoUI.paginaDeSonidoPedida) { if (EstadoUI.paginaDeSonidoPedida != null) pestana = Pestana.SONIDO }
+    LaunchedEffect(EstadoUI.paginaDeSonidoPedida) {
+        if (EstadoUI.paginaDeSonidoPedida != null) {
+            // Desde «Dónde suena», el reproductor taparía la página
+            reproductorAbierto = false
+            EstadoUI.estacionAbierta = null
+            pestana = Pestana.SONIDO
+        }
+    }
     LaunchedEffect(EstadoUI.abrirReproductorPedido) {
         if (EstadoUI.abrirReproductorPedido) {
             reproductorAbierto = true
