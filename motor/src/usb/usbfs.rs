@@ -104,6 +104,11 @@ impl Puerto for Usbfs {
         Ok(if ini.elapsed().as_millis() > 70 { 1_000 } else { rapido })
     }
 
+    fn sigue(&self) -> bool {
+        // SAFETY: GET_SPEED no lleva datos. Un núcleo que no lo conoce contesta otro error, y con el aparato ido es siempre ENODEV
+        unsafe { libc::ioctl(self.0, USBDEVFS_GET_SPEED as _) >= 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ENODEV) }
+    }
+
     fn flujo(&self, e: &Extremo) -> Box<dyn Isocrono> { Box::new(Envios::nuevo(self.0, e.direccion)) }
 }
 
@@ -122,15 +127,15 @@ impl Envios {
 
     /// El más viejo, si ya terminó. Los isócronos de un mismo extremo terminan en orden
     fn recoger(&mut self) -> Result<Option<Envio>, String> {
-        let mut u: *mut Urb = std::ptr::null_mut();
-        // SAFETY: el núcleo escribe un puntero en `u`
-        if unsafe { libc::ioctl(self.fd, USBDEVFS_REAPURBNDELAY as _, &mut u) } < 0 {
-            let e = std::io::Error::last_os_error();
-            return if e.raw_os_error() == Some(libc::EAGAIN) { Ok(None) } else { Err(e.to_string()) };
-        }
-        match self.fuera.iter_mut().position(|x| x.cabeza() == u) {
-            Some(i) => Ok(self.fuera.remove(i)),
-            None => Err("volvió un envío que no es de aquí".into()),
+        loop {
+            let mut u: *mut Urb = std::ptr::null_mut();
+            // SAFETY: el núcleo escribe un puntero en `u`
+            if unsafe { libc::ioctl(self.fd, USBDEVFS_REAPURBNDELAY as _, &mut u) } < 0 {
+                let e = std::io::Error::last_os_error();
+                return if e.raw_os_error() == Some(libc::EAGAIN) { Ok(None) } else { Err(format!("recoger: {e}")) };
+            }
+            // Uno que dejó sin recoger el flujo anterior: ya terminó, y no es un error. Antes se tomaba por una desconexión
+            if let Some(i) = self.fuera.iter_mut().position(|x| x.cabeza() == u) { return Ok(self.fuera.remove(i)); }
         }
     }
 }
@@ -149,7 +154,7 @@ impl Isocrono for Envios {
                 paquetes: paquetes.len() as i32, errores: 0, senal: 0, usuario: std::ptr::null_mut() });
             let detras = punteros.1.add(1).cast::<Paquete>();
             for (i, l) in paquetes.iter().enumerate() { detras.add(i).write(Paquete { largo: *l, real: 0, estado: 0 }); }
-            if libc::ioctl(self.fd, USBDEVFS_SUBMITURB as _, punteros.1) < 0 { return Err(Perdido(ultimo())); }
+            if libc::ioctl(self.fd, USBDEVFS_SUBMITURB as _, punteros.1) < 0 { return Err(Perdido(format!("enviar: {}", ultimo()))); }
         }
         self.fuera.push_back(e);
         Ok(())
@@ -162,7 +167,7 @@ impl Isocrono for Envios {
                 let u = e.cabeza();
                 // SAFETY: ya es nuestro otra vez
                 let (estado, n) = unsafe { ((*u).estado, (*u).paquetes as usize) };
-                if matches!(-estado, libc::ENODEV | libc::ESHUTDOWN) { return Err(Perdido("se desconectó".into())); }
+                if matches!(-estado, libc::ENODEV | libc::ESHUTDOWN) { return Err(Perdido(format!("un envío volvió con error {}", -estado))); }
                 // SAFETY: `n` paquetes detrás de la cabeza
                 let fallidos = unsafe { std::slice::from_raw_parts(u.add(1).cast::<Paquete>(), n) }.iter().filter(|p| p.estado != 0).count() as u32;
                 self.libres.push(e);
@@ -173,7 +178,7 @@ impl Isocrono for Envios {
             let mut p = libc::pollfd { fd: self.fd, events: libc::POLLOUT, revents: 0 };
             // SAFETY: un solo pollfd, que vive durante la llamada
             unsafe { libc::poll(&mut p, 1, quedan); }
-            if p.revents & (libc::POLLHUP | libc::POLLERR) != 0 && p.revents & libc::POLLOUT == 0 { return Err(Perdido("se desconectó".into())); }
+            if p.revents & (libc::POLLHUP | libc::POLLERR) != 0 && p.revents & libc::POLLOUT == 0 { return Err(Perdido("el USB se cerró".into())); }
         }
     }
 }

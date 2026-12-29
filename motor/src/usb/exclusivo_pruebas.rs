@@ -16,9 +16,12 @@ struct Visto {
     paquetes: Vec<u32>,
     /// Cuántos envíos había en camino después de cada uno
     en_camino: Vec<usize>,
+    /// Los que se abrieron
+    flujos: usize,
 }
-struct Falso { visto: Arc<Mutex<Visto>>, obedece: bool, se_va_tras: usize, uac2: bool, reloj: AtomicU32, tropiezos: AtomicU32 }
-struct Tubo { visto: Arc<Mutex<Visto>>, fuera: VecDeque<()>, se_va_tras: usize, ancho: usize }
+struct Falso { visto: Arc<Mutex<Visto>>, obedece: bool, se_va_tras: usize, uac2: bool, reloj: AtomicU32, tropiezos: AtomicU32, traspies: Arc<AtomicU32> }
+/// `traspies`: en cuántos envíos más falla uno, sin que el DAC se haya ido (0 = ninguno)
+struct Tubo { traspies: Arc<AtomicU32>, visto: Arc<Mutex<Visto>>, fuera: VecDeque<()>, se_va_tras: usize, ancho: usize }
 
 impl Puerto for Falso {
     fn leer(&self, _t: u8, pedido: u8, valor: u16, indice: u16, d: &mut [u8]) -> Result<usize, String> {
@@ -60,15 +63,18 @@ impl Puerto for Falso {
         if a == 0 && self.obedece { v.db = [0; 3]; }
         Ok(())
     }
+    fn sigue(&self) -> bool { self.visto.lock().unwrap().paquetes.len() < self.se_va_tras }
     fn ritmo(&self, _: &Extremo) -> Result<u32, String> { Ok(if self.uac2 { 8_000 } else { 1_000 }) }
     fn flujo(&self, e: &Extremo) -> Box<dyn Isocrono> {
+        self.visto.lock().unwrap().flujos += 1;
         // En uac1(), la salida de 16 bits es la de paquetes de 200 bytes
-        Box::new(Tubo { visto: self.visto.clone(), fuera: VecDeque::new(), se_va_tras: self.se_va_tras, ancho: if self.uac2 { 4 } else if e.max_bytes == 200 { 2 } else { 3 } })
+        Box::new(Tubo { traspies: self.traspies.clone(), visto: self.visto.clone(), fuera: VecDeque::new(), se_va_tras: self.se_va_tras, ancho: if self.uac2 { 4 } else if e.max_bytes == 200 { 2 } else { 3 } })
     }
 }
 impl Isocrono for Tubo {
     fn enviar(&mut self, paquetes: &[u32], datos: &[u8]) -> Result<(), Perdido> {
         assert_eq!(paquetes.iter().sum::<u32>() as usize, datos.len());
+        if self.traspies.try_update(Relaxed, Relaxed, |n| n.checked_sub(1)) == Ok(1) { return Err(Perdido("ENOENT".into())); }
         let mut v = self.visto.lock().unwrap();
         if v.paquetes.len() >= self.se_va_tras { return Err(Perdido("ENODEV".into())); }
         let db = *if self.ancho == 4 { &v.db[..1] } else { &v.db[1..] }.iter().max().unwrap();
@@ -86,12 +92,18 @@ impl Isocrono for Tubo {
 
 fn falso(obedece: bool, se_va_tras: usize) -> (Arc<Falso>, Arc<Mutex<Visto>>) {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    (Arc::new(Falso { visto: visto.clone(), obedece, se_va_tras, uac2: false, reloj: AtomicU32::new(48_000), tropiezos: AtomicU32::new(0) }), visto)
+    (Arc::new(Falso { visto: visto.clone(), obedece, se_va_tras, uac2: false, reloj: AtomicU32::new(48_000), tropiezos: AtomicU32::new(0), traspies: Default::default() }), visto)
 }
 const FRECUENCIA: u32 = 48_000;
 const PETICION: Peticion = Peticion { frecuencia: FRECUENCIA, canales: 2, rendimiento: 0, formato: codigos::FORMATO_I24, dispositivo: None, backend: crate::salida::Backend::AAudio };
 /// Casi a tope, con valores exactos de 24 bits
 const FUERTE: i32 = 8_000_000;
+
+/// Sin el silencio que va antes de la música y el que queda detrás
+fn sin_silencio(m: &[i32]) -> &[i32] {
+    let suena = |x: &i32| *x != 0;
+    &m[m.iter().position(suena).unwrap()..=m.iter().rposition(suena).unwrap()]
+}
 
 fn sonar(e: &Arc<Exclusivo>, frames: usize) -> Arc<Compartido> { sonar_a(e, PETICION, frames) }
 fn sonar_a(e: &Arc<Exclusivo>, peticion: Peticion, frames: usize) -> Arc<Compartido> {
@@ -151,6 +163,8 @@ fn cada_cancion_en_su_frecuencia() {
     let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
     assert_eq!((e.estado()["frecuencias"].clone(), e.bits), (serde_json::json!([48_000, 96_000]), 24));
     sonar(&e, 5_000);
+    // Que acabe la guardia de la primera, que sigue mandando silencio
+    { let _espera = Espera::nueva(&e.esperan); drop(e.uno.lock().unwrap()); }
     let antes = { let mut v = visto.lock().unwrap(); v.paquetes.clear(); v.hechos.clear(); v.con_db.clear(); v.db };
     assert_eq!(antes[1], -40 * 256);
     sonar_a(&e, Peticion { frecuencia: 96_000, ..PETICION }, 10_000);
@@ -185,7 +199,7 @@ fn si_le_cambian_la_frecuencia_la_vuelve_a_poner() {
         c.listo.store(true, Relaxed);
         let (parar, quieto) = (AtomicBool::new(false), AtomicBool::new(false));
         std::thread::scope(|h| {
-            let hilo = h.spawn(|| sonar_en(&e, e.salida_de(FRECUENCIA, 24).unwrap(), (hz, 24), &mut l, &c, &parar, &quieto));
+            let hilo = h.spawn(|| sonar_en(&e, e.salida_de(FRECUENCIA, 24).unwrap(), (hz, 24), &mut l, &c, &parar, &quieto, &|| ()));
             let ini = std::time::Instant::now();
             while c.posicion_frames.load(Relaxed) < 10_000 && !hilo.is_finished() && ini.elapsed().as_secs() < 5 { std::thread::sleep(Duration::from_millis(1)); }
             parar.store(true, Relaxed);
@@ -206,7 +220,7 @@ fn si_le_cambian_la_frecuencia_la_vuelve_a_poner() {
 #[test]
 fn con_reloj_propio_y_32_bits() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0) });
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default() });
     let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     assert_eq!((e.estado()["frecuencias"].clone(), e.bits, p.reloj.load(Relaxed)), (serde_json::json!([44_100, 48_000, 88_200, 96_000, 176_400, 192_000]), 32, 48_000));
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 20_000);
@@ -215,7 +229,7 @@ fn con_reloj_propio_y_32_bits() {
     assert!(v.paquetes.iter().all(|p| [5 * 8, 6 * 8].contains(p)));
     let en_un_segundo: u32 = v.paquetes.iter().take(800).sum();
     assert_eq!(en_un_segundo / 8, 4_410, "0.1 s");
-    assert!(v.muestras[5_000..39_000].iter().all(|m| *m == FUERTE << 8), "exacta");
+    assert!(sin_silencio(&v.muestras)[5_000..39_000].iter().all(|m| *m == FUERTE << 8), "exacta");
     assert!(v.con_db.iter().all(|d| *d <= -40 * 256));
 }
 
@@ -223,7 +237,7 @@ fn con_reloj_propio_y_32_bits() {
 #[test]
 fn devuelve_el_reloj_que_tenia() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0) });
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default() });
     let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
     assert_eq!(p.reloj.load(Relaxed), 44_100);
@@ -238,7 +252,7 @@ fn devuelve_el_reloj_que_tenia() {
 #[test]
 fn un_reloj_que_no_contesta_vuelve_a_48() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto, obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(0), tropiezos: AtomicU32::new(0) });
+    let p = Arc::new(Falso { visto, obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(0), tropiezos: AtomicU32::new(0), traspies: Default::default() });
     let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
     e.devolver();
@@ -281,7 +295,7 @@ fn solo_es_un_corte_si_se_acaba_lo_que_iba_en_camino() {
         c.listo.store(con_musica, Relaxed);
         let (parar, quieto) = (AtomicBool::new(false), AtomicBool::new(false));
         std::thread::scope(|h| {
-            h.spawn(|| bombear(&e, e.salida_de(FRECUENCIA, 24).unwrap(), (FRECUENCIA, 24), &mut Lento(0, tarda), &mut l, &c, &parar, &quieto));
+            h.spawn(|| bombear(&e, e.salida_de(FRECUENCIA, 24).unwrap(), (FRECUENCIA, 24), &mut Lento(0, tarda), (0, 0), &mut l, &c, &parar, &quieto));
             std::thread::sleep(Duration::from_millis(tarda + 50));
             parar.store(true, Relaxed);
         });
@@ -320,7 +334,7 @@ fn un_corte_al_empezar_la_musica_tambien_se_cuenta() {
             let c = Compartido::nuevo(Default::default());
             let (parar, quieto) = (AtomicBool::new(false), AtomicBool::new(false));
             let mut dac = Ritmico { c: &c, parar: &parar, traba, tarda, enviados: 0, terminan: VecDeque::new(), ultimo: Instant::now() };
-            bombear(&e, e.salida_de(FRECUENCIA, 24).unwrap(), (FRECUENCIA, 24), &mut dac, &mut l, &c, &parar, &quieto).unwrap();
+            bombear(&e, e.salida_de(FRECUENCIA, 24).unwrap(), (FRECUENCIA, 24), &mut dac, (0, 0), &mut l, &c, &parar, &quieto).unwrap();
             assert_eq!(e.vaciados.load(Relaxed), cortes, "{tarda} ms en el envío {traba}");
             let corte = *e.corte.lock().unwrap();
             assert_eq!(corte.is_some(), cortes > 0);
@@ -404,9 +418,11 @@ fn el_volumen_baja_antes_de_que_suene_nada() {
     assert!(v.con_db.iter().all(|d| *d <= -40 * 256), "ninguna muestra con el DAC más arriba");
     assert!(v.paquetes.iter().all(|p| *p == 48 * 6));
     // Entra desde el silencio, en 50 ms, y después sale exacta: el que baja es el DAC
-    assert!(v.muestras[0].abs() < FUERTE / 1_000);
-    assert!(v.muestras[..4_000].windows(2).all(|w| (w[1] - w[0]).abs() < FUERTE / 1_000));
-    assert!(v.muestras[5_000..39_000].iter().all(|m| *m == FUERTE));
+    let m = sin_silencio(&v.muestras);
+    assert!(v.muestras.len() - m.len() >= 9_600, "y antes, 100 ms de silencio");
+    assert!(m[0].abs() < FUERTE / 1_000);
+    assert!(m[..4_000].windows(2).all(|w| (w[1] - w[0]).abs() < FUERTE / 1_000));
+    assert!(m[5_000..39_000].iter().all(|m| *m == FUERTE));
 }
 
 /// Dice que tiene volumen y no lo baja: lo baja Nepantla, desde la primera muestra
@@ -549,7 +565,7 @@ fn se_lee_por_que_hubo_un_corte() {
 #[test]
 fn tras_un_cierre_de_golpe_se_devuelve_lo_de_antes() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0) });
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default() });
     visto.lock().unwrap().db = [-5 * 256; 3];
     let guardado = { let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap(); e.originales().to_string() };
     // Aquí se cierra: nadie llamó a `devolver`
@@ -703,5 +719,80 @@ fn si_el_dac_no_la_acepta() {
         let (informe, _, comprobado, suena) = sonar(true, vec![fuente(1, a, "wav"), fuente(2, otra, "wav")]);
         assert!(informe.to_string().contains("DAC_NO_ACEPTA"));
         assert_eq!((suena, comprobado[1]), (entera, 0));
+    }
+}
+
+/// Al saltar a media canción se callaba de golpe y el DAC se quedaba sin nada: tronaba. Ahora calla en lo más callado de los siguientes 20 ms, sin cambiar una muestra, y
+/// el silencio sigue hasta la otra, por el mismo flujo y sin tocar el DAC
+#[test]
+fn al_saltar_no_se_corta_de_golpe() {
+    let onda = |k: usize| ((k / 2) as f64 * std::f64::consts::TAU * 100.0 / FRECUENCIA as f64).cos() * 0.9;
+    for (intacta, mayor) in [(true, 0.02), (false, 0.02)] {
+        let (p, visto) = falso(true, usize::MAX);
+        let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+        let toca = |cuantos: u64| {
+            let (mut escritor, mut l) = bufer::crear(192_000, FRECUENCIA);
+            l.fijar_intacta(intacta);
+            escritor.escribir(&(0..192_000).map(|k| (onda(k) * 8_388_608.0).round() / 8_388_608.0).collect::<Vec<_>>(), false);
+            let c = Arc::new(Compartido::nuevo(Default::default()));
+            c.listo.store(true, Relaxed);
+            let (flujo, _) = abrir(e.clone(), PETICION, l, c.clone()).unwrap();
+            while c.posicion_frames.load(Relaxed) < cuantos { std::thread::sleep(Duration::from_millis(1)); }
+            drop(flujo);
+        };
+        toca(20_000);
+        let (hechos, primera) = { let v = visto.lock().unwrap(); (v.hechos.len(), v.muestras.len()) };
+        toca(20_000);
+        let v = visto.lock().unwrap();
+        assert_eq!(v.hechos.len(), hechos, "el DAC no se tocó");
+        assert_eq!(v.flujos, 1, "la segunda sigue por el flujo de la primera");
+        let m = sin_silencio(&v.muestras[..primera]);
+        let ultima = m.last().unwrap().abs() as f64 / 8_388_608.0;
+        assert!(ultima < mayor, "calló en {ultima}");
+        if intacta { assert!(m.iter().enumerate().all(|(k, x)| *x == (onda(k) * 8_388_608.0).round() as i32), "ni una muestra cambiada"); }
+        assert!(v.muestras[primera - EN_CAMINO_CALLADO * 480..primera].iter().all(|x| *x == 0), "y detrás, silencio");
+    }
+}
+
+/// Andrew, 29 dic 2026: «se desconecta» al saltar. Un envío que falla con el DAC todavía ahí no es una desconexión: se pone todo otra vez y sigue
+#[test]
+fn un_envio_que_falla_no_es_una_desconexion() {
+    let (p, visto) = falso(true, usize::MAX);
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p.clone(), "").unwrap();
+    p.traspies.store(30, Relaxed);
+    let c = sonar(&e, 48_000);
+    assert_eq!((c.error_backend.load(Relaxed), e.recuperados(), e.motivo().as_str()), (0, 1, "ENOENT"));
+    assert_eq!(c.posicion_frames.load(Relaxed), 48_000);
+    let v = visto.lock().unwrap();
+    assert_eq!(v.hechos.iter().filter(|h| *h == "alterno 1.2").count(), 2, "se volvió a poner");
+    assert!(v.con_db.iter().all(|d| *d <= -40 * 256), "y el volumen también, antes de sonar");
+}
+
+/// Un tropiezo al entrar no deja al DAC sin su volumen toda la sesión: así, BitPerfect nunca era intacto. Y si de verdad no lo tiene, se dice por qué
+#[test]
+fn un_tropiezo_al_entrar_no_quita_el_volumen_del_dac() {
+    let (p, _) = falso(true, usize::MAX);
+    // Las dos primeras lecturas del nivel son de la foto; después no contesta dos veces
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p.clone(), "").unwrap();
+    let k = e.perilla.as_ref().unwrap();
+    p.tropiezos.store(4, Relaxed);
+    assert_eq!(k.poner(p.as_ref(), -30.0), Ok(()));
+    p.tropiezos.store(u32::MAX, Relaxed);
+    assert!(k.poner(p.as_ref(), -30.0).unwrap_err().contains("no contestó"));
+    assert!(e.quien_baja().starts_with("el DAC da de -50.0 a 0.0 dB, va en -40.0 y Nepantla baja 0.0 dB"), "{}", e.quien_baja());
+    let (p, _) = falso(false, usize::MAX);
+    let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+    assert!(e.quien_baja().contains("se le pidió -40.0 dB y contestó 0.0"), "{}", e.quien_baja());
+}
+
+/// El registro dice, de cada canción, si va intacta y, si no, por qué: todas iban por BitperfectXMixed sin que se supiera el motivo
+#[test]
+fn el_registro_dice_por_que_no_va_intacta() {
+    for (hz, dice) in [(48_000, "BitPerfect: esta canción llega intacta al DAC"), (88_200, "Va por BitperfectXMixed, por: REMUESTREO")] {
+        let (p, _) = falso(true, usize::MAX);
+        let e = Exclusivo::preparar(&super::super::pruebas::uac1(), p, "").unwrap();
+        let s = tocar(&e, false, vec![fuente(1, de_24(hz, 200_000, 0), "wav")], |_| ());
+        let informe = serde_json::to_string(&s.informe()).unwrap();
+        assert!(informe.contains(dice), "{informe}");
     }
 }

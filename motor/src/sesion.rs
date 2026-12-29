@@ -425,6 +425,9 @@ pub struct Sesion {
     mezcla_pista: AtomicU64,
     /// Las cuentas del USB al empezar la canción que suena (`comprobado`)
     comprobado_al_empezar: Mutex<[u64; 3]>,
+    /// Lo último que se anotó de BitPerfect (la pista y qué la cambia), y lo que se vio en la revisión de antes
+    #[allow(clippy::type_complexity)]
+    bitperfect_dicho: Mutex<(Option<(u64, Vec<&'static str>)>, Option<(u64, Vec<&'static str>)>)>,
 }
 
 /// 0.16.0 #4D: guarda el EQ de una pista y olvida los más viejos pasando de EQ_PISTAS_MAX, pero
@@ -586,6 +589,7 @@ impl Sesion {
             buscar_cruce: AtomicU64::new(decodificador::SIN_BUSQUEDA),
             mezcla_pista: AtomicU64::new(0),
             comprobado_al_empezar: Mutex::new([0; 3]),
+            bitperfect_dicho: Mutex::new((None, None)),
         })
     }
 
@@ -1511,6 +1515,24 @@ impl Sesion {
         Some(v)
     }
 
+    /// Con BitPerfect encendido, si la canción llega intacta y, si no, por qué. Una vez por canción, y otra si cambia. `ya`: aunque el volumen todavía se mueva, porque la sesión se acaba
+    fn anotar_bitperfect(&self, ya: bool) {
+        if !self.plan().is_some_and(|p| p.intacta()) || self.backend() != Backend::Usb || !self.compartido.listo.load(Relaxed) { return; }
+        let Some(cambios) = self.con_datos(|d| (d.remuestreo.clone(), d.salida.is_some())).and_then(|(r, con)| self.cambios_hasta_el_dac(r.as_ref(), con)) else { return };
+        let ahora = (self.token_actual.load(Relaxed), cambios);
+        let Ok(mut dicho) = self.bitperfect_dicho.lock() else { return };
+        // Mientras se mueve la barra puede cambiar en cada paso: vale lo que siga igual a la siguiente revisión
+        if dicho.0.as_ref() == Some(&ahora) { dicho.1 = None; return; }
+        if !ya && dicho.1.as_ref() != Some(&ahora) { dicho.1 = Some(ahora); return; }
+        *dicho = (Some(ahora.clone()), None);
+        drop(dicho);
+        let volumen = crate::usb::exclusivo::activo().map(|e| e.quien_baja());
+        let texto = if ahora.1.is_empty() { "BitPerfect: esta canción llega intacta al DAC".to_string() }
+            else { format!("Va por BitperfectXMixed, por: {}", ahora.1.join(", ")) };
+        let texto = match &volumen { Some(v) => format!("{texto}. Volumen: {v}"), None => texto };
+        self.evento_pista(ahora.0, Modulo::Salida, Nivel::Info, "BITPERFECT", texto, Some(json!({"cambios": ahora.1, "volumen": volumen, "comprobado": self.comprobado()})));
+    }
+
     /// BitPerfect, desde que empezó la canción: muestras que se le dieron al USB iguales a las del archivo, distintas, y paquetes que el USB no mandó. None = no se
     /// está comprobando
     fn comprobado(&self) -> Option<[u64; 3]> {
@@ -1691,6 +1713,8 @@ struct Vigia {
     reposo: bool,
     /// Android no aceptó pausar la salida: no se reintenta en esta pausa
     reposo_fallido: bool,
+    /// Veces que el DAC USB dejó de aceptar música y se siguió. None = aún no se mira
+    recuperados: Option<u32>,
     /// Ritmo medido al que la salida consume el búfer (frames/s; 0 = aún no se sabe) y la
     /// última muestra (cuándo, posición): con eso se duerme hasta que quede medio búfer
     ritmo: f64,
@@ -1702,7 +1726,7 @@ struct Vigia {
 
 impl Vigia {
     fn nuevo() -> Self {
-        Self { subdesbordamientos: 0, xruns: 0, errores_salida: 0, ultimo: Instant::now(), pausa_desde: None, reposo: false, reposo_fallido: false,
+        Self { subdesbordamientos: 0, xruns: 0, errores_salida: 0, ultimo: Instant::now(), pausa_desde: None, reposo: false, reposo_fallido: false, recuperados: None,
             ritmo: 0.0, muestra_ritmo: None, sin_ritmo_desde_pausa: true, ultimo_dormir: ESPERA_SONANDO }
     }
 
@@ -1796,12 +1820,24 @@ impl Vigia {
                 }
             }
         }
+        s.anotar_bitperfect(false);
+        let usb = crate::usb::exclusivo::activo().filter(|_| s.backend() == Backend::Usb);
+        if let Some(e) = &usb {
+            let n = e.recuperados();
+            if n > self.recuperados.unwrap_or(n) {
+                s.evento(Modulo::Salida, Nivel::Advertencia, "USB_RECUPERADO", format!("El DAC no aceptó un envío ({}) pero sigue conectado: se puso todo otra vez y la música sigue", e.motivo()), Some(json!({"total": n})));
+            }
+            self.recuperados = Some(n);
+        }
         let err = m.errores_salida.load(Relaxed);
         if err > self.errores_salida {
             let tipo = s.compartido.error_backend.load(Relaxed);
             s.evento(Modulo::Salida, Nivel::Error, codigo::ERROR_SALIDA,
                 match tipo {
-                    1 => "El dispositivo de salida se desconectó".to_string(),
+                    1 => match usb.map(|e| e.motivo()).filter(|x| !x.is_empty()) {
+                        Some(motivo) => format!("Se perdió el DAC USB: {motivo}"),
+                        None => "El dispositivo de salida se desconectó".to_string(),
+                    },
                     crate::salida::ERROR_BACKEND_PANICO => "El callback de audio falló (pánico atrapado): se entregó silencio".to_string(),
                     _ => "El backend de salida reportó un error".to_string(),
                 },
@@ -1861,6 +1897,7 @@ impl Vigia {
     fn revisar_ya(&mut self, s: &Sesion, flujo: Option<&dyn crate::salida::FlujoActivo>, ocupado_frames: u64) {
         self.ultimo = Instant::now() - Duration::from_secs(1);
         self.revisar(s, flujo, ocupado_frames);
+        s.anotar_bitperfect(true);
     }
 }
 

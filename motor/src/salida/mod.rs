@@ -348,6 +348,39 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
     c.entregado(consumidor.leidas(), false);
 }
 
+/// Lo último que suena al parar a media canción, para que no se corte de golpe. Si va exacta no se cambia ni una muestra: sigue hasta lo más callado que haya cerca, y
+/// ahí calla. Si no, se apaga en ese rato
+pub(crate) struct Despedida { hechos: usize, total: usize, exacta: bool }
+
+impl Despedida {
+    /// `suena`: false = no estaba saliendo música
+    pub(crate) fn nueva(lector: &Lector, c: &Compartido, suena: bool, frames: usize) -> Self {
+        let suena = suena && c.sonaba.load(Relaxed) && c.listo.load(Relaxed) && !c.pausa.load(Relaxed) && !c.descartar.load(Relaxed);
+        let (frames, exacta) = (if suena { frames.min(lector.occupied_len() / 2) } else { 0 }, lector.exacta());
+        Self { hechos: 0, total: if exacta && frames > 0 { lector.mas_callado(frames) + 1 } else { frames }, exacta }
+    }
+
+    /// # Safety
+    /// Como `llenar_crudo`
+    pub(crate) unsafe fn llenar_crudo(&mut self, audio: *mut u8, n: usize, formato: i32, lector: &mut Lector) {
+        // SAFETY: lo garantiza quien llama
+        match formato {
+            codigos::FORMATO_I16 => self.llenar(std::slice::from_raw_parts_mut(audio as *mut i16, n), lector),
+            codigos::FORMATO_I24 => self.llenar(std::slice::from_raw_parts_mut(audio as *mut I24Empacado, n), lector),
+            codigos::FORMATO_FLOTANTE => self.llenar(std::slice::from_raw_parts_mut(audio as *mut F32Crudo, n), lector),
+            _ => self.llenar(std::slice::from_raw_parts_mut(audio as *mut i32, n), lector),
+        }
+    }
+
+    fn llenar<T: MuestraSalida>(&mut self, destino: &mut [T], lector: &mut Lector) {
+        let n = (self.total - self.hechos).min(destino.len() / 2);
+        let (hechos, total, exacta) = (self.hechos, self.total, self.exacta);
+        let leidas = lector.entregar(&mut destino[..n * 2], |i| if exacta { 1.0 } else { 1.0 - (hechos + i + 1) as f64 / total as f64 });
+        destino[leidas..].fill(T::SILENCIO);
+        self.hechos += n;
+    }
+}
+
 /// Petición de salida
 #[derive(Clone, Copy, Debug)]
 pub struct Peticion {

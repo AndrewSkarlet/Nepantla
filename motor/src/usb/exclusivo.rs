@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use super::consulta::{self, Consulta, Control, NivelDac};
 use super::descriptores::{self, Clase, Dac, Extremo, Frecuencias, Modo, Salida};
 use crate::contratos::{ErrorMotor, InfoSalida};
-use crate::salida::{bufer::Lector, codigos, Corte, llenar_crudo, Compartido, FlujoActivo, Peticion};
+use crate::salida::{bufer::Lector, codigos, Corte, Despedida, llenar_crudo, Compartido, FlujoActivo, Peticion};
 
 /// La que se pone al entrar, si la tiene: las de cada canción se ponen al abrirla
 const FRECUENCIA_INICIAL: u32 = 48_000;
@@ -39,6 +39,17 @@ const EN_CAMINO: usize = 40;
 const EN_CAMINO_CALLADO: usize = 10;
 /// Lo que hay en el DAC y en camino: si Nepantla tarda más, se queda sin música
 pub const BUFER_MS: u32 = ENVIO_MS * EN_CAMINO as u32;
+/// El silencio que se le manda tras cambiarle la frecuencia o los bits, antes de la música: un DAC adaptativo tarda en agarrar el ritmo, y lo que llega mientras
+/// se oye como un tronido o se pierde. Sin medir en ninguno: es holgado a propósito
+const ASENTAR_MS: u32 = 100;
+/// Lo que descansa el DAC después de cambiarle el alterno, antes de pedirle otra cosa
+const DESCANSO: Duration = Duration::from_millis(20);
+/// Al parar a media canción: lo que tarda en apagarse, o hasta dónde se busca lo más callado si no se puede tocar la música
+const DESPEDIDA_MS: u32 = 20;
+/// Entre una canción y la que sigue, el DAC recibe silencio hasta por este tiempo: quedarse sin nada de golpe también truena
+const GUARDIA: Duration = Duration::from_millis(2_500);
+/// Cuántas veces seguidas se vuelve a empezar si el DAC sigue ahí pero no acepta un envío
+const REINTENTOS: u32 = 3;
 
 /// El DAC, ya tomado por la app. Se usa desde varios hilos
 pub trait Puerto: Send + Sync {
@@ -48,9 +59,11 @@ pub trait Puerto: Send + Sync {
     /// Paquetes por segundo que lleva ese extremo (depende de la velocidad del puerto)
     fn ritmo(&self, e: &Extremo) -> Result<u32, String>;
     fn flujo(&self, e: &Extremo) -> Box<dyn Isocrono>;
+    /// ¿Sigue conectado? Un envío que falla no siempre es que se fue
+    fn sigue(&self) -> bool;
 }
 
-/// Ya no hay DAC
+/// No aceptó un envío. Si además ya no contesta (`Puerto::sigue`), es que se fue
 #[derive(Debug, PartialEq, Eq)]
 pub struct Perdido(pub String);
 
@@ -86,13 +99,14 @@ struct Perilla { niveles: Vec<NivelDac>, indice: u16 }
 
 impl Perilla {
     fn nueva(d: &Dac, s: &Salida, c: &Consulta) -> Option<Self> {
-        // Un solo control: el primero que tenga esta salida. Con más de uno en el camino, los demás se quedan como estaban
-        let v = s.volumen.iter().find(|v| !v.canales.is_empty())?;
-        let niveles: Vec<NivelDac> = c.volumen.iter().filter(|n| n.unidad == v.unidad).cloned().collect();
-        // Tiene que mandar sobre los dos oídos: el de todos, o el de cada uno
-        let canales: Vec<u8> = niveles.iter().map(|n| n.canal).collect();
-        let sirve = canales.contains(&0) || canales.contains(&1) && canales.contains(&2);
-        (sirve && niveles.iter().all(|n| n.minimo_db < n.maximo_db)).then_some(Self { niveles, indice: (v.unidad as u16) << 8 | d.interfaz_control as u16 })
+        // Un solo control: el primero que sirva de los que tiene esta salida. Con más de uno en el camino, los demás se quedan como estaban
+        s.volumen.iter().find_map(|v| {
+            // Un canal que no contestó, o con un rango imposible, no estorba a los que sí
+            let niveles: Vec<NivelDac> = c.volumen.iter().filter(|n| n.unidad == v.unidad && n.minimo_db < n.maximo_db).cloned().collect();
+            // Tiene que mandar sobre los dos oídos: el de todos, o el de cada uno
+            let hay = |canal: u8| niveles.iter().any(|n| n.canal == canal);
+            (hay(0) || hay(1) && hay(2)).then(|| Self { niveles, indice: (v.unidad as u16) << 8 | d.interfaz_control as u16 })
+        })
     }
 
     /// Lo más que da en los dos oídos
@@ -121,8 +135,21 @@ impl Perilla {
 
     fn holgura(&self) -> f64 { self.niveles.iter().map(|n| n.paso_db).fold(HOLGURA_DB, f64::max) + 0.1 }
 
-    /// true = todos quedaron ahí o más abajo
-    fn poner(&self, p: &dyn Puerto, db: f64) -> bool { self.pedir(p, db).is_some_and(|(_, alto)| alto <= db + self.holgura()) }
+    /// Ok = todos quedaron ahí o más abajo. Se insiste: recién abierto o recién cambiado de frecuencia, un DAC puede no contestar a la primera. Err: qué contestó
+    fn poner(&self, p: &dyn Puerto, db: f64) -> Result<(), String> {
+        let mut queja = String::new();
+        for vuelta in 0..4 {
+            if vuelta > 0 { std::thread::sleep(DESCANSO); }
+            match self.pedir(p, db) {
+                Some((_, alto)) if alto <= db + self.holgura() => return Ok(()),
+                Some((_, alto)) => queja = format!("se le pidió {db:.1} dB y contestó {alto:.1}"),
+                None => queja = format!("se le pidió {db:.1} dB y no contestó"),
+            }
+        }
+        Err(queja)
+    }
+
+    fn minimo(&self) -> f64 { self.niveles.iter().map(|n| n.minimo_db).fold(f64::MIN, f64::max) }
 }
 
 /// `db` en centésimas → lo que se le pide al DAC y lo que baja Nepantla (lineal)
@@ -131,7 +158,7 @@ fn repartir(perilla: Option<&Perilla>, cdb: i32) -> (Option<f64>, f64) {
     let db = cdb as f64 / 100.0;
     let Some(p) = perilla else { return (None, 10f64.powf(db.min(0.0) / 20.0)) };
     let suyo = p.alcanza(db);
-    let minimo = p.niveles.iter().map(|n| n.minimo_db).fold(f64::MIN, f64::max);
+    let minimo = p.minimo();
     // Lo que el DAC no puede bajar. Entre dos pasos suyos no se corrige: la música sigue saliendo exacta
     (Some(suyo), if db < minimo { 10f64.powf((db - minimo) / 20.0) } else { 1.0 })
 }
@@ -186,6 +213,10 @@ impl Originales {
         }
     }
 
+    fn devolver_volumen(&self, p: &dyn Puerto) {
+        for (tipo, valor, indice, b) in self.0.iter().filter(|x| x.0 == 0x21 && x.1 >> 8 == 2 && x.3.len() == 2) { let _ = p.escribir(*tipo, 0x01, *valor, *indice, b); }
+    }
+
     /// Dice en qué quedó el reloj, leído del DAC: es lo único que no se puede ver desde Android. Vacío si no tiene
     fn devolver(&self, p: &dyn Puerto) -> String {
         for (tipo, valor, indice, b) in &self.0 {
@@ -216,6 +247,8 @@ pub struct Exclusivo {
     turno_volumen: Mutex<()>,
     originales: Originales,
     perilla: Option<Perilla>,
+    /// Por qué el volumen lo pone Nepantla y no el DAC. Vacío si lo pone el DAC
+    sin_perilla: String,
     /// Centésimas de dB
     objetivo: AtomicI32,
     actual: AtomicI32,
@@ -226,6 +259,15 @@ pub struct Exclusivo {
     rechazos: AtomicU32,
     leido: AtomicI32,
     perdido: AtomicBool,
+    /// La última vez que no aceptó un envío: qué dijo Linux. Y cuántas veces se siguió después
+    motivo: Mutex<String>,
+    recuperados: AtomicU32,
+    /// Se le acaba de cambiar la frecuencia o los bits
+    cambiado: AtomicBool,
+    /// Cuántos esperan el turno: quien hace guardia se lo da
+    esperan: AtomicU32,
+    /// Lo que va al DAC, para que la canción que sigue continúe sin dejarlo sin nada
+    heredado: Mutex<Option<Heredado>>,
     vivo: AtomicBool,
     pub enviados: AtomicU64,
     pub fallidos: AtomicU64,
@@ -242,6 +284,8 @@ pub struct Exclusivo {
     /// Un solo flujo a la vez
     uno: Mutex<()>,
 }
+
+struct Heredado { iso: Box<dyn Isocrono>, en_camino: usize, hz: u32, bits: u8 }
 
 static ACTIVO: Mutex<Option<Arc<Exclusivo>>> = Mutex::new(None);
 pub fn activo() -> Option<Arc<Exclusivo>> { ACTIVO.lock().unwrap_or_else(|p| p.into_inner()).clone() }
@@ -260,14 +304,21 @@ impl Exclusivo {
         // Callado mientras se prepara
         p.alterno(s.interfaz, 0)?;
         let mut perilla = Perilla::nueva(&d, &s, &c);
+        let mut sin_perilla = if perilla.is_some() { String::new() }
+            else if s.volumen.iter().all(|v| v.canales.is_empty()) { "no tiene volumen propio".into() }
+            else if c.errores.is_empty() { format!("los niveles que dice no sirven: {:?}", c.volumen.iter().map(|n| (n.canal, n.minimo_db, n.maximo_db)).collect::<Vec<_>>()) }
+            else { format!("no dijo sus niveles ({})", c.errores.join("; ")) };
         let inicio = VOLUMEN_INICIAL as f64 / 100.0;
-        if perilla.as_ref().is_some_and(|k| !k.poner(p, k.alcanza(inicio))) {
-            // Dice que tiene volumen, pero no lo baja: no se le vuelve a hacer caso
+        if let Some(Err(queja)) = perilla.as_ref().map(|k| k.poner(p, k.alcanza(inicio))) {
+            // Dice que tiene volumen, pero no lo baja: no se le vuelve a hacer caso. Pudo bajarlo sin decirlo, y Nepantla lo bajaría otra vez: vuelve a como estaba
+            originales.devolver_volumen(p);
+            sin_perilla = queja;
             perilla = None;
         }
         let propio = repartir(perilla.as_ref(), VOLUMEN_INICIAL).1;
         let e = Self {
-            puerto: puerto.clone(), dac: d, bits, modos, hz: AtomicU32::new(0), bits_puestos: AtomicU32::new(0), por_segundo: AtomicU32::new(0), turno_volumen: Mutex::new(()), originales, perilla,
+            puerto: puerto.clone(), dac: d, bits, modos, hz: AtomicU32::new(0), bits_puestos: AtomicU32::new(0), por_segundo: AtomicU32::new(0), turno_volumen: Mutex::new(()), originales, perilla, sin_perilla,
+            motivo: Mutex::new(String::new()), recuperados: AtomicU32::new(0), cambiado: AtomicBool::new(true), esperan: AtomicU32::new(0), heredado: Mutex::new(None),
             objetivo: AtomicI32::new(VOLUMEN_INICIAL), actual: AtomicI32::new(VOLUMEN_INICIAL), propio: AtomicU64::new(propio.to_bits()), perdido: AtomicBool::new(false),
             vivo: AtomicBool::new(true), enviados: AtomicU64::new(0), fallidos: AtomicU64::new(0), iguales: AtomicU64::new(0), distintas: AtomicU64::new(0), vaciados: AtomicU32::new(0), peor_espera_ms: AtomicU32::new(0), dudoso: AtomicU32::new(0), rechazos: AtomicU32::new(0), leido: AtomicI32::new(i32::MIN), corte: Mutex::new(None), prioridad: AtomicI32::new(i32::MIN), uno: Mutex::new(()),
         };
@@ -283,11 +334,14 @@ impl Exclusivo {
     fn devolver(&self) -> String {
         let _turno = self.turno_volumen.lock().unwrap_or_else(|x| x.into_inner());
         self.vivo.store(false, Relaxed);
+        self.soltar_heredado();
         if let Some(s) = self.modos.first().and_then(|m| self.dac.salidas.get(m.salida)) { let _ = self.puerto.alterno(s.interfaz, 0); }
         self.originales.devolver(self.puerto.as_ref())
     }
 
     fn salida_de(&self, hz: u32, bits: u8) -> Option<&Salida> { self.modos.iter().find(|m| m.hz == hz && m.bits == bits).and_then(|m| self.dac.salidas.get(m.salida)) }
+
+    fn soltar_heredado(&self) { drop(self.heredado.lock().unwrap_or_else(|x| x.into_inner()).take()); }
 
     /// Deja el DAC en `hz` y `bits`, con el volumen que tenía. Quien llama se asegura de que no haya nada sonando
     fn poner(&self, hz: u32, bits: u8) -> Result<(), String> {
@@ -296,6 +350,9 @@ impl Exclusivo {
         let s = self.salida_de(hz, bits).ok_or_else(|| format!("El DAC no tiene {hz} Hz en {bits} bits"))?;
         // Si algo falla en medio, la próxima vez se pone todo otra vez
         self.hz.store(0, Relaxed);
+        self.cambiado.store(true, Relaxed);
+        // Lo que quedaba en camino era silencio
+        self.soltar_heredado();
         p.alterno(s.interfaz, 0)?;
         if let (Clase::Uac2, Frecuencias::DelReloj(r)) = (d.clase, &s.frecuencias) {
             let reloj = consulta::reloj_puesto(d, &mut Lee(p), *r)?;
@@ -314,6 +371,7 @@ impl Exclusivo {
             let unica = matches!(&s.frecuencias, Frecuencias::Lista(l) if l.len() == 1);
             if let (Err(e), false) = (puesta, unica) { return Err(format!("No aceptó {hz} Hz: {e}")); }
         }
+        std::thread::sleep(DESCANSO);
         let por_segundo = p.ritmo(&s.extremo)?;
         if por_segundo == 0 || Ritmo::nuevo(hz, por_segundo).mayor() * s.bytes_por_muestra as u32 * 2 > s.extremo.max_bytes {
             return Err(format!("No caben {hz} Hz en {por_segundo} paquetes de {} bytes", s.extremo.max_bytes));
@@ -322,7 +380,7 @@ impl Exclusivo {
         if let Some(k) = &self.perilla {
             let _turno = self.turno_volumen.lock().unwrap_or_else(|x| x.into_inner());
             if let Some(db) = repartir(Some(k), self.actual.load(Relaxed)).0 {
-                if !k.poner(p, db) { return Err("El DAC no bajó su volumen al cambiar de frecuencia".into()); }
+                k.poner(p, db).map_err(|q| format!("El DAC no bajó su volumen al cambiar de frecuencia: {q}"))?;
             }
         }
         self.por_segundo.store(por_segundo, Relaxed);
@@ -335,6 +393,17 @@ impl Exclusivo {
 
     /// Lo que el DAC no baja lo baja Nepantla, y entonces la música ya no llega intacta
     pub fn baja_el_volumen(&self) -> bool { f64::from_bits(self.propio.load(Acquire)) != 1.0 }
+
+    /// Quién pone el volumen y desde dónde, para el registro
+    pub fn quien_baja(&self) -> String {
+        match &self.perilla {
+            Some(k) => format!("el DAC da de {:.1} a {:.1} dB, va en {:.1} y Nepantla baja {:.1} dB", k.minimo(), k.maximo(), self.actual.load(Relaxed).max(PISO) as f64 / 100.0, -20.0 * f64::from_bits(self.propio.load(Acquire)).max(1e-9).log10() + 0.0),
+            None => format!("lo baja todo Nepantla, no el DAC: {}", self.sin_perilla),
+        }
+    }
+
+    pub fn recuperados(&self) -> u32 { self.recuperados.load(Relaxed) }
+    pub fn motivo(&self) -> String { self.motivo.lock().unwrap_or_else(|x| x.into_inner()).clone() }
 
     /// Un paso hacia el volumen pedido. En su propio hilo: hablarle al DAC tarda
     fn ajustar_volumen(&self) {
@@ -392,7 +461,8 @@ impl Exclusivo {
             "modos": self.modos.iter().map(|m| (m.bits as u32, m.hz)).collect::<Vec<_>>(), "iguales": self.iguales.load(Relaxed), "distintas": self.distintas.load(Relaxed),
             "paquetes_por_segundo": self.por_segundo.load(Relaxed), "bufer_ms": BUFER_MS,
             "volumen_db": cdb(self.actual.load(Relaxed)), "volumen_rechazos": self.rechazos.load(Relaxed), "volumen_leido_db": cdb(self.leido.load(Relaxed)), "volumen_de_nepantla": f64::from_bits(self.propio.load(Acquire)),
-            "volumen_del_dac": self.perilla.is_some(), "volumen_maximo_db": self.perilla.as_ref().map(Perilla::maximo), "perdido": self.perdido.load(Relaxed),
+            "volumen_del_dac": self.perilla.is_some(), "volumen_maximo_db": self.perilla.as_ref().map(Perilla::maximo), "volumen_minimo_db": self.perilla.as_ref().map(Perilla::minimo),
+            "volumen_quien": self.quien_baja(), "motivo": Some(self.motivo()).filter(|m| !m.is_empty()), "recuperados": self.recuperados(), "perdido": self.perdido.load(Relaxed),
             "paquetes": self.enviados.load(Relaxed), "fallidos": self.fallidos.load(Relaxed), "vaciados": self.vaciados.load(Relaxed), "peor_espera_ms": self.peor_espera_ms.load(Relaxed),
             "prioridad": Some(self.prioridad.load(Relaxed)).filter(|p| *p != i32::MIN),
         })
@@ -422,7 +492,8 @@ pub fn salir() -> String {
 
 /// `quieto`: pausa larga; no se manda ni silencio
 /// `cortes_antes`: los que ya había al abrirlo, que son de otras canciones
-struct FlujoUsb { exclusivo: Arc<Exclusivo>, cortes_antes: u32, parar: Arc<AtomicBool>, quieto: Arc<AtomicBool>, hilo: Option<std::thread::JoinHandle<()>> }
+/// `callado`: avisa cuando ya no suena nada suyo. Su hilo puede seguir de guardia, mandando silencio
+struct FlujoUsb { exclusivo: Arc<Exclusivo>, cortes_antes: u32, parar: Arc<AtomicBool>, quieto: Arc<AtomicBool>, callado: Option<std::sync::mpsc::Receiver<()>> }
 impl FlujoActivo for FlujoUsb {
     fn subdesbordamientos_backend(&self) -> Option<i32> { Some(self.exclusivo.vaciados.load(Relaxed).saturating_sub(self.cortes_antes).min(i32::MAX as u32) as i32) }
     fn ultimo_corte(&self) -> Option<Corte> { *self.exclusivo.corte.lock().unwrap_or_else(|p| p.into_inner()) }
@@ -433,7 +504,8 @@ impl FlujoActivo for FlujoUsb {
 impl Drop for FlujoUsb {
     fn drop(&mut self) {
         self.parar.store(true, Relaxed);
-        if let Some(h) = self.hilo.take() { let _ = h.join(); }
+        // Un error es que el hilo ya acabó
+        if let Some(c) = self.callado.take() { let _ = c.recv(); }
     }
 }
 
@@ -447,6 +519,7 @@ pub fn abrir(e: Arc<Exclusivo>, peticion: Peticion, mut lector: Lector, comparti
     {
         // El anterior termina de callarse antes de cambiar la frecuencia
         let ini = Instant::now();
+        let _espera = Espera::nueva(&e.esperan);
         let _uno = loop {
             match e.uno.try_lock() {
                 Ok(t) => break t,
@@ -466,32 +539,97 @@ pub fn abrir(e: Arc<Exclusivo>, peticion: Peticion, mut lector: Lector, comparti
     };
     let (e2, p, q) = (e.clone(), parar.clone(), quieto.clone());
     let cortes_antes = e.vaciados.load(Relaxed);
-    let hilo = std::thread::Builder::new().name("nepantla-usb".into()).spawn(move || {
+    let (avisa, callado) = std::sync::mpsc::channel();
+    std::thread::Builder::new().name("nepantla-usb".into()).spawn(move || {
         if let Some(p) = prioridad_de_audio() { e.prioridad.store(p, Relaxed); }
-        sonar_en(&e, &salida, (hz, bits), &mut lector, &compartido, &p, &q);
+        sonar_en(&e, &salida, (hz, bits), &mut lector, &compartido, &p, &q, &|| { let _ = avisa.send(()); });
     }).map_err(|x| ErrorMotor::fatal("USB_SIN_HILO", x.to_string()))?;
-    Ok((Box::new(FlujoUsb { exclusivo: e2, cortes_antes, parar, quieto, hilo: Some(hilo) }), info))
+    Ok((Box::new(FlujoUsb { exclusivo: e2, cortes_antes, parar, quieto, callado: Some(callado) }), info))
 }
 
 /// En cuántos bits va un formato de Core. None = no se manda así por USB
 fn bits_de(formato: i32) -> Option<u8> { match formato { codigos::FORMATO_I16 => Some(16), codigos::FORMATO_I24 => Some(24), codigos::FORMATO_I32 => Some(32), _ => None } }
 
-/// Lo que hace el hilo del flujo: toma el turno, deja el DAC en su frecuencia y manda la música hasta que le pidan parar
-fn sonar_en(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), lector: &mut Lector, compartido: &Compartido, parar: &AtomicBool, quieto: &AtomicBool) {
+/// Alguien quiere el turno, mientras viva esto
+struct Espera<'a>(&'a AtomicU32);
+impl<'a> Espera<'a> { fn nueva(n: &'a AtomicU32) -> Self { n.fetch_add(1, Relaxed); Self(n) } }
+impl Drop for Espera<'_> { fn drop(&mut self) { self.0.fetch_sub(1, Relaxed); } }
+
+/// Lo que hace el hilo del flujo: toma el turno, deja el DAC en su frecuencia y manda la música hasta que le pidan parar. `callado`: se llama cuando ya no suena nada
+/// suyo; después se queda de guardia, por si viene otra canción
+#[allow(clippy::too_many_arguments)]
+fn sonar_en(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), lector: &mut Lector, compartido: &Compartido, parar: &AtomicBool, quieto: &AtomicBool, callado: &dyn Fn()) {
+    let espera = Espera::nueva(&e.esperan);
     let _uno = e.uno.lock().unwrap_or_else(|x| x.into_inner());
+    drop(espera);
     if parar.load(Relaxed) || !e.vivo.load(Relaxed) { return; }
-    // Entra desde el silencio
-    lector.callar();
     let falla = |tipo: u64| { compartido.metricas.errores_salida.fetch_add(1, Relaxed); compartido.error_backend.store(tipo, Relaxed); };
     // Otro flujo pudo cambiarla antes de que este empezara. Con el turno ya no suena nadie más: se pone otra vez, y si no se puede, se dice.
     // 2 = la app vuelve a abrir la salida
     if let Err(m) = e.poner(hz, bits) { log::warn!("El DAC no volvió a {hz} Hz: {m}"); return falla(2); }
-    if let Err(Perdido(motivo)) = bombear(e, salida, (hz, bits), e.puerto.flujo(&salida.extremo).as_mut(), lector, compartido, parar, quieto) {
-        log::warn!("El DAC USB se perdió: {motivo}");
-        e.perdido.store(true, Relaxed);
-        // 1 = desconectado
-        falla(1);
+    let mut seguidas = 0;
+    loop {
+        // Entra desde el silencio
+        lector.callar();
+        let heredado = e.heredado.lock().unwrap_or_else(|x| x.into_inner()).take().filter(|h| (h.hz, h.bits) == (hz, bits));
+        let (mut iso, ya) = heredado.map_or_else(|| (e.puerto.flujo(&salida.extremo), 0), |h| (h.iso, h.en_camino));
+        let asentar = if e.cambiado.swap(false, Relaxed) { (ASENTAR_MS / ENVIO_MS) as usize } else { 0 };
+        let inicio = Instant::now();
+        let motivo = match bombear(e, salida, (hz, bits), iso.as_mut(), (ya, asentar), lector, compartido, parar, quieto) {
+            Ok(en_camino) => {
+                callado();
+                if let Some(en_camino) = guardia(e, salida, hz, iso.as_mut(), en_camino, quieto) {
+                    *e.heredado.lock().unwrap_or_else(|x| x.into_inner()) = Some(Heredado { iso, en_camino, hz, bits });
+                }
+                return;
+            }
+            Err(Perdido(m)) => m,
+        };
+        drop(iso);
+        log::warn!("El DAC USB no aceptó un envío: {motivo}");
+        *e.motivo.lock().unwrap_or_else(|x| x.into_inner()) = motivo;
+        if inicio.elapsed() > Duration::from_secs(5) { seguidas = 0; }
+        // Sigue conectado: puede ser que el alterno ya no esté puesto, o un tropiezo. Se pone todo otra vez y se sigue donde iba
+        let mut listo = false;
+        while !listo && seguidas < REINTENTOS && e.vivo.load(Relaxed) && e.puerto.sigue() {
+            seguidas += 1;
+            // Ya se quería parar: no hay nada que seguir, pero la próxima lo pone todo otra vez
+            if parar.load(Relaxed) { e.hz.store(0, Relaxed); return; }
+            std::thread::sleep(DESCANSO * 2 * seguidas);
+            e.hz.store(0, Relaxed);
+            listo = e.poner(hz, bits).map_err(|m| *e.motivo.lock().unwrap_or_else(|x| x.into_inner()) = m).is_ok();
+        }
+        if !listo {
+            if !e.vivo.load(Relaxed) { return; }
+            e.perdido.store(true, Relaxed);
+            // 1 = desconectado
+            return falla(1);
+        }
+        e.recuperados.fetch_add(1, Relaxed);
     }
+}
+
+/// Entre canciones: silencio, para que el DAC no se quede sin nada de golpe. Hasta que alguien pida el turno: devuelve cuántos envíos quedan en camino, que hereda.
+/// None = se acabó sin que nadie siguiera
+fn guardia(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, mut en_camino: usize, quieto: &AtomicBool) -> Option<usize> {
+    // Tras una pausa larga ya no recibía nada
+    if quieto.load(Relaxed) { return None; }
+    let por_segundo = e.por_segundo.load(Relaxed);
+    let mut ritmo = Ritmo::nuevo(hz, por_segundo);
+    let mut largos = vec![0u32; (por_segundo * ENVIO_MS / 1000).max(1) as usize];
+    let ceros = vec![0u8; largos.len() * ritmo.mayor() as usize * 2 * salida.bytes_por_muestra as usize];
+    let ini = Instant::now();
+    while ini.elapsed() < GUARDIA && e.vivo.load(Relaxed) {
+        if e.esperan.load(Relaxed) > 0 { return Some(en_camino); }
+        while en_camino < EN_CAMINO_CALLADO {
+            for l in &mut largos { *l = ritmo.siguiente() * 2 * salida.bytes_por_muestra as u32; }
+            // Aquí no sonaba nada: si falla, lo ve la canción que siga, que vuelve a poner el DAC
+            if iso.enviar(&largos, &ceros[..largos.iter().sum::<u32>() as usize]).is_err() { e.hz.store(0, Relaxed); return None; }
+            en_camino += 1;
+        }
+        match iso.esperar(50) { Ok(Some(_)) => en_camino -= 1, Ok(None) => {} Err(_) => { e.hz.store(0, Relaxed); return None; } }
+    }
+    None
 }
 
 /// Como la de las pistas de audio de Android. Devuelve la que quedó: el sistema puede no darla
@@ -558,8 +696,9 @@ fn ensanchar(de_3: &[u8], de_4: &mut [u8]) {
     for (m, d) in de_3.chunks_exact(3).zip(de_4.chunks_exact_mut(4)) { d.copy_from_slice(&[0, m[0], m[1], m[2]]); }
 }
 
+/// `ya`: los envíos de silencio que heredó en camino. `asentar`: los de silencio que van antes que la música. Al parar devuelve cuántos quedan en camino, todos de silencio
 #[allow(clippy::too_many_arguments)]
-fn bombear(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), iso: &mut dyn Isocrono, lector: &mut Lector, compartido: &Compartido, parar: &AtomicBool, quieto: &AtomicBool) -> Result<(), Perdido> {
+fn bombear(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), iso: &mut dyn Isocrono, (ya, mut asentar): (usize, usize), lector: &mut Lector, compartido: &Compartido, parar: &AtomicBool, quieto: &AtomicBool) -> Result<usize, Perdido> {
     let por_segundo = e.por_segundo.load(Relaxed);
     let por_envio = (por_segundo * ENVIO_MS / 1000).max(1) as usize;
     let mut ritmo = Ritmo::nuevo(hz, por_segundo);
@@ -570,12 +709,16 @@ fn bombear(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), iso: &mut dyn 
     let mayor = por_envio * ritmo.mayor() as usize * 2;
     let mut datos = vec![0i32; mayor];
     let mut anchos = vec![0u8; if bits == 24 && ancho == 4 { mayor * 4 } else { 0 }];
-    let (mut en_camino, mut callados) = (0, 0);
+    let (mut en_camino, mut callados) = (ya, 0);
     // Los últimos envíos que fueron puro silencio
-    let mut en_silencio = 0;
+    let mut en_silencio = ya;
+    // Al parar: lo último que suena
+    let mut despedida = None::<Despedida>;
     // Cuándo salió el último envío, y para cuántos ms había en camino con él
     let mut ultimo = None::<(Instant, u32)>;
     let mut testigo = Testigo::nuevo();
+    // Si el DAC deja de aceptar, lo que iba en camino no llegó: que no se dé por entregado
+    let perdidos = |en_camino: usize| { e.fallidos.fetch_add((en_camino * por_envio) as u64, Relaxed); };
     loop {
         let termina = parar.load(Relaxed) || !e.vivo.load(Relaxed);
         let descansa = quieto.load(Relaxed);
@@ -585,7 +728,10 @@ fn bombear(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), iso: &mut dyn 
             std::thread::sleep(Duration::from_millis(20));
             continue;
         }
-        while en_camino < (if en_silencio > 0 { EN_CAMINO_CALLADO } else { EN_CAMINO }) && !termina && !descansa {
+        if termina && despedida.is_none() { despedida = Some(Despedida::nueva(lector, compartido, !descansa && asentar == 0, (hz * DESPEDIDA_MS / 1000) as usize)); }
+        // Parando, la despedida y el silencio van detrás de lo que ya iba, aunque el camino esté lleno
+        let tope = |en_silencio: usize| if termina { EN_CAMINO + EN_CAMINO_CALLADO } else if en_silencio > 0 { EN_CAMINO_CALLADO } else { EN_CAMINO };
+        while en_camino < tope(en_silencio) && !descansa && !(termina && en_silencio >= EN_CAMINO_CALLADO) {
             let mut muestras = 0;
             for l in &mut largos { let n = ritmo.siguiente() as usize * 2; muestras += n; *l = (n * ancho) as u32; }
             let suyos = muestras * if bits == 24 { 3 } else { ancho };
@@ -594,9 +740,14 @@ fn bombear(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), iso: &mut dyn 
             // SAFETY: `datos` tiene sitio para `muestras` de hasta 4 bytes, alineado a 4
             let roto = unsafe {
                 let destino = datos.as_mut_ptr().cast::<u8>();
-                crate::salida::callback_protegido(destino, suyos, || llenar_crudo(destino, muestras, formato, Some((&mut *lector, compartido))))
+                crate::salida::callback_protegido(destino, suyos, || match despedida.as_mut() {
+                    Some(d) => d.llenar_crudo(destino, muestras, formato, lector),
+                    None if asentar > 0 => llenar_crudo(destino, muestras, formato, None),
+                    None => llenar_crudo(destino, muestras, formato, Some((&mut *lector, compartido))),
+                })
             };
             if roto { compartido.metricas.errores_salida.fetch_add(1, Relaxed); compartido.error_backend.store(crate::salida::ERROR_BACKEND_PANICO, Relaxed); }
+            asentar = asentar.saturating_sub(1);
             // SAFETY: los `suyos` bytes caben en `datos`, y cualquier i32 se puede leer como bytes
             let bytes = unsafe { std::slice::from_raw_parts(datos.as_ptr().cast::<u8>(), suyos) };
             // Antes de mandar: lo que se trabe ahí dentro también cuenta
@@ -605,7 +756,7 @@ fn bombear(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), iso: &mut dyn 
             let salen = if anchos.is_empty() { bytes } else { &anchos[..muestras * 4] };
             // Se miran los mismos bytes que se mandan: después de esto Nepantla ya no los toca
             let (iguales, distintas) = if roto { (0, 0) } else { lector.comprobar(salen, ancho) };
-            iso.enviar(&largos, salen)?;
+            iso.enviar(&largos, salen).inspect_err(|_| perdidos(en_camino))?;
             e.iguales.fetch_add(iguales, Relaxed);
             e.distintas.fetch_add(distintas, Relaxed);
             en_camino += 1;
@@ -620,16 +771,16 @@ fn bombear(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), iso: &mut dyn 
             }
             testigo.pasar();
         }
-        // La música que ya va en camino termina de sonar. El silencio que quede detrás se cancela: retrasaría la canción que sigue
-        if termina && en_camino <= en_silencio { return Ok(()); }
-        match iso.esperar(200)? {
+        // La música que ya va en camino termina de sonar, y detrás va silencio. Lo que quede de él lo hereda la canción que sigue
+        if termina && en_camino <= en_silencio { return Ok(en_camino); }
+        match iso.esperar(200).inspect_err(|_| perdidos(en_camino))? {
             Some(fallidos) => {
                 en_camino -= 1;
                 callados = 0;
                 e.enviados.fetch_add(por_envio as u64, Relaxed);
                 e.fallidos.fetch_add(fallidos as u64, Relaxed);
             }
-            None => { callados += 1; if callados >= 5 { return Err(Perdido("lleva 1 s sin recibir nada".into())); } }
+            None => { callados += 1; if callados >= 5 { perdidos(en_camino); return Err(Perdido("lleva 1 s sin recibir nada".into())); } }
         }
     }
 }
