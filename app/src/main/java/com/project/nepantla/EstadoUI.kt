@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
@@ -8,6 +9,11 @@ import androidx.compose.runtime.setValue
 object EstadoUI {
     // true mientras se eligen varias canciones. Al cambiar de pestaña se pone en false, y Biblioteca deja de elegir
     var seleccionActiva by mutableStateOf(false)
+
+    // El panel de lo elegido (DesdeAbajo): cuántos hay, si enseña sus opciones y cuánto mide, en pixeles
+    var panelesAbiertos by mutableIntStateOf(0)
+    var panelExpandido by mutableStateOf(true)
+    var altoDelPanel by mutableIntStateOf(0)
 
     // Íconos de la barra de notificaciones que pide la pantalla actual
     // (true = claros, false = oscuros, null = los del tema)

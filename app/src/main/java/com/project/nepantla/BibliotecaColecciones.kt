@@ -259,7 +259,7 @@ fun VistaListas(
     }
 }
 
-// La barra de las listas elegidas y lo que abre. La pone Biblioteca encima de todo, como la de las canciones
+// El panel de las listas elegidas y lo que abre. Lo pone Biblioteca encima de todo, como el de las canciones
 @Composable
 internal fun BoxScope.ListasElegidas(elegidas: Set<String>, onElegidas: (Set<String>) -> Unit, porId: Map<Long, Cancion>, colecciones: Colecciones, acciones: AccionesReproductor) {
     val context = LocalContext.current
@@ -269,15 +269,10 @@ internal fun BoxScope.ListasElegidas(elegidas: Set<String>, onElegidas: (Set<Str
         val veces = Historial.veces(context)
         return elegidas.flatMap { cancionesDeLista(it, porId, colecciones, veces) }.distinctBy { it.id }
     }
-        androidx.compose.animation.AnimatedVisibility(
-            visible = elegidas.isNotEmpty(),
-            enter = androidx.compose.animation.slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { -it } + androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter)
-        ) {
+        DesdeAbajo(elegidas.isNotEmpty()) {
             val propias = elegidas.filter { !it.startsWith(PREFIJO_AUTO) }
             val ecualizar = LocalEcualizar.current
-            BarraDeListas(
+            PanelListas(
                 cantidad = elegidas.size,
                 onSalir = { onElegidas(emptySet()) },
                 onSeleccionarTodo = { onElegidas((listasFijas(colecciones.formaDePuntuar) + colecciones.listas.keys).toSet()) },

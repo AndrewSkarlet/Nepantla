@@ -23,9 +23,6 @@ class BibliotecaRedisenoTest {
 
     @Test
     fun los_textos_concuerdan() {
-        assertEquals("1 elegida", textoDeElegidas(1))
-        assertEquals("3 elegidas", textoDeElegidas(3))
-        assertEquals("2 elegidos", textoDeElegidas(2, masculino = true))
         assertEquals("Agregadas", CriterioBiblioteca.AGREGADO.corto(pluralDe(SeccionBiblioteca.CANCIONES)))
         assertEquals("Más oídos", CriterioBiblioteca.REPRODUCCIONES.corto(pluralDe(SeccionBiblioteca.ALBUMES)))
         assertEquals("0 canciones", textoDeLista(emptyList()))

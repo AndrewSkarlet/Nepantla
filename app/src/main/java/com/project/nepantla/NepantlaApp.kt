@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -269,7 +270,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 .fillMaxSize()
         ) {
             CompositionLocalProvider(
-                LocalEspacioInferior provides espacioInferior,
+                LocalEspacioInferior provides if (EstadoUI.panelesAbiertos > 0) with(densidad) { EstadoUI.altoDelPanel.toDp() } + 12.dp else espacioInferior,
                 LocalEcualizar provides remember { { d: DestinoEq -> ecualizando = d } },
                 LocalCompartirLetra provides remember { { c: Cancion -> compartiendoLetra = c } },
                 // Desde el menú de una canción fuera de Biblioteca: cambia de pestaña y abre el álbum
@@ -290,6 +291,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 modifier = Modifier
                     .fillMaxSize()
                     .hazeSource(estadoDesenfoque)
+                    .nestedScroll(PLEGAR_PANEL)
             ) { p ->
                 Box(Modifier.fillMaxSize()) {
                     when (p) {
@@ -317,9 +319,9 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
             }
 
-            // Con el reproductor principal abierto, el mini y las pestañas se esconden: quedan tapados por completo y
+            // Con varias canciones elegidas, su panel toma este lugar. Con el reproductor principal abierto, el mini y las pestañas se esconden: quedan tapados por completo y
             // así no se calcula el blur del vidrio (Haze) detrás de él
-            val ocultarBarras = (reproductorAbierto && estado.titulo != null) || EstadoUI.estacionAbierta != null
+            val ocultarBarras = EstadoUI.panelesAbiertos > 0 || (reproductorAbierto && estado.titulo != null) || EstadoUI.estacionAbierta != null
             val elMini: @Composable (Modifier) -> Unit = { m ->
                 if (radio.enMini) MiniReproductorRadio(radio, m, estadoDesenfoque, enMuelle) { EstadoUI.estacionAbierta = it }
                 else MiniReproductor(
