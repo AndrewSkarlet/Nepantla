@@ -168,7 +168,7 @@ fun VistaCanciones(
             }
         }
         if (lista.isEmpty()) {
-            MensajeSuave(vacio)
+            MensajeSuave(vacio, AJOLOTE_DORMIDO)
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(top = 4.dp, bottom = EspacioFinal),
@@ -492,7 +492,7 @@ fun VistaDeLista(
             titulo = tituloDeLista(clave),
             lista = pistas,
             vacio = when (clave) {
-                LISTA_FAVORITAS -> "Toca dos veces una portada en el reproductor para marcarla como favorita"
+                LISTA_FAVORITAS -> if (colecciones.formaDePuntuar == FormaDePuntuar.ESTRELLAS) "Aquí van las canciones con 5 estrellas" else "Toca dos veces una portada en el reproductor para marcarla como favorita"
                 LISTA_PREFERENTES -> "Aquí van las canciones con 4 estrellas"
                 LISTA_MAS_ESCUCHADAS -> "Aquí aparecerá lo que más escuches"
                 else -> if (armada != null) "Se arma sola con lo que escuchas y con el análisis de tu música" else "Mantén presionada cualquier canción en Biblioteca para agregarla a esta lista"

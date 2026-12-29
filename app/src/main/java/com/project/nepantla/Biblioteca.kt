@@ -873,7 +873,7 @@ fun VistaPrincipalBiblioteca(
                         }
                         // Debajo de la búsqueda y las píldoras, que flotan encima
                         if (sinResultados) Box(Modifier.fillMaxSize().rellenoSuperiorVariable { espacioSuperior() }) {
-                            MensajeSuave("Nada coincide con los filtros. Cámbialos en «Ordenar y filtrar», arriba.")
+                            MensajeSuave("Nada coincide con los filtros. Cámbialos en «Ordenar y filtrar», arriba.", AJOLOTE_DETECTIVE)
                         }
                     }
 

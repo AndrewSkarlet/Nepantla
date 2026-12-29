@@ -6,7 +6,7 @@ source "$(dirname "$0")/apoyo-capturas.sh"
 # «Fin de la canción» con la pantalla apagada: ahí la pantalla suelta su control del reproductor, y nunca pausaba
 abrir_con ninguno false
 tocar "Biblioteca" && tocar "Canciones" && tocar "Canción número 1" && adb shell input tap 400 1995 && sleep 4 && captura "temporizador-1-reproductor"
-if tocar "Más opciones" && tocar "Temporizador" && tocar "Fin de la canción"; then
+if tocar "Más opciones" && tocar "Temporizador" && tocar "Al terminar la canción"; then
   captura "temporizador-2-puesto"; adb shell input keyevent KEYCODE_SLEEP
   echo "Al apagar la pantalla:"; sesion
   sleep 60; echo "Al minuto:"; sesion

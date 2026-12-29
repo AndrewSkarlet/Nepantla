@@ -322,7 +322,7 @@ fun ResultadosBusqueda(
     }
     val estaciones = remember(resultado.consulta, Radio.estaciones) { buscarEstaciones(Radio.estaciones, resultado.consulta) }
     if (resultado.vacio && estaciones.isEmpty()) {
-        MensajeSuave("Sin resultados para \"${resultado.consulta}\"")
+        MensajeSuave("Sin resultados para \"${resultado.consulta}\"", AJOLOTE_DETECTIVE)
         return
     }
     val rArtistas = resultado.artistas
@@ -481,13 +481,14 @@ private fun IndicadorDeCarga() {
 }
 
 @Composable
-internal fun MensajeSuave(texto: String) {
-    Box(
-        contentAlignment = Alignment.TopCenter,
+internal fun MensajeSuave(texto: String, dibujo: DibujoPixel? = null) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
         modifier = Modifier
             .fillMaxSize()
             .padding(top = 48.dp, start = 32.dp, end = 32.dp)
     ) {
+        if (dibujo != null && PreferenciasVisuales.ajolote) Dibujo(dibujo, Modifier.width(144.dp))
         Text(
             texto,
             style = MaterialTheme.typography.bodyLarge,

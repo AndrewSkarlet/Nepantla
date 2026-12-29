@@ -203,12 +203,15 @@ fun MensajeVacio() {
             .padding(32.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = if (LocalCargandoBiblioteca.current) "Leyendo tu biblioteca…"
-            else "No encontré música, o falta el permiso para leerla.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        val leyendo = LocalCargandoBiblioteca.current
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (PreferenciasVisuales.ajolote) Dibujo(if (leyendo) AJOLOTE_TRABAJA else AJOLOTE_DORMIDO, Modifier.width(144.dp))
+            Text(if (leyendo) "Leyendo tu biblioteca…" else "Aún no hay música", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            if (!leyendo) Text(
+                "No encontré música, o falta el permiso para leerla. Copia canciones a tu teléfono, o escoge una carpeta en Ajustes, Biblioteca.",
+                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
+            )
+        }
     }
 }
 

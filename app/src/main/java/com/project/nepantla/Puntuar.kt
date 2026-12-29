@@ -53,7 +53,7 @@ const val ESTRELLAS_DE_PREFERENTE = 4
 @Composable
 private fun BotonDePuntuar(@DrawableRes icono: Int, descripcion: String, puesto: Boolean, volteado: Boolean = false, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val tinta by animateColorAsState(if (puesto) c.primary else c.onSurfaceVariant.copy(alpha = 0.6f), label = "tintaPuntuar")
+    val tinta by animateColorAsState(if (puesto) c.primary else c.onSurface.copy(alpha = 0.7f), label = "tintaPuntuar")
     val escala by animateFloatAsState(if (puesto) 1.08f else 1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium), label = "escalaPuntuar")
     Box(
         Modifier.size(width = 32.dp, height = 36.dp)
