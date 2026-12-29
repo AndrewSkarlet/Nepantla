@@ -67,7 +67,7 @@ internal fun sobreTarjeta(c: ColorScheme): Color = if (c.onSurface.luminance() >
 // Una opción sin elegir que no va en una tarjeta, sino en el fondo de la pantalla
 internal fun sobreFondo(c: ColorScheme): Color = if (c.onSurface.luminance() > 0.5f) c.onSurface.copy(alpha = VELO_DE_NOCHE) else c.surfaceContainerHigh
 
-private const val VELO_DE_NOCHE = 0.13f
+private const val VELO_DE_NOCHE = 0.14f
 
 // Forma de una tarjeta dentro de un grupo: exteriores 24 dp, interiores 4 dp, o lo que diga el tema
 fun formaEnGrupo(i: Int, total: Int, exterior: Dp = esquina(24), interior: Dp = esquina(4)): RoundedCornerShape {

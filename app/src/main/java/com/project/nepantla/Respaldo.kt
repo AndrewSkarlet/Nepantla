@@ -88,7 +88,8 @@ val AJUSTES_FUERA: Map<String, String> = mapOf(
     "nepantla_red/*" to "la llave de los teléfonos emparejados no sale del teléfono",
     "nepantla_depuracion/*" to "diagnóstico",
     "nepantla_consumo/*" to "diagnóstico",
-    "nepantla_privacidad/*" to "los nombres Bluetooth que se quitan de los informes"
+    "nepantla_privacidad/*" to "los nombres Bluetooth que se quitan de los informes",
+    "nepantla_widget/*" to "lo último que sonó en este teléfono: solo es para dibujar el widget"
 )
 
 internal const val COLECCIONES_NEP = "nepantla_colecciones"

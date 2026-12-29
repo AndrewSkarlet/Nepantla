@@ -75,7 +75,7 @@ class RespaldoTest {
         val constantes = fuentes.flatMap { f -> Regex("""const val (\w+)(?::\s*String)? = "([^"]+)"""").findAll(f.readText()).map { it.groupValues[1] to it.groupValues[2] } }.groupBy({ it.first }) { it.second }
         val conocidas = AJUSTES_NEP.values.flatMap { it.keys } + AJUSTES_FUERA.keys.map { it.substringAfter('/') }
         // Los archivos que se quedan fuera enteros, y el que no guarda ajustes
-        val fuera = setOf("PiezasAndroid.kt", "Depuracion.kt", "MedidorConsumo.kt", "InformesComunes.kt", "RespaldoAndroid.kt", "RespaldoAutomatico.kt")
+        val fuera = setOf("PiezasAndroid.kt", "Depuracion.kt", "MedidorConsumo.kt", "InformesComunes.kt", "RespaldoAndroid.kt", "RespaldoAutomatico.kt", "WidgetNepantla.kt")
         var vistas = 0
         for (f in fuentes) if (f.name !in fuera && "SharedPreferences" in f.readText())
             for (m in Regex("""\.put(?:String|StringSet|Boolean|Int|Float|Long)\(\s*("([^"$]+)|[A-Z_]+\b)""").findAll(f.readText())) {

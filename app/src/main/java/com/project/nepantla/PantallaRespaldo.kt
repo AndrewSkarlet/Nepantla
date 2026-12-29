@@ -65,7 +65,7 @@ internal fun AjustesRespaldo() {
     Column(Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BotonGrande("Guardar un respaldo", habilitado = ocupado == null) { guardar.launch("Nepantla ${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}$EXTENSION_NEP") }
         // Ninguna app de archivos conoce el tipo de un .nep
-        BotonTonal("Restaurar uno", habilitado = ocupado == null) { elegir.launch(arrayOf("*/*")) }
+        BotonTonal("Restaurar un respaldo", habilitado = ocupado == null) { elegir.launch(arrayOf("*/*")) }
     }
     RespaldoSolo()
     if (antes != null) SeccionDeFilas("Por si te arrepientes") {
