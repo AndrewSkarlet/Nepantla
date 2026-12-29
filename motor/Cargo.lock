@@ -350,7 +350,7 @@ source = "git+https://github.com/AndrewSkarlet/Nepantla-Cuiclatl?rev=6571fee1030
 
 [[package]]
 name = "nepantla_motor"
-version = "0.43.1"
+version = "0.43.0"
 dependencies = [
  "android_logger",
  "ape-decoder",

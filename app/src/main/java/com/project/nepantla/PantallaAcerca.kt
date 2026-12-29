@@ -95,11 +95,6 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
-    "Nepantla 0.31.1 Beta" to listOf(
-        "Al salir de BitPerfect en un teléfono con MediaTek, con Shizuku: comprueba con un silencio si el DAC volvió a funcionar y, si no, lo intenta hasta tres veces antes de pedir que lo reconectes."
-    ),
-    "Interfaz 0.36.1" to listOf("En Nepantla Depuración puedes guardar un reporte del audio USB para el fabricante del teléfono."),
-    "Motor 0.43.1" to listOf("Al soltar el DAC, si no se queda en reposo, lo dice."),
     "Interfaz 0.36.0" to listOf(
         "Inicio: al deslizar las tarjetas de arriba, una se encoge mientras la otra crece, y el botón se queda en su lugar.",
         "La fila del reproductor sube y baja con la misma portada, sin cambiar de color ni cargarla otra vez.",

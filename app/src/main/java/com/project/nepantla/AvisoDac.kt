@@ -4,28 +4,20 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioTrack
 import android.os.Build
 import android.os.IBinder
-import android.util.Log
 import androidx.annotation.Keep
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import rikka.shizuku.Shizuku
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
 // ---------- Decirle a Android que el DAC se fue y volvió ----------
@@ -33,9 +25,6 @@ import kotlin.system.exitProcess
 // En los teléfonos con MediaTek, el DAC devuelto se queda mudo hasta que Android lo vuelve a ver conectarse (docs/ESTADO-usb.md). Ese aviso
 // pide un permiso que tiene adb y no una app: lo da Shizuku, si la persona lo instaló, lo inició y dejó que Nepantla lo use. Sin él, se
 // reconecta el cable, como siempre.
-//
-// La app tampoco puede ver si después suena. Lo más cerca: mandarle al DAC un silencio, como cualquier app, y leer con Shizuku si el camino de
-// MediaTek volvió a quejarse (ResultadoSonda). La secuencia es la que pidió probar Andrew el 29 de diciembre de 2026.
 
 enum class EstadoShizuku(val texto: String) {
     APAGADO("Con Shizuku iniciado, Nepantla puede avisarle a Android y no hay que tocar el cable. Sin él, se reconecta el DAC"),
@@ -80,41 +69,15 @@ object AvisoDac {
 
     fun pedirPermiso() { runCatching { Shizuku.requestPermission(0) } }
 
-    // Lo último que juntó para el reporte del teléfono; null = nunca se intentó
-    @Volatile var ultimosDatos: String? = null
-        private set
-
-    // Tarda, hasta unos 10 s: fuera del hilo principal. `provocar`: prueba de Depuración (ESPERAS_DE_PRUEBA)
-    fun avisar(app: Context, nombre: String, ruta: String, provocar: Boolean = false): ResultadoAviso {
+    // null = Android volvió a ver el DAC. Que suene no se puede saber desde aquí. Tarda: fuera del hilo principal
+    fun avisar(app: Context, nombre: String, ruta: String): String? {
         // La forma de pedirlo es la de Android 13 en adelante; en otra no se ha probado
-        if (Build.VERSION.SDK_INT < 33) return ResultadoAviso("Hace falta Android 13 o más nuevo")
-        val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return ResultadoAviso("Android no dice qué hay conectado")
-        val pasos = ArrayList<String>()
-        fun anotar(texto: String) { pasos += texto; DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_AVISO", texto) }
+        if (Build.VERSION.SDK_INT < 33) return "Hace falta Android 13 o más nuevo"
+        val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return "Android no dice qué hay conectado"
         // La dirección cambia al reconectar: se lee cada vez
         fun ahora() = delDac(audio.getDevices(AudioManager.GET_DEVICES_ALL).mapNotNull(::extremoDe), nombre)
-        val r = conShizuku(app) { s ->
-            val sonda = { sondear(s, audio, nombre) }
-            if (provocar) anotar("Antes de avisar: ${sonda().texto}")
-            intentarAviso(if (provocar) ESPERAS_DE_PRUEBA else ESPERAS_AVISO, { espera ->
-                val extremos = ahora()
-                val salida = extremos.firstOrNull { !it.graba }
-                if (salida == null) "Android no tiene ese DAC como salida"
-                else s.avisar(extremos.map { it.tipo }.toIntArray(), extremos.map { it.direccion }.toTypedArray(), extremos.map { it.nombre }.toTypedArray(), ruta, espera)
-                    ?: if (esperarA(2_000) { salida in ahora() }) null else "Android no volvió a ver el DAC"
-            }, sonda, ::anotar).also {
-                runCatching { ultimosDatos = (pasos + "" + s.datos()).joinToString("\n") }
-            }
-        }
-        return r.getOrElse { ResultadoAviso(it.message ?: "Shizuku falló") }
-    }
-
-    // Para el reporte, sin tocar el DAC. null = no se pudo leer. Fuera del hilo principal
-    fun leerDatos(app: Context): String? = ultimosDatos ?: if (listo()) conShizuku(app) { it.datos() }.getOrNull() else null
-
-    private class SinShizuku(que: String) : Exception(que)
-
-    private fun <T> conShizuku(app: Context, hacer: (IAvisoDac) -> T): Result<T> {
+        val extremos = ahora()
+        val salida = extremos.firstOrNull { !it.graba } ?: return "Android no tiene ese DAC como salida"
         val args = Shizuku.UserServiceArgs(ComponentName(app.packageName, ServicioAvisoDac::class.java.name))
             .daemon(false).processNameSuffix("dac").debuggable(BuildConfig.DEBUG).version(BuildConfig.VERSION_CODE)
         val llego = CountDownLatch(1)
@@ -123,116 +86,28 @@ object AvisoDac {
             override fun onServiceConnected(n: ComponentName?, b: IBinder?) { servicio.set(b?.let { IAvisoDac.Stub.asInterface(it) }); llego.countDown() }
             override fun onServiceDisconnected(n: ComponentName?) {}
         }
-        return try {
+        try {
             Shizuku.bindUserService(args, conexion)
-            llego.await(10, TimeUnit.SECONDS)
-            servicio.get()?.let { Result.success(hacer(it)) } ?: Result.failure(SinShizuku("Shizuku no contestó"))
+            if (!llego.await(10, TimeUnit.SECONDS)) return "Shizuku no contestó"
+            val s = servicio.get() ?: return "Shizuku no contestó"
+            s.avisar(extremos.map { it.tipo }.toIntArray(), extremos.map { it.direccion }.toTypedArray(), extremos.map { it.nombre }.toTypedArray(), ruta)?.let { return it }
         } catch (e: Exception) {
-            Result.failure(SinShizuku("Shizuku falló (${e.javaClass.simpleName})"))
+            return "Shizuku falló (${e.javaClass.simpleName})"
         } finally {
             // Solo vive mientras hace falta
             runCatching { Shizuku.unbindUserService(args, conexion, true) }
         }
-    }
-
-    private fun esperarA(ms: Long, que: () -> Boolean): Boolean {
-        repeat((ms / 100).toInt()) { if (que()) return true; Thread.sleep(100) }
-        return que()
-    }
-
-    // Un silencio por el DAC, y qué dijo el teléfono mientras tanto
-    private fun sondear(s: IAvisoDac, audio: AudioManager, nombre: String): ResultadoSonda {
-        val marca = "sonda ${System.nanoTime()}"
-        s.marcar(marca)
-        val desvio = runCatching { silencioPorElDac(audio, nombre) }.getOrElse { "Android no dejó abrir la prueba (${it.javaClass.simpleName})" }
-        // El registro llega un poco después
-        Thread.sleep(200)
-        return leerSonda(s.registro().orEmpty(), marca, desvio)
-    }
-
-    // null = salió por el DAC. Por la bocina no diría nada: el camino que falla es el del USB
-    private fun silencioPorElDac(audio: AudioManager, nombre: String): String? {
-        val salida = delDac(audio.getDevices(AudioManager.GET_DEVICES_ALL).mapNotNull(::extremoDe), nombre).firstOrNull { !it.graba } ?: return "Android no tiene ese DAC como salida"
-        val dispositivo = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { extremoDe(it) == salida } ?: return "Android no tiene ese DAC como salida"
-        val hz = 48_000
-        val formato = AudioFormat.Builder().setSampleRate(hz).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build()
-        val pista = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setAudioFormat(formato).setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(hz, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT), hz * 4 / 5)).build()
-        try {
-            if (!pista.setPreferredDevice(dispositivo)) return "Android no dejó escoger el DAC"
-            pista.play()
-            // Con 100 ms no se sabe si dio tiempo de abrir la salida: van 400. Sin bloquear, por si la salida se quedó trabada
-            val silencio = ByteArray(hz * 4 / 50)
-            var por: AudioDeviceInfo? = null
-            repeat(20) {
-                pista.write(silencio, 0, silencio.size, AudioTrack.WRITE_NON_BLOCKING)
-                Thread.sleep(20)
-                por = pista.routedDevice ?: por
-            }
-            val fue = por ?: return "no se supo por dónde salió"
-            return if (extremoDe(fue)?.direccion == salida.direccion) null else "Android la mandó por otra salida"
-        } finally {
-            runCatching { pista.stop() }
-            pista.release()
+        repeat(20) {
+            if (salida in ahora()) return null
+            Thread.sleep(100)
         }
+        return "Android no volvió a ver el DAC"
     }
 
     private fun extremoDe(d: AudioDeviceInfo): ExtremoDac? {
         val tipo = tipoDeAndroid(d.type, d.isSource) ?: return null
         return if (Build.VERSION.SDK_INT < 28 || d.address.isEmpty()) null else ExtremoDac(tipo, d.address, d.productName?.toString().orEmpty(), d.isSource)
     }
-}
-
-// ---------- Qué se vio ----------
-
-// Lo que dijo el teléfono después de la sonda. Que no salga el error no prueba que suene: eso solo lo sabe quien escucha
-sealed interface ResultadoSonda {
-    val texto: String
-    data class ConError(val linea: String) : ResultadoSonda { override val texto get() = "la prueba en silencio dio error: $linea" }
-    // `lineas`: lo que sí dijo el camino de MediaTek. Con 0 quizá ni se usó
-    data class SinError(val lineas: Int, val ultima: String?) : ResultadoSonda {
-        override val texto get() = "la prueba en silencio no dio error" + if (ultima == null) " (el teléfono no anotó nada)" else " ($lineas líneas; la última: $ultima)"
-    }
-    data class NoSeSabe(val porQue: String) : ResultadoSonda { override val texto get() = "no se pudo comprobar: $porQue" }
-}
-
-private val ERROR_OFFLOAD = Regex("enable playback fail|errno 14\\b", RegexOption.IGNORE_CASE)
-
-// `desvio`: por qué el silencio no llegó al DAC; null = llegó. Sin la marca no se leyó lo que hacía falta, y callar no es que esté bien
-fun leerSonda(registro: String, marca: String, desvio: String?): ResultadoSonda {
-    val lineas = registro.lines()
-    val desde = lineas.indexOfLast { marca in it }
-    if (desde < 0) return ResultadoSonda.NoSeSabe("no se pudo leer el registro de Android")
-    val suyas = lineas.drop(desde + 1).filter { ETIQUETA_OFFLOAD in it }.map { it.substring(it.indexOf(ETIQUETA_OFFLOAD)).trim() }
-    suyas.firstOrNull { ERROR_OFFLOAD.containsMatchIn(it) }?.let { return ResultadoSonda.ConError(it) }
-    if (desvio != null) return ResultadoSonda.NoSeSabe(desvio)
-    return ResultadoSonda.SinError(suyas.size, suyas.lastOrNull())
-}
-
-// `queja`: null = Android volvió a ver el DAC, y la prueba no dio error si `comprobado`
-data class ResultadoAviso(val queja: String?, val comprobado: Boolean = false)
-
-// Cuánto se deja quitado el DAC en cada intento. Con unos 400 ms bastó una vez (visto en un Motorola)
-val ESPERAS_AVISO = listOf(600L, 1_000L, 1_500L)
-// Para ver si la app se da cuenta del fallo: casi sin espera la primera vez
-val ESPERAS_DE_PRUEBA = listOf(50L) + ESPERAS_AVISO
-
-// Solo se repite si se vio el error: sin poder comprobarlo, repetir encendería la bocina otra vez para nada
-fun intentarAviso(esperas: List<Long>, avisar: (Long) -> String?, sonda: () -> ResultadoSonda, anotar: (String) -> Unit): ResultadoAviso {
-    esperas.forEachIndexed { i, espera ->
-        val que = "Intento ${i + 1}, con $espera ms"
-        avisar(espera)?.let { anotar("$que: $it"); return ResultadoAviso(it) }
-        val r = sonda()
-        anotar("$que: ${r.texto}")
-        when (r) {
-            is ResultadoSonda.ConError -> Unit
-            is ResultadoSonda.SinError -> return ResultadoAviso(null, comprobado = true)
-            is ResultadoSonda.NoSeSabe -> return ResultadoAviso(null)
-        }
-    }
-    return ResultadoAviso("Android sigue sin poder usar el DAC después de ${esperas.size} intentos")
 }
 
 // Como lo tiene Android: el tipo es el número de dentro (AudioSystem), no el de AudioDeviceInfo
@@ -256,8 +131,8 @@ fun delDac(todos: List<ExtremoDac>, nombre: String): List<ExtremoDac> {
 fun tarjetaDe(direccion: String): String? = Regex("card=(\\d+)").find(direccion)?.groupValues?.get(1)
 
 // 0 = se fue, 1 = volvió. Lo que se haya quitado se intenta devolver siempre, salvo que el DAC ya no esté: Android creería que hay uno.
-// `espera`: lo que tiene el camino de MediaTek para cerrarse
-fun irseYVolver(extremos: List<ExtremoDac>, espera: Long, mandar: (ExtremoDac, Int) -> Unit, esperar: (Long) -> Unit, sigue: () -> Boolean): String? {
+// La espera es la que necesita el camino de MediaTek para cerrarse; con unos 0,4 s bastó (visto en un Motorola)
+fun irseYVolver(extremos: List<ExtremoDac>, mandar: (ExtremoDac, Int) -> Unit, esperar: (Long) -> Unit, sigue: () -> Boolean): String? {
     var queja: String? = null
     fun probar(e: ExtremoDac, estado: Int): Boolean = try { mandar(e, estado); true } catch (x: Exception) {
         val causa = (x as? InvocationTargetException)?.targetException ?: x
@@ -271,7 +146,7 @@ fun irseYVolver(extremos: List<ExtremoDac>, espera: Long, mandar: (ExtremoDac, I
         idos += e
         if (!probar(e, 0)) break
     }
-    esperar(espera)
+    esperar(600)
     if (!sigue()) return "El DAC se desconectó"
     idos.forEachIndexed { i, e ->
         if (i > 0) esperar(100)
@@ -279,12 +154,6 @@ fun irseYVolver(extremos: List<ExtremoDac>, espera: Long, mandar: (ExtremoDac, I
     }
     return queja
 }
-
-// La lista de Linux: « 1 [Audio          ]: USB-Audio - …»
-fun tarjetaEnLista(lista: String, numero: String): Boolean = Regex("^\\s*${Regex.escape(numero)}\\s+\\[", RegexOption.MULTILINE).containsMatchIn(lista)
-
-private const val ETIQUETA_OFFLOAD = "AudioUSBOffload"
-private const val ETIQUETA_MARCA = "NepantlaDac"
 
 // Shizuku lo corre en otro proceso, con la cuenta de adb. Solo sabe hacer esto. Lo que no es público de Android se busca por su nombre
 @Keep
@@ -294,60 +163,22 @@ class ServicioAvisoDac : IAvisoDac.Stub() {
     override fun destroy() { exitProcess(0) }
 
     @Synchronized
-    override fun avisar(tipos: IntArray, direcciones: Array<String>, nombres: Array<String>, ruta: String, espera: Long): String? = try {
+    override fun avisar(tipos: IntArray, direcciones: Array<String>, nombres: Array<String>, ruta: String): String? = try {
         val extremos = tipos.indices.map { ExtremoDac(tipos[it], direcciones[it], nombres[it], tipos[it] < 0) }
         val atributos = Class.forName("android.media.AudioDeviceAttributes")
         val nuevo = atributos.getConstructor(Int::class.javaPrimitiveType, String::class.java, String::class.java)
         val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "audio") as IBinder
         val audio = Class.forName("android.media.IAudioService\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, binder)
         val fijar = Class.forName("android.media.IAudioService").getMethod("setWiredDeviceConnectionState", atributos, Int::class.javaPrimitiveType, String::class.java)
-        // Linux tarda un poco en recuperar la tarjeta, y otro poco en tenerla lista. Si se puede ver la lista y no vuelve, avisar no serviría
-        val numero = extremos.firstOrNull()?.let { tarjetaDe(it.direccion) }
-        val tarjeta = numero?.let { File("/proc/asound/card$it") }
-        val esta = { numero == null || leerArchivo(TARJETAS)?.let { tarjetaEnLista(it, numero) } ?: tarjeta!!.exists() }
-        for (i in 0 until 20) { if (esta()) break; Thread.sleep(100) }
-        if (!esta() && leerArchivo(TARJETAS) != null) "Linux no recuperó el DAC"
-        else {
-            Thread.sleep(250)
-            // Las dos señas de que el DAC está. Lo que este proceso no alcance a ver no cuenta
-            val senas = listOfNotNull(tarjeta, File(ruta)).filter { it.exists() }
-            irseYVolver(extremos, espera, { e, estado -> fijar.invoke(audio, nuevo.newInstance(e.tipo, e.direccion, e.nombre), estado, "com.android.shell") }, Thread::sleep) { senas.all { it.exists() } }
-        }
+        // Las dos señas de que el DAC está. Lo que este proceso no alcance a ver no cuenta
+        val tarjeta = extremos.firstOrNull()?.let { tarjetaDe(it.direccion) }?.let { File("/proc/asound/card$it") }
+        // Linux tarda un poco en recuperar la tarjeta
+        for (i in 0 until 15) { if (tarjeta == null || tarjeta.exists()) break; Thread.sleep(100) }
+        val senas = listOfNotNull(tarjeta, File(ruta)).filter { it.exists() }
+        irseYVolver(extremos, { e, estado -> fijar.invoke(audio, nuevo.newInstance(e.tipo, e.direccion, e.nombre), estado, "com.android.shell") }, Thread::sleep) { senas.all { it.exists() } }
     } catch (e: ReflectiveOperationException) {
         "Este Android no tiene ese aviso (${e.javaClass.simpleName})"
     } catch (e: RuntimeException) {
         "Android no dejó dar el aviso (${e.javaClass.simpleName})"
-    }
-
-    @Volatile private var desde = ""
-
-    override fun marcar(marca: String) {
-        desde = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date(System.currentTimeMillis() - 100))
-        Log.i(ETIQUETA_MARCA, marca)
-    }
-
-    // Por hora y no por número de líneas: logcat las cuenta antes de escoger las etiquetas, y las de otras apps taparían el error
-    override fun registro(): String = correr("logcat", "-d", "-v", "threadtime", "-T", desde, "-s", ETIQUETA_OFFLOAD, ETIQUETA_MARCA)
-
-    // Solo lo del audio USB: el registro entero lleva cosas de otras apps
-    override fun datos(): String = listOf(
-        "Tarjetas de sonido" to leerArchivo(TARJETAS).orEmpty(),
-        "Propiedades" to correr("getprop").lines().filter { PROPIEDADES_USB.containsMatchIn(it) }.joinToString("\n"),
-        "Registro de Android" to correr("logcat", "-d", "-v", "threadtime", "-s", *ETIQUETAS_USB).lines().takeLast(200).joinToString("\n")
-    ).joinToString("\n\n") { (titulo, texto) -> "== $titulo ==\n${texto.trim().ifEmpty { "Nada, o no se pudo leer" }}" }
-
-    private fun leerArchivo(ruta: String): String? = runCatching { File(ruta).readText() }.getOrNull()
-
-    // Con tope: un programa que no termine dejaría la app esperando
-    private fun correr(vararg orden: String): String = runCatching {
-        val p = ProcessBuilder(*orden).redirectErrorStream(true).start()
-        thread(isDaemon = true) { if (!p.waitFor(4, TimeUnit.SECONDS)) p.destroyForcibly() }
-        p.inputStream.bufferedReader().use { it.readText() }
-    }.getOrDefault("")
-
-    private companion object {
-        const val TARJETAS = "/proc/asound/cards"
-        val PROPIEDADES_USB = Regex("usb.*offload|offload.*usb|audio.*offload", RegexOption.IGNORE_CASE)
-        val ETIQUETAS_USB = arrayOf(ETIQUETA_OFFLOAD, ETIQUETA_MARCA, "UsbAlsaManager", "UsbAlsaDevice", "UsbAlsaJackDetector")
     }
 }

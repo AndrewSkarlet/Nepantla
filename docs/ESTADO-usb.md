@@ -63,18 +63,12 @@ Leídos con el bloque 1:
 - **La salida para el Motorola** (interfaz 0.9.0, aprobada por Andrew el 26 dic 2026; **sin probar todavía desde Nepantla**): avisarle a Android que el DAC se fue y volvió, con
   `setWiredDeviceConnectionState`. El otro hilo lo hizo por adb, una vez y con el KT: el error 14 se quitó, y Andrew lo oyó sonar. Pide un permiso que tiene adb y no una app, así que
   va por Shizuku (`AvisoDac.kt`), y solo en teléfonos con MediaTek y Android 13 o más nuevo. Sin Shizuku, sin permiso o si falla, se sigue pidiendo reconectar.
-  - Orden: soltar el DAC, esperar a que Linux recupere la tarjeta, quitar la salida, 100 ms, quitar el micrófono, 600 ms (o más, si se repite), poner la salida, 100 ms, poner el micrófono. Solo con la salida no
+  - Orden: soltar el DAC, esperar a que Linux recupere la tarjeta, quitar la salida, 100 ms, quitar el micrófono, 600 ms, poner la salida, 100 ms, poner el micrófono. Solo con la salida no
     bastó en el KT. Por adb fueron unos 420 ms de espera; el mínimo no se midió.
   - Todo va en pausa: entre medias Android enciende la bocina cerca de medio segundo. No se reanuda sola.
   - El tipo, la dirección y el nombre se leen de Android cada vez. Con dos DAC conectados y sin saber cuál es, no se toca ninguno.
   - Si algo falla a la mitad, se intenta ponerlo de todos modos, salvo que el DAC ya no esté.
-  - **Comprobar y repetir** (app 0.31.1; Andrew pidió probarlo el 29 dic 2026; **sin probar en un teléfono**). Tras el aviso, Nepantla le manda al DAC 400 ms de silencio, como cualquier app, y lee con
-    Shizuku si `AudioUSBOffload` volvió a dar el error. Si lo dio, repite: 600, 1000 y 1500 ms. Si ni así, pide reconectar. Antes espera a que la tarjeta salga en `/proc/asound/cards`, y 250 ms más.
-    - El silencio tiene que ir al DAC: si Android lo manda por otro lado, o no se puede leer el registro (se busca una marca propia), dice que no se pudo comprobar, y no repite.
-    - Que no salga el error no prueba que suene: el texto de la app no dice más que eso.
-    - «Provocar el fallo al salir», en Depuración, mira antes de avisar y hace un primer intento con 50 ms. No se sabe si con eso falla. Lo que sí debe verse es el error de antes del aviso: si no sale, la sonda no sirve.
-    - «Guardar el reporte para el fabricante» junta el registro del audio USB, las tarjetas de sonido y las propiedades. No envía nada.
-    - Se sigue soltando el control al final. Al revés, Linux podría recuperar el DAC sin su salida (supuesto, sin medir).
+  - La app no puede ver el error 14: dice que Android volvió a ver el DAC, no que suena.
   - Falta: probarlo con los EarPods, y con un DAC sin micrófono, donde no se sabe si basta con la salida.
 - **En el G8 la causa es otra** (Qualcomm, LineageOS, con el KT; medido por adb el 26 dic 2026 con el motor 0.35.0): Android sí recupera el DAC y le manda la música, sin errores,
   pero el volumen propio del DAC se quedaba donde lo dejó Nepantla (52 de 100, unos −24 dB) hasta reconectarlo. Desde la 0.35.1 se leen su volumen y su silencio antes de tocarlos,
