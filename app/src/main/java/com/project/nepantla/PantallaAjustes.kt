@@ -137,7 +137,8 @@ internal enum class SeccionAjustes(
     REPORTAR("Reportar un problema", "Cuéntanos qué falló", R.drawable.ic_flag, null, padre = ACERCA),
     PRIVACIDAD("Política de privacidad", "Qué se guarda y qué sale de tu teléfono", R.drawable.ic_shield, null, padre = ACERCA),
     CODIGO("Código fuente", "Dónde descargar el código de las librerías", R.drawable.ic_code, null, padre = ACERCA),
-    LICENCIAS("Licencias", "Textos completos y autores", R.drawable.ic_check, null, padre = ACERCA);
+    LICENCIAS("Licencias", "Textos completos y autores", R.drawable.ic_check, null, padre = ACERCA),
+    TECNOLOGIAS("Tecnologías", "Lo que otras personas hicieron y Nepantla usa", R.drawable.ic_vinyl, null, padre = ACERCA);
 
     // Cuántas páginas hay por encima: decide hacia qué lado se desliza
     val nivel: Int get() = if (padre == null) 1 else 1 + padre.nivel
@@ -226,6 +227,7 @@ fun PantallaAjustes(
                     SeccionAjustes.PRIVACIDAD -> AjustesPrivacidad()
                     SeccionAjustes.CODIGO -> AjustesCodigoFuente()
                     SeccionAjustes.LICENCIAS -> AjustesLicencias()
+                    SeccionAjustes.TECNOLOGIAS -> AjustesTecnologias()
                     SeccionAjustes.TEMAS -> AjustesTemas(pedidoDeTema)
                     SeccionAjustes.EXTENSIONES -> AjustesExtensiones()
                     SeccionAjustes.DEPURACION -> AjustesDepuracion { abierta = null }

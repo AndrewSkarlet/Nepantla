@@ -81,17 +81,14 @@ internal fun AjustesExtensiones() {
             Parrafo("Para quitarle un permiso o desinstalarla: Ajustes de Android › Aplicaciones.")
         }
     }
-    porAceptar?.let { e -> DialogoAceptarExtension(e, onCerrar = { porAceptar = null }) { Extensiones.aceptar(e); porAceptar = null } }
+    porAceptar?.let { e -> HojaAceptarExtension(e, onCerrar = { porAceptar = null }) { Extensiones.aceptar(e); porAceptar = null } }
 }
 
 // Quién la firmó, qué pide y de quién es la responsabilidad, antes de activarla
 @Composable
-private fun DialogoAceptarExtension(e: ExtensionExterna, onCerrar: () -> Unit, onActivar: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onCerrar,
-        title = { BarrasDeHoja(ajustarBordes = false); Text("¿Activar ${e.nombre}?") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+private fun HojaAceptarExtension(e: ExtensionExterna, onCerrar: () -> Unit, onActivar: () -> Unit) {
+    HojaConTitulo("¿Activar ${e.nombre}?", onCerrar = onCerrar, completa = true) {
+            Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (Extensiones.confianza(e) == Confianza.OTRA_FIRMA) Text(
                     "Cuidado: no la firmó quien firmó la que aceptaste antes. Si no sabes por qué cambió, no la actives.",
                     color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold
@@ -115,10 +112,9 @@ private fun DialogoAceptarExtension(e: ExtensionExterna, onCerrar: () -> Unit, o
                 if (e.permisos.isEmpty()) ParteDelAviso("Permisos") { Text("No pide ninguno") }
                 Text(if (e.deNepantla) "Es del mismo autor que Nepantla. Lo que descargues o hagas con ella es responsabilidad tuya." else "Nepantla no la revisó. Activarla y usarla es responsabilidad tuya.", fontWeight = FontWeight.Bold)
             }
-        },
-        confirmButton = { TextButton(onActivar, enabled = e.firma != null) { Text("Activar") } },
-        dismissButton = { TextButton(onCerrar) { Text("Cancelar") } }
-    )
+            BotonGrande("Activar", Modifier.padding(top = 18.dp), habilitado = e.firma != null, onClick = onActivar)
+            TextButton(onCerrar, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("Ahora no", fontWeight = FontWeight.Bold) }
+    }
 }
 
 // Quién hizo la extensión, según su firma

@@ -305,41 +305,20 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
     val archivos = remember(version) { DiagnosticoReproduccion.listar(context) }
     var exportando by remember { mutableStateOf<File?>(null) }
     var confirmarBorrado by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onCerrar,
-        title = { BarrasDeHoja(ajustarBordes = false); Text("Historial de diagnósticos") },
-        text = {
-            if (archivos.isEmpty()) {
-                Text("Aún no hay grabaciones. Se graban desde Nepantla Depuración.")
-            } else Column(Modifier.verticalScroll(rememberScrollState())) {
+    HojaConTitulo("Sesiones guardadas", if (archivos.isEmpty()) "Aún no hay. Se graban desde Nepantla Depuración" else "Toca una para compartirla", onCerrar = onCerrar, completa = true) {
+        if (archivos.isNotEmpty()) {
+            GrupoDeFilas(arriba = 0.dp, lados = 0.dp) {
                 archivos.forEach { archivo ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { exportando = archivo }
-                            .padding(vertical = 8.dp)
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(fechaDe(archivo), style = MaterialTheme.typography.bodyLarge)
-                            Text("${archivo.length() / 1024} KB", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    fila(archivo.name) {
+                        FilaAjuste(fechaDe(archivo), "${archivo.length() / 1024} KB", icono = R.drawable.ic_stats, onClick = { exportando = archivo }) {
+                            IconButton({ DiagnosticoReproduccion.borrar(archivo) }) { Icon(painterResource(R.drawable.ic_delete), "Borrar la del ${fechaDe(archivo)}", tint = MaterialTheme.colorScheme.error) }
                         }
-                        TextButton(onClick = { exportando = archivo }) { Text("Exportar") }
-                        TextButton(onClick = { DiagnosticoReproduccion.borrar(archivo) }) { Text("Borrar", color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onCerrar) { Text("Listo") } },
-        dismissButton = {
-            if (archivos.isNotEmpty()) TextButton(onClick = { confirmarBorrado = true }) {
-                Icon(painterResource(R.drawable.ic_delete), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.width(6.dp))
-                Text("Borrar todo", color = MaterialTheme.colorScheme.error)
-            }
+            BotonReiniciar("Borrar todas") { confirmarBorrado = true }
         }
-    )
+    }
     if (confirmarBorrado) {
         DialogoPregunta(
             "¿Borrar todos los diagnósticos?", "Se borran los informes guardados. No se puede deshacer.",

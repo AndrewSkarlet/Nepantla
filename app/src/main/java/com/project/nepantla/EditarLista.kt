@@ -213,10 +213,8 @@ fun EditarLista(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 8.dp)
             ) {
-                BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Cancelar", onClick = cerrar)
-                Spacer(Modifier.width(14.dp))
-                Text("Editar lista", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Button(onClick = ::guardar) { Text("Guardar") }
+                EncabezadoDePagina("Editar lista", cerrar, Modifier.weight(1f))
+                TextButton(onClick = ::guardar) { Text("Guardar", fontWeight = FontWeight.Bold) }
             }
             LazyColumn(
                 state = estadoLista,
@@ -225,77 +223,32 @@ fun EditarLista(
                 modifier = Modifier.weight(1f)
             ) {
                 item {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                        Box(
-                            Modifier
-                                .size(168.dp)
-                                .clip(RoundedCornerShape(28.dp))
-                                .clickable { elegirImagen.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                        ) {
+                    fun abrirImagenes() = elegirImagen.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(vertical = 12.dp)) {
+                        Box(Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = "Cambiar imagen") { abrirImagenes() }) {
                             val imagen = vista
-                            if (imagen != null) {
-                                Image(imagen, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            } else {
-                                Caratula(titulo, tamano = 168.dp, esquinas = 28.dp, rellenar = true, id = ids.firstNotNullOfOrNull { porId[it] }?.id)
+                            if (imagen != null) Image(imagen, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            else PortadaDeLista(titulo, portadasDeLista(ids.mapNotNull { porId[it] }), 84.dp, 20.dp)
+                        }
+                        OutlinedTextField(titulo, { titulo = it.take(40) }, label = { Text("Nombre") }, singleLine = true, shape = CircleShape, modifier = Modifier.weight(1f))
+                    }
+                    GrupoDeFilas(lados = 0.dp) {
+                        fila("imagen") {
+                            FilaAjuste("Cambiar imagen", icono = R.drawable.ic_image, onClick = ::abrirImagenes) {
+                                if (vista != null) TextButton({ imagenNueva = null; quitarImagen = true }) { Text("Quitar") } else ValorYFlecha(null)
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = { elegirImagen.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                                Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Cambiar imagen")
-                            }
-                            if (vista != null) TextButton(onClick = { imagenNueva = null; quitarImagen = true }) { Text("Quitar") }
+                        fila("agregar") { FilaAjuste("Agregar canciones", icono = R.drawable.ic_playlist_add, onClick = { eligiendo = true }) { ValorYFlecha("${ids.size}") } }
+                        fila("orden") {
+                            FilaAjuste("Orden", if (manual) "Arrastra ⠿ para acomodar" else orden.detalle, icono = R.drawable.ic_sort, onClick = { eligiendoOrden = true }) { ValorYFlecha(orden.titulo) }
                         }
                     }
                 }
                 item {
-                    OutlinedTextField(
-                        value = titulo,
-                        onValueChange = { titulo = it.take(40) },
-                        label = { Text("Nombre") },
-                        singleLine = true,
-                        shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
-                    )
-                }
-                item {
+                    TituloDeHoja("Sonido de esta lista")
                     AjustesDeLista(avanzada, { avanzadaElegida = it }, eq?.perfiles?.firstOrNull { it.id == eqGuardado }, sonido, { sonido = it }) { eligiendoEq = true }
                 }
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)) {
-                        Text("Canciones (${ids.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        FilledTonalButton(onClick = { eligiendo = true }) {
-                            Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Agregar canciones")
-                        }
-                    }
-                }
-                item {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(colorTarjeta())
-                            .clickable { eligiendoOrden = true }
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                    ) {
-                        IconoEnContenedor(R.drawable.ic_sort, tamano = 40.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Orden", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                orden.titulo + if (manual) " · arrastra ⠿ para acomodar" else " · ${orden.detalle}",
-                                style = MaterialTheme.typography.bodyMedium, maxLines = 2
-                            )
-                        }
-                        Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                item { TituloDeHoja("Canciones") }
                 val enLista = ids.mapNotNull { id -> porId[id] }
                 val filas = if (manual) enLista else ordenarCanciones(enLista, orden, extras, veces, recientes)
 
@@ -405,10 +358,8 @@ private fun SelectorDeCanciones(
     PantallaCompleta(onCerrar = onCerrar) { cerrar ->
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 8.dp)) {
-                BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Cancelar", onClick = cerrar)
-                Spacer(Modifier.width(14.dp))
-                Text("Agregar canciones", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Button(onClick = { onListo(marcadas.toList()); cerrar() }) { Text("Listo (${marcadas.size})") }
+                EncabezadoDePagina("Agregar canciones", cerrar, Modifier.weight(1f))
+                TextButton(onClick = { onListo(marcadas.toList()); cerrar() }) { Text("Listo (${marcadas.size})", fontWeight = FontWeight.Bold) }
             }
             OutlinedTextField(
                 value = consulta,

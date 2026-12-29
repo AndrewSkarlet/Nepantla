@@ -140,8 +140,7 @@ fun AjustesAnalizador() {
             ) { solo = it; AnalizadorBiblioteca.fijarSoloCargando(context, it) }
         }
     }
-    if ((avance?.hechas ?: 0) > 0) EstadoDeLosArchivos(avance!!)
-    if ((avance?.total ?: 0) > 0) { RitmoYTono(); PlaylistsPorRitmo(momento) }
+    if ((avance?.total ?: 0) > 0) LoQueEncontro(avance!!, momento)
     Row(Modifier.padding(horizontal = 32.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(painterResource(R.drawable.ic_battery_charging), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         Text(
@@ -152,39 +151,39 @@ fun AjustesAnalizador() {
 }
 
 @Composable
-private fun EstadoDeLosArchivos(avance: AvanceAnalisis) {
+private fun LoQueEncontro(avance: AvanceAnalisis, momento: MomentoAnalisis) {
     val context = LocalContext.current
-    var abiertos by remember { mutableStateOf(false) }
+    var viendoDanados by remember { mutableStateOf(false) }
+    var corrigiendo by remember { mutableStateOf(false) }
     // Los que Core no sabe leer, o se dejaron, no cuentan ni como buenos ni como malos
     val buenos by produceState<Int?>(null, avance.hechas) {
         value = withContext(Dispatchers.IO) { BibliotecaCompartida.fuente(context).tablas.cuantasEnEstado(EstadoArchivo.BIEN) }
     }
-    val malos by produceState(emptyList<Pair<FilaArchivo, RevisionArchivo>>(), abiertos, avance.danadas) {
-        if (abiertos) value = withContext(Dispatchers.IO) { BibliotecaCompartida.fuente(context).tablas.danados() }
-    }
-    TarjetaFuncion("Tus archivos") {
-        buenos?.let { Text("$it en buen estado", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary) }
-        if (avance.danadas == 0) Text("Ninguno dañado hasta ahora.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else {
-            Text(
-                if (avance.danadas == 1) "1 necesita atención" else "${avance.danadas} necesitan atención",
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error
-            )
-            BotonTonal(if (abiertos) "Ocultar detalles" else "Ver detalles") { abiertos = !abiertos }
-            AnimatedVisibility(abiertos) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HorizontalDivider()
-                    malos.forEach { (f, r) ->
-                        Column(Modifier.padding(horizontal = 4.dp)) {
-                            Text(f.nombre, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                listOfNotNull(r.motivo?.texto, r.detalles.firstOrNull()).joinToString(". "),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+    SeccionDeFilas("Lo que encontró") {
+        if (avance.hechas > 0) {
+            buenos?.let { fila("buenos") { FilaAjuste("En buen estado", icono = R.drawable.ic_check) { Text("$it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) } } }
+            fila("danados") {
+                FilaAjuste("Archivos dañados", if (avance.danadas == 0) "Ninguno hasta ahora" else null, icono = R.drawable.ic_flag, onClick = if (avance.danadas > 0) ({ viendoDanados = true }) else null) {
+                    if (avance.danadas > 0) ValorYFlecha("${avance.danadas}")
                 }
             }
+        }
+        fila("corregir") { FilaQueAbre("Corregir ritmo y tono", "Cuando no acierte", R.drawable.ic_edit) { corrigiendo = true } }
+        fila("playlists") { FilaAjuste("Playlists por ritmo", avisoDePlaylists(momento), icono = R.drawable.ic_playlist) }
+    }
+    if (viendoDanados) HojaDeDanados(avance) { viendoDanados = false }
+    if (corrigiendo) HojaConTitulo("Corregir ritmo y tono", onCerrar = { corrigiendo = false }, completa = true) { RitmoYTono() }
+}
+
+@Composable
+private fun HojaDeDanados(avance: AvanceAnalisis, onCerrar: () -> Unit) {
+    val context = LocalContext.current
+    val malos by produceState(emptyList<Pair<FilaArchivo, RevisionArchivo>>(), avance.danadas) {
+        value = withContext(Dispatchers.IO) { BibliotecaCompartida.fuente(context).tablas.danados() }
+    }
+    HojaConTitulo("Archivos dañados", if (avance.danadas == 1) "1 necesita que lo mires" else "${avance.danadas} necesitan que los mires", onCerrar = onCerrar, completa = true) {
+        GrupoDeFilas(arriba = 0.dp, lados = 0.dp) {
+            malos.forEach { (f, r) -> fila(f.id) { FilaAjuste(f.nombre, listOfNotNull(r.motivo?.texto, r.detalles.firstOrNull()).joinToString(". "), icono = R.drawable.ic_nota) } }
         }
     }
 }
@@ -203,7 +202,7 @@ private fun RitmoYTono() {
     val perfil by produceState<PerfilMusical?>(null, cancion?.id, cambios) {
         value = cancion?.let { c -> withContext(Dispatchers.IO) { perfilMusicalDe(context, c.id) } }
     }
-    TarjetaFuncion("Ritmo y tono", "Sirven para encontrar canciones parecidas. Lo detectado puede fallar, sobre todo el tono: si sabes el correcto, corrígelo. Tus archivos no se tocan.") {
+    TarjetaFuncion("Para encontrar canciones parecidas", "Lo detectado puede fallar, sobre todo el tono: si sabes el correcto, corrígelo. Tus archivos no se tocan.", lados = 0.dp) {
         cancion?.let { c ->
             Text("${c.titulo} — ${c.artista}", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             DatoMusical("Ritmo", perfil?.bpm?.let { "${textoBpm(it.valor)} BPM" }, perfil?.bpm?.origen)
@@ -225,20 +224,11 @@ private fun RitmoYTono() {
         if (cancion == null) BotonTonal("Elegir una canción") { eligiendo = true }
         else TextButton({ eligiendo = true }, Modifier.fillMaxWidth()) { Text("Elegir otra canción", fontWeight = FontWeight.Bold) }
     }
-    if (corrigiendo) cancion?.let { DialogoCorregir(it) { corrigiendo = false; cambios++ } }
+    if (corrigiendo) cancion?.let { HojaCorregir(it) { corrigiendo = false; cambios++ } }
     if (eligiendo) HojaElegirCancion({ eligiendo = false }) { cancion = it; eligiendo = false }
 }
 
 // Para qué sirve lo medido
-@Composable
-private fun PlaylistsPorRitmo(momento: MomentoAnalisis) {
-    GrupoDeFilas {
-        fila("playlists") {
-            FilaAjuste("Playlists por ritmo", avisoDePlaylists(momento), icono = R.drawable.ic_playlist)
-        }
-    }
-}
-
 fun avisoDePlaylists(momento: MomentoAnalisis): String =
     if (momento == MomentoAnalisis.TERMINADO) "Tu música está lista: en Inicio verás las que juntan al menos $MINIMO_AUTOMATICA canciones, y cambian cada día"
     else "Al terminar el análisis, en Inicio habrá listas con canciones de ritmos y tonos parecidos"
@@ -295,7 +285,7 @@ private fun HojaElegirCancion(onCerrar: () -> Unit, onElegir: (Cancion) -> Unit)
 }
 
 @Composable
-private fun DialogoCorregir(cancion: Cancion, cerrar: () -> Unit) {
+private fun HojaCorregir(cancion: Cancion, cerrar: () -> Unit) {
     val context = LocalContext.current
     val perfil by produceState<PerfilMusical?>(null) { value = withContext(Dispatchers.IO) { perfilMusicalDe(context, cancion.id) } }
     val p = perfil ?: return
@@ -310,42 +300,30 @@ private fun DialogoCorregir(cancion: Cancion, cerrar: () -> Unit) {
         OrigenDato.ETIQUETA -> "De la etiqueta: $texto"
         OrigenDato.DETECTADO -> "Detectado: $texto · confianza ${Math.round(d.confianza * 100)} %"
     }
-    AlertDialog(
-        onDismissRequest = cerrar,
-        title = { BarrasDeHoja(ajustarBordes = false); Text("Corregir BPM y tonalidad") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("${cancion.titulo} — ${cancion.artista}", style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(
-                    bpm, { bpm = it }, label = { Text("BPM") }, isError = bpmMal, singleLine = true, shape = CircleShape,
-                    supportingText = { Text(if (bpmMal) "Un número de 20 a 400" else de(p.bpm, p.bpm?.let { textoBpm(it.valor) })) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                )
-                // Con el resultado a la vista. Solo llenan el campo: nada cambia hasta «Guardar»
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((signo, veces) in listOf("÷2" to 0.5, "×2" to 2.0)) {
-                        val otro = bpmPorVeces(bpm, p.bpm?.valor, veces)?.let(::textoBpm)
-                        OutlinedButton({ otro?.let { bpm = it } }, Modifier.weight(1f), enabled = otro != null) {
-                            Text(if (otro == null) signo else "$signo = $otro", maxLines = 1)
-                        }
-                    }
+    HojaConTitulo(cancion.titulo, cancion.artista, onCerrar = cerrar, completa = true) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                bpm, { bpm = it }, Modifier.fillMaxWidth(), label = { Text("BPM") }, isError = bpmMal, singleLine = true, shape = CircleShape,
+                supportingText = { Text(if (bpmMal) "Un número de 20 a 400" else de(p.bpm, p.bpm?.let { textoBpm(it.valor) })) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+            )
+            // Con el resultado a la vista. Solo llenan el campo: nada cambia hasta «Guardar»
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((signo, veces) in listOf("÷2" to 0.5, "×2" to 2.0)) {
+                    val otro = bpmPorVeces(bpm, p.bpm?.valor, veces)?.let(::textoBpm)
+                    BotonTonal(if (otro == null) signo else "$signo = $otro", Modifier.weight(1f), habilitado = otro != null) { otro?.let { bpm = it } }
                 }
-                OutlinedTextField(
-                    tono, { tono = it }, label = { Text("Tonalidad") }, isError = tonoMal, singleLine = true, shape = CircleShape,
-                    supportingText = {
-                        Text(if (tonoMal) "Por ejemplo: Am, F#, Bb o 8A" else de(p.tonalidad, p.tonalidad?.valor?.let { "${it.nombre} (${it.camelot})" }))
-                    }
-                )
-                Text("Deja un campo vacío para quitar tu corrección. El archivo no se toca.", style = MaterialTheme.typography.bodySmall)
             }
-        },
-        confirmButton = {
-            TextButton(enabled = !bpmMal && !tonoMal, onClick = {
+            OutlinedTextField(
+                tono, { tono = it }, Modifier.fillMaxWidth(), label = { Text("Tonalidad") }, isError = tonoMal, singleLine = true, shape = CircleShape,
+                supportingText = { Text(if (tonoMal) "Por ejemplo: Am, F#, Bb o 8A" else de(p.tonalidad, p.tonalidad?.valor?.let { "${it.nombre} (${it.camelot})" })) }
+            )
+            Text("Deja un campo vacío para quitar tu corrección. El archivo no se toca.", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            BotonGrande("Guardar", habilitado = !bpmMal && !tonoMal) {
                 CorreccionesMusicales.fijarBpm(context, cancion.id, leerBpmEscrito(bpm))
                 CorreccionesMusicales.fijarTonalidad(context, cancion.id, Tonalidad.deTexto(tono))
                 cerrar()
-            }) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onClick = cerrar) { Text("Cancelar") } }
-    )
+            }
+        }
+    }
 }

@@ -440,6 +440,8 @@ fun PantallaAlbum(
                     BotonCirculoAlbum(R.drawable.ic_more, "Más opciones") { menuAbierto = true }
                     MenuAlbum(
                         abierto = menuAbierto,
+                        titulo = album,
+                        subtitulo = textoPistas(ordenadas.size),
                         onCerrar = { menuAbierto = false },
                         orden = orden,
                         onOrden = { orden = it },
@@ -534,6 +536,8 @@ internal fun BotonCirculoAlbum(@DrawableRes icono: Int, descripcion: String, onC
 @Composable
 private fun MenuAlbum(
     abierto: Boolean,
+    titulo: String,
+    subtitulo: String?,
     onCerrar: () -> Unit,
     orden: OrdenPistas,
     onOrden: (OrdenPistas) -> Unit,
@@ -548,69 +552,27 @@ private fun MenuAlbum(
     ecualizador: Pair<String, () -> Unit>? = null
 ) {
     var eligiendoOrden by remember { mutableStateOf(false) }
-    LaunchedEffect(abierto) { if (!abierto) eligiendoOrden = false }
-
-    MenuFlotante(abierto, onCerrar) {
-        AnimatedContent(
-            targetState = eligiendoOrden,
-            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
-            label = "menuAlbum"
-        ) { ordenando ->
-            Column(Modifier.width(260.dp)) {
-                if (ordenando) {
-                    OrdenPistas.entries.forEach { o ->
-                        ItemMenuFlotante(
-                            texto = o.titulo,
-                            icono = if (o == orden) R.drawable.ic_check else null
-                        ) {
-                            onOrden(o)
-                            onCerrar()
-                        }
-                    }
-                } else {
-                    ItemMenuFlotante("Ordenar canciones", R.drawable.ic_sort) {
-                        if (onPedirOrden != null) { onPedirOrden(); onCerrar() } else eligiendoOrden = true
-                    }
-                    SeparadorMenu()
-                    ItemMenuFlotante("Reproducir siguiente", R.drawable.ic_play_next) {
-                        onReproducirSiguiente(); onCerrar()
-                    }
-                    ItemMenuFlotante("Agregar a la fila", R.drawable.ic_queue_add) {
-                        onAgregarAFila(); onCerrar()
-                    }
-                    if (onAnadirALista != null) {
-                        SeparadorMenu()
-                        ItemMenuFlotante("Agregar a la lista", R.drawable.ic_playlist_add) {
-                            onAnadirALista(); onCerrar()
-                        }
-                    }
-                    if (ecualizador != null) {
-                        SeparadorMenu()
-                        ItemMenuFlotante(ecualizador.first, R.drawable.ic_equalizer) {
-                            ecualizador.second(); onCerrar()
-                        }
-                    }
-                    if (onOtroTelefono != null) {
-                        SeparadorMenu()
-                        ItemMenuFlotante("Enviar o guardar", R.drawable.ic_conectar) {
-                            onOtroTelefono(); onCerrar()
-                        }
-                    }
-                    if (onExportar != null) {
-                        SeparadorMenu()
-                        ItemMenuFlotante("Exportar como .m3u8", R.drawable.ic_file_upload) {
-                            onExportar(); onCerrar()
-                        }
-                    }
-                    if (onEditar != null) {
-                        SeparadorMenu()
-                        ItemMenuFlotante("Editar lista", R.drawable.ic_edit) {
-                            onEditar(); onCerrar()
-                        }
-                    }
-                }
-            }
+    if (!abierto) return
+    if (eligiendoOrden) return HojaConTitulo("Ordenar", titulo, onCerrar = { eligiendoOrden = false; onCerrar() }) {
+        GrupoDeFilas(arriba = 0.dp, lados = 0.dp) {
+            OrdenPistas.entries.forEach { o -> fila(o) { FilaElegible(o.titulo, null, o == orden) { onOrden(o); eligiendoOrden = false; onCerrar() } } }
         }
+    }
+    // Las que abren otra pantalla llevan flecha
+    fun opcion(texto: String, icono: Int, abre: Boolean = false, valor: String? = null, hacer: () -> Unit) =
+        TarjetaOpcion(texto, icono, valor = valor, iconoFinal = if (abre) R.drawable.ic_chevron_right else null) { hacer(); onCerrar() }
+    HojaConTitulo(titulo, subtitulo, onCerrar = onCerrar, completa = true) {
+        GrupoTarjetas(buildList {
+            add(opcion("Reproducir siguiente", R.drawable.ic_play_next, hacer = onReproducirSiguiente))
+            add(opcion("Agregar a la fila", R.drawable.ic_queue_add, hacer = onAgregarAFila))
+            onAnadirALista?.let { add(opcion("Agregar a una lista", R.drawable.ic_playlist_add, abre = true, hacer = it)) }
+            ecualizador?.let { (nombre, abrir) -> add(opcion(nombre, R.drawable.ic_equalizer, abre = true, hacer = abrir)) }
+            if (onPedirOrden != null) add(opcion("Ordenar", R.drawable.ic_sort, abre = true, hacer = onPedirOrden))
+            else add(TarjetaOpcion("Ordenar", R.drawable.ic_sort, valor = orden.titulo) { eligiendoOrden = true })
+            onEditar?.let { add(opcion("Editar", R.drawable.ic_edit, abre = true, hacer = it)) }
+            onOtroTelefono?.let { add(opcion("Enviar o guardar", R.drawable.ic_smartphone, abre = true, hacer = it)) }
+            onExportar?.let { add(TarjetaOpcion("Guardar como .m3u8", R.drawable.ic_file_download, subtitulo = "Para abrirla en otro reproductor", iconoFinal = null) { it(); onCerrar() }) }
+        }, separacion = 2.dp)
     }
 }
 

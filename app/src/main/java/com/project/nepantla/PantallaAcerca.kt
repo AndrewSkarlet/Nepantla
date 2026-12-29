@@ -107,6 +107,7 @@ val NOVEDADES = listOf(
         "«Ordenar y filtrar» tiene los géneros a la vista, y el orden, la forma de ver y los filtros en una sola hoja.",
         "Ajustes es más corto: los temas están en Apariencia, el visualizador y el video en «Mientras suena», y tus carpetas en Biblioteca.",
         "Apariencia enseña cómo queda el reproductor antes de salir, y los temas se escogen viéndolos.",
+        "Las páginas de Sonido, «Dónde suena», «Al terminar», Analizar mi música, Acerca de y las opciones de un álbum, una lista o un artista tienen el mismo estilo.",
         "Juntos está en páginas: compartir tu música, controlar otro teléfono, modo fiesta y tus teléfonos."
     ),
     "Nepantla 0.30.0 Beta" to listOf(
@@ -480,6 +481,10 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
     var error by remember { mutableStateOf(RegistroErrores.leer(context)) }
     var viendoError by remember { mutableStateOf(false) }
 
+    if (PreferenciasVisuales.ajolote) TarjetaAjolote(AJOLOTE_MEXICANO, "Nepantla ${BuildConfig.VERSION_NAME}", "Una app de México para el mundo.", anchoDibujo = 200.dp)
+    GrupoDeFilas {
+        fila("novedades") { FilaQueAbre("Novedades", "Lo nuevo y lo corregido", R.drawable.ic_sparkle) { onAbrir(SeccionAjustes.NOVEDADES) } }
+    }
     SeccionDeFilas("Ecosistema Nepantla") {
         fila("app") {
             // 7 toques seguidos: Nepantla Depuración
@@ -504,9 +509,6 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
         fila("codecs") { FilaDato("Nepantla Codecs", VERSION_CODECS, "AC-3, E-AC-3, DTS, ADPCM, Matroska, ISO de SACD y más\nMPL 2.0") }
         fila("cuiclatl") { FilaDato("Nepantla Cuiclatl", VERSION_CUICLATL, "BPM, tonalidad, golpes y calidad") }
     }
-    SeccionDeFilas("Novedades") {
-        fila("novedades") { FilaAjuste("Qué cambió en esta versión", "Lo nuevo y lo corregido", icono = R.drawable.ic_sparkle, onClick = { onAbrir(SeccionAjustes.NOVEDADES) }) }
-    }
     SeccionDeFilas("Creador y desarrollador principal") { fila("creador") { Creador { onAbrir(SeccionAjustes.DESARROLLO) } } }
     SeccionDeFilas("Ayuda y privacidad") {
         fila("reportar") { FilaAjuste("Reportar un problema", "Cuéntanos qué falló", icono = R.drawable.ic_flag, onClick = { onAbrir(SeccionAjustes.REPORTAR) }) }
@@ -519,23 +521,23 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
         fila("privacidad") { FilaAjuste("Política de privacidad", "Qué se guarda y qué sale de tu teléfono", icono = R.drawable.ic_shield, onClick = { onAbrir(SeccionAjustes.PRIVACIDAD) }) }
     }
     SeccionDeFilas("Código y licencias") {
+        fila("tecnologias") { FilaQueAbre("Tecnologías", "Lo que otras personas hicieron y Nepantla usa", R.drawable.ic_vinyl) { onAbrir(SeccionAjustes.TECNOLOGIAS) } }
         fila("codigo") { FilaAjuste("Código fuente", "Dónde descargar el código de las librerías", icono = R.drawable.ic_code, onClick = { onAbrir(SeccionAjustes.CODIGO) }) }
         fila("licencias") { FilaAjuste("Ver licencias", "Textos completos y autores", icono = R.drawable.ic_check, onClick = { onAbrir(SeccionAjustes.LICENCIAS) }) }
     }
-    SeccionDeFilas("Tecnologías externas · Interfaz") { CREDITOS_INTERFAZ.forEach { c -> fila(c.nombre) { FilaExterna(c) } } }
-    SeccionDeFilas("Tecnologías externas · Motor") { CREDITOS_MOTOR.forEach { c -> fila(c.nombre) { FilaExterna(c) } } }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp, start = 24.dp, end = 24.dp)
-    ) {
-        if (PreferenciasVisuales.ajolote) Dibujo(AJOLOTE_MEXICANO, Modifier.width(220.dp))
-        Text("Nepantla", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        Text("Una app de México para el mundo.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-    }
+    if (!PreferenciasVisuales.ajolote) Text(
+        "Una app de México para el mundo.", Modifier.fillMaxWidth().padding(24.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
+    )
     if (viendoError) error?.let { texto ->
         DialogoError(texto, onCerrar = { viendoError = false }) { RegistroErrores.borrar(context); error = null; viendoError = false }
     }
+}
+
+@Composable
+internal fun AjustesTecnologias() {
+    SeccionDeFilas("En las pantallas") { CREDITOS_INTERFAZ.forEach { c -> fila(c.nombre) { FilaExterna(c) } } }
+    SeccionDeFilas("En el motor") { CREDITOS_MOTOR.forEach { c -> fila(c.nombre) { FilaExterna(c) } } }
+    NotaDeSeccion("Sus textos completos están en Licencias.")
 }
 
 @Composable
@@ -552,7 +554,7 @@ internal fun FilaDato(nombre: String, dato: String, nota: String? = null, onClic
             Text(nombre, style = MaterialTheme.typography.bodyLarge)
             nota?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        Text(dato, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(dato, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -604,7 +606,13 @@ internal fun Parrafo(texto: String) = Text(texto, style = MaterialTheme.typograp
 
 @Composable
 internal fun AjustesNovedades() = NOVEDADES.forEach { (version, cambios) ->
-    TarjetaFuncion(version) { cambios.forEach { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("•"); Parrafo(it) } } }
+    SeccionDeFilas(version) {
+        fila(version) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                cambios.forEach { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("•"); Text(it, style = MaterialTheme.typography.bodyMedium) } }
+            }
+        }
+    }
 }
 
 @Composable
@@ -634,20 +642,25 @@ internal fun AjustesDesarrollo() {
 internal fun AjustesReportar() {
     val copiar = rememberCopiar()
     var viendoSesiones by remember { mutableStateOf(false) }
-    TarjetaFuncion("Cuéntanos qué falló") {
-        Parrafo("Anota qué estabas haciendo y qué pasó. Si puedes, agrega una captura y estos datos.")
-        BotonGrande("Copiar datos del equipo") {
-            copiar(
-                "Equipo", datosDelEquipo(BuildConfig.VERSION_NAME, MotorNepantla.version(), BuildConfig.VERSION_INTERFAZ, "${Build.MANUFACTURER} ${Build.MODEL}", Build.VERSION.RELEASE),
-                "Datos copiados"
-            )
-        }
-        Text("$PROXIMAMENTE: mandarlo desde aquí.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val context = LocalContext.current
+    TarjetaAjolote(AJOLOTE_DETECTIVE, "Cuéntanos qué falló", "Anota qué estabas haciendo y qué pasó. Si puedes, agrega una captura y estos datos.", enFila = true, anchoDibujo = 110.dp)
+    val motor = remember { MotorNepantla.version() }
+    val error = remember { RegistroErrores.leer(context) }
+    SeccionDeFilas("Datos que ayudan") {
+        fila("app") { FilaDato("Nepantla", BuildConfig.VERSION_NAME) }
+        fila("motor") { FilaDato("Motor", motor ?: "No disponible") }
+        fila("telefono") { FilaDato("Teléfono", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}") }
+        fila("error") { FilaDato("Último error", if (error == null) "Ninguno" else "Está en Acerca de") }
     }
-    SeccionDeFilas("Informes") {
-        fila("sesiones") {
-            FilaAjuste("Diagnóstico de reproducción", "Las sesiones grabadas, para compartirlas", icono = R.drawable.ic_stats, onClick = { viendoSesiones = true })
-        }
+    BotonGrande("Copiar los datos", Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE)) {
+        copiar(
+            "Equipo", datosDelEquipo(BuildConfig.VERSION_NAME, motor, BuildConfig.VERSION_INTERFAZ, "${Build.MANUFACTURER} ${Build.MODEL}", Build.VERSION.RELEASE),
+            "Datos copiados"
+        )
     }
+    GrupoDeFilas {
+        fila("sesiones") { FilaQueAbre("Sesiones guardadas", "Lo que grabaste del motor, para compartirlo", R.drawable.ic_stats) { viendoSesiones = true } }
+    }
+    NotaDeSeccion("$PROXIMAMENTE: mandarlo desde aquí.")
     if (viendoSesiones) HistorialDiagnostico(onCerrar = { viendoSesiones = false })
 }

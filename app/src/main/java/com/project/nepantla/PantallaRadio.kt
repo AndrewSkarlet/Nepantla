@@ -130,7 +130,7 @@ fun PantallaRadio(audiolibros: List<Cancion>, acciones: AccionesReproductor, col
         Spacer(Modifier.height(16.dp))
         if (enLibros) AudiolibrosEnRadio(libros, acciones) { libroAbierto = it.clave } else EnVivo()
     }
-    if (agregando) DialogoEstacion(null) { agregando = false }
+    if (agregando) HojaEstacion(null) { agregando = false }
 }
 
 // Tocar una estación la pone y abre su reproductor; mantenerla o tocar ⋮ abre sus opciones
@@ -233,7 +233,7 @@ fun OpcionesDeEstacion(estacion: Estacion, onBorrada: () -> Unit, onCerrar: () -
     var editando by remember { mutableStateOf(false) }
     var borrando by remember { mutableStateOf(false) }
     when {
-        editando -> DialogoEstacion(estacion, onCerrar)
+        editando -> HojaEstacion(estacion, onCerrar)
         borrando -> DialogoPregunta(
             "¿Borrar ${estacion.nombre}?", "Se quita de tus estaciones. Para tenerla otra vez hará falta su enlace.", "Borrar", "Cancelar",
             peligro = true, onRechazar = onCerrar
@@ -249,36 +249,27 @@ fun OpcionesDeEstacion(estacion: Estacion, onBorrada: () -> Unit, onCerrar: () -
 
 // `estacion` null: una nueva
 @Composable
-private fun DialogoEstacion(estacion: Estacion?, onCerrar: () -> Unit) {
+private fun HojaEstacion(estacion: Estacion?, onCerrar: () -> Unit) {
     var nombre by rememberSaveable { mutableStateOf(estacion?.nombre.orEmpty()) }
     var enlace by rememberSaveable { mutableStateOf(estacion?.enlace.orEmpty()) }
     var genero by rememberSaveable { mutableStateOf(estacion?.genero.orEmpty()) }
     val valido = enlaceDeRadio(enlace)
-    AlertDialog(
-        onDismissRequest = onCerrar,
-        title = { BarrasDeHoja(ajustarBordes = false); Text(if (estacion == null) "Nueva estación" else "Editar estación") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(nombre, { nombre = it }, label = { Text("Nombre") }, singleLine = true)
-                OutlinedTextField(
-                    enlace, { enlace = it }, label = { Text("Enlace de la emisión") }, singleLine = true, isError = enlace.isNotBlank() && valido == null,
-                    supportingText = { Text(if (enlace.isNotBlank() && valido == null) "No parece un enlace" else "El del audio, no el de la página. También sirve un .m3u o .pls") },
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)
+    HojaConTitulo(if (estacion == null) "Agregar una estación" else "Editar estación", if (estacion == null) "Queda entre las tuyas, en el dial" else null, onCerrar = onCerrar, completa = true) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val ancho = Modifier.fillMaxWidth()
+            OutlinedTextField(nombre, { nombre = it }, ancho, label = { Text("Nombre") }, singleLine = true, shape = CircleShape)
+            OutlinedTextField(
+                enlace, { enlace = it }, ancho, label = { Text("Enlace de la emisión") }, singleLine = true, shape = CircleShape, isError = enlace.isNotBlank() && valido == null,
+                supportingText = { Text(if (enlace.isNotBlank() && valido == null) "No parece un enlace" else "El del audio, no el de la página. También sirve un .m3u o .pls") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)
+            )
+            OutlinedTextField(genero, { genero = it }, ancho, label = { Text("Género (opcional)") }, singleLine = true, shape = CircleShape)
+            BotonGrande("Guardar", Modifier.padding(top = 6.dp), habilitado = nombre.isNotBlank() && valido != null) {
+                if (valido != null) Radio.poner(
+                    Estacion(estacion?.id ?: java.util.UUID.randomUUID().toString(), nombre.trim(), genero.trim(), estacion?.color ?: colorDeEstacion(nombre), valido, favorita = estacion?.favorita == true)
                 )
-                OutlinedTextField(genero, { genero = it }, label = { Text("Género (opcional)") }, singleLine = true)
+                onCerrar()
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    if (valido != null) Radio.poner(
-                        Estacion(estacion?.id ?: java.util.UUID.randomUUID().toString(), nombre.trim(), genero.trim(), estacion?.color ?: colorDeEstacion(nombre), valido, favorita = estacion?.favorita == true)
-                    )
-                    onCerrar()
-                },
-                enabled = nombre.isNotBlank() && valido != null
-            ) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } }
-    )
+        }
+    }
 }

@@ -57,6 +57,7 @@ internal val AJUSTES_BUSCABLES: List<AjusteBuscable> = listOf(
     a(SeccionAjustes.NOVEDADES, "Novedades", "Lo nuevo y lo corregido", "version cambios actualizacion"),
     a(SeccionAjustes.REPORTAR, "Reportar un problema", "Cuéntanos qué falló", "error falla informe ayuda"),
     a(SeccionAjustes.PRIVACIDAD, "Política de privacidad", "Qué se guarda y qué sale de tu teléfono", "datos permisos"),
+    a(SeccionAjustes.TECNOLOGIAS, "Tecnologías", "Lo que otras personas hicieron y Nepantla usa", "librerias creditos versiones"),
     a(SeccionAjustes.LICENCIAS, "Licencias", "Textos completos y autores", "codigo creditos"),
     s(PaginaSonido.ESTILO, "Estilo", "Cómo suena Nepantla, sin mover el ecualizador", "calido neutro soxr"),
     s(PaginaSonido.ECUALIZADOR, "Ecualizador", "El de toda tu música", "eq graves agudos bajos bandas preset"),
