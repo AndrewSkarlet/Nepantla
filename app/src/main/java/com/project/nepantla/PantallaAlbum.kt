@@ -363,7 +363,11 @@ fun PantallaAlbum(
                             .padding(horizontal = if (filas == FilasAlbumTema.TARJETAS) 14.dp else 0.dp, vertical = if (filas == FilasAlbumTema.TARJETAS) 1.5.dp else 0.dp)
                     ) {
                         if (tramo != null && enTramo == 0) SeparadorDeDisco(
-                            tramo.titulo, iconoDeDisco(marcas?.vinilo == true), Modifier.padding(top = if (i == 0) 0.dp else 12.dp, bottom = 6.dp)
+                            tramo.titulo, iconoDeDisco(marcas?.vinilo == true),
+                            // Del color de la primera fila, también si es la que suena: así se ven una sola pieza
+                            fondoDeFila(LocalEstadoReproductor.current?.idActual == c.id, seleccion.activa && seleccion.contiene(claveCancion(c)), colorFila), unida = filas == FilasAlbumTema.TARJETAS,
+                            // Sin tarjetas no hay a qué unirla: queda suelta, con el mismo aire arriba y abajo
+                            if (filas == FilasAlbumTema.TARJETAS) Modifier.padding(top = if (i == 0) 0.dp else 12.dp) else Modifier.padding(vertical = 8.dp)
                         )
                         val numero = if (subtituloLista == null && orden == OrdenPistas.PISTA && c.pista > 0) c.pista else enTramo + 1
                         val alTocar: () -> Unit = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(ordenadas, i) }
@@ -503,16 +507,22 @@ private fun InsigniaDeAlbum(@DrawableRes icono: Int, texto: String) {
 // La misma que la portada del reproductor
 private const val PROPORCION_VIDEO = 0.80f
 
-// «Disco 2», «Lado B»: chico y a la derecha, para no competir con las pistas
+// «Disco 2», «Lado B»: en una burbuja a la derecha que descansa sobre la primera pista, como una pestaña de carpeta (Andrew, 29 dic 2026)
 @Composable
-private fun SeparadorDeDisco(titulo: String, @DrawableRes icono: Int, modifier: Modifier = Modifier) {
+private fun SeparadorDeDisco(titulo: String, @DrawableRes icono: Int, colorFila: Color, unida: Boolean, modifier: Modifier = Modifier) {
     val color = MaterialTheme.colorScheme.primary
-    Row(
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
-        modifier = modifier.fillMaxWidth().padding(end = 12.dp).semantics(mergeDescendants = true) { heading() }
-    ) {
-        Icon(painterResource(icono), contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
-        Text(titulo, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
+    val r = esquina(18)
+    Row(modifier.fillMaxWidth().padding(end = if (unida) 40.dp else 12.dp), horizontalArrangement = Arrangement.End) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .background(colorFila, if (unida) RoundedCornerShape(topStart = r, topEnd = r) else CircleShape)
+                // El mismo aire arriba y abajo
+                .padding(horizontal = 16.dp, vertical = 9.dp).semantics(mergeDescendants = true) { heading() }
+        ) {
+            Icon(painterResource(icono), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+            Text(titulo, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
+        }
     }
 }
 
