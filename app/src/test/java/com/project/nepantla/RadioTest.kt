@@ -12,10 +12,13 @@ class RadioTest {
     private fun e(id: String, genero: String = "") = Estacion(id, "Estación $id", genero, Color.Red, "https://radio.example/$id")
 
     @Test
-    fun lasDeMuestraDicenQueLoSonYTienenEnlace() {
+    fun lasIntegradasTienenEnlaceYSonDistintas() {
         assertTrue(Radio.EJEMPLOS.isNotEmpty())
-        assertTrue(Radio.EJEMPLOS.all { it.ejemplo && it.detalle.endsWith("· ejemplo") && enlaceDeRadio(it.enlace) == it.enlace })
+        assertTrue(Radio.EJEMPLOS.all { it.ejemplo && it.genero.isNotEmpty() && enlaceDeRadio(it.enlace) == it.enlace })
+        assertEquals(Radio.EJEMPLOS.size, Radio.EJEMPLOS.distinctBy { it.id }.distinctBy { it.enlace }.size)
+        assertTrue(listOf("México", "Japón").all { p -> Radio.EJEMPLOS.any { it.pais == p } })
         assertEquals("Jazz", e("a", "Jazz").detalle)
+        assertEquals("Jazz · Japón", e("a", "Jazz").copy(pais = "Japón").detalle)
         assertEquals("Radio", e("a").detalle)
     }
 
@@ -26,6 +29,31 @@ class RadioTest {
         // Borradas todas, siguen borradas: no vuelven las de muestra
         assertEquals(emptyList<Estacion>(), estacionesDeTexto(estacionesATexto(emptyList())))
         assertNull(estacionesDeTexto("no es una lista"))
+    }
+
+    // Quien ya tenía la app recibe las nuevas, y no vuelve la que borró
+    @Test
+    fun lasIntegradasNuevasLleganUnaVez() {
+        val jazz = Radio.EJEMPLOS.first { it.id == "ejemplo-jazz" }
+        val tenia = listOf(e("a"), jazz.copy(pais = "", favorita = true))
+        val ahora = conIntegradas(tenia, Radio.EJEMPLOS)
+        assertEquals(listOf("a", "ejemplo-jazz"), ahora.take(2).map { it.id })
+        assertEquals("Suiza", ahora[1].pais)
+        assertTrue(ahora[1].favorita)
+        assertFalse(ahora.any { it.id == "ejemplo-pop" })
+        assertEquals(tenia.size + Radio.EJEMPLOS.size - 3, ahora.size)
+        assertEquals(ahora, conIntegradas(ahora, Radio.EJEMPLOS))
+    }
+
+    @Test
+    fun loQueContestaElDirectorio() {
+        val fila = """{"stationuuid":"1","name":" Jazz FM ","url":"http://jazz.example/a","tags":"smooth jazz,x","countrycode":"JP","codec":"MP3"}"""
+        val l = estacionesDelDirectorio("""[$fila, 5, {"name":"sin enlace"}, $fila, {"stationuuid":"2","name":"B","url":"mms://b","url_resolved":"https://b.example/b","tags":""}, {"stationuuid":"3","name":"C","url":"http://c.example/c","codec":"WMA"}]""")!!
+        assertEquals(listOf("Jazz FM" to "Smooth jazz · Japón", "B" to "Radio"), l.map { it.nombre to it.detalle })
+        assertEquals("https://b.example/b", l[1].enlace)
+        assertFalse(l.any { it.ejemplo })
+        assertNull(estacionesDelDirectorio("<html>"))
+        assertTrue("name=radio+m%C3%BAsica%26x&" in rutaDelDirectorio(" radio música&x "))
     }
 
     @Test

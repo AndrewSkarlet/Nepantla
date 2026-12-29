@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -27,6 +28,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -134,71 +136,131 @@ fun PantallaRadio(audiolibros: List<Cancion>, acciones: AccionesReproductor, col
 }
 
 // Tocar una estación la pone y abre su reproductor; mantenerla o tocar ⋮ abre sus opciones
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EnVivo() {
     val ahora by Radio.fuente.ahora.collectAsState()
     var genero by rememberSaveable { mutableStateOf<String?>(null) }
     var opcionesDe by remember { mutableStateOf<Estacion?>(null) }
-    val generos = generosDe(Radio.estaciones)
-    // Si se borró la última de ese género, se ven todas
-    val elegido = genero?.takeIf { g -> generos.any { it.equals(g, ignoreCase = true) } }
-    val visibles = enElDial(Radio.estaciones, elegido)
-    if (Radio.estaciones.isEmpty()) {
-        Text(
-            "Aún no tienes estaciones. Agrega una con el botón + y su enlace.", style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp)
-        )
-        return
-    }
-    // Con un solo género no hay nada que elegir
-    if (generos.size > 1) Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        (listOf<String?>(null) + generos).forEach { g ->
-            androidx.compose.material3.FilterChip(g == elegido, { genero = g }, { Text(g ?: "Todas") }, shape = RoundedCornerShape(if (g == elegido) 20.dp else 12.dp))
-        }
-    }
-    CarruselDeRadio(visibles, ahora) { opcionesDe = it }
-    Spacer(Modifier.height(20.dp))
-    val recientes = Radio.recientes.mapNotNull { id -> Radio.estaciones.firstOrNull { it.id == id } }
-    EscuchadasHacePoco(recientes, 16.dp)
-    Text(
-        "Tus estaciones", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 20.dp, top = if (recientes.isEmpty()) 0.dp else 22.dp, bottom = 10.dp)
-    )
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        visibles.forEachIndexed { i, e ->
-            val suya = ahora.de(e)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(formaEnGrupo(i, visibles.size))
-                    .background(colorTarjeta())
-                    .combinedClickable(onLongClick = { opcionesDe = e }) {
-                        ponerEstacion(e)
-                    }
-                    .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
-            ) {
-                LogoDeEstacion(e)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(e.nombre, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        if (suya.estado.activa) suya.sonando ?: suya.estado.texto else e.detalle, style = MaterialTheme.typography.bodyMedium,
-                        color = if (suya.estado.activa) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton({ opcionesDe = e }) {
-                    Icon(painterResource(R.drawable.ic_more_vert), "Opciones de ${e.nombre}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+    var consulta by rememberSaveable { mutableStateOf("") }
+    CampoDeEstaciones(consulta) { consulta = it }
+    if (consulta.isNotBlank()) {
+        AtrasEnPestana { consulta = "" }
+        EstacionesBuscadas(consulta, ahora) { opcionesDe = it }
+    } else if (Radio.estaciones.isEmpty()) Text(
+        "Aún no tienes estaciones. Búscalas por su nombre, o agrega una con el botón + y su enlace.", style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp)
+    ) else {
+        val generos = generosDe(Radio.estaciones)
+        // Si se borró la última de ese género, se ven todas
+        val elegido = genero?.takeIf { g -> generos.any { it.equals(g, ignoreCase = true) } }
+        val visibles = enElDial(Radio.estaciones, elegido)
+        // Con un solo género no hay nada que elegir
+        if (generos.size > 1) Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            (listOf<String?>(null) + generos).forEach { g ->
+                androidx.compose.material3.FilterChip(g == elegido, { genero = g }, { Text(g ?: "Todas") }, shape = RoundedCornerShape(if (g == elegido) 20.dp else 12.dp))
             }
         }
+        CarruselDeRadio(visibles, ahora) { opcionesDe = it }
+        Spacer(Modifier.height(20.dp))
+        val recientes = Radio.recientes.mapNotNull { id -> Radio.estaciones.firstOrNull { it.id == id } }
+        EscuchadasHacePoco(recientes, 16.dp)
+        TituloDeEstaciones("Tus estaciones", if (recientes.isEmpty()) 0.dp else 22.dp)
+        ListaDeEstaciones(visibles, ahora, { opcionesDe = it })
     }
     opcionesDe?.let { e -> OpcionesDeEstacion(e, onBorrada = {}) { opcionesDe = null } }
 }
+
+@Composable
+private fun TituloDeEstaciones(texto: String, arriba: Dp) =
+    Text(texto, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = arriba, bottom = 10.dp))
+
+@Composable
+private fun CampoDeEstaciones(consulta: String, onCambio: (String) -> Unit) = OutlinedTextField(
+    consulta, onCambio, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), singleLine = true, shape = CircleShape,
+    placeholder = { Text("Buscar estaciones por nombre", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.padding(start = 6.dp)) },
+    trailingIcon = if (consulta.isEmpty()) null else ({ IconButton({ onCambio("") }) { Icon(painterResource(R.drawable.ic_close), "Borrar lo escrito") } }),
+    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Search)
+)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ListaDeEstaciones(estaciones: List<Estacion>, ahora: RadioAhora, onOpciones: (Estacion) -> Unit) = Column(
+    Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)
+) {
+    estaciones.forEachIndexed { i, e ->
+        val suya = ahora.de(e)
+        // Las de internet todavía no son de la persona: en lugar de opciones, agregarla
+        val guardada = Radio.estaciones.firstOrNull { it.id == e.id || it.enlace == e.enlace }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(formaEnGrupo(i, estaciones.size))
+                .background(colorTarjeta())
+                .combinedClickable(onLongClick = { guardada?.let(onOpciones) }) { ponerEstacion(guardada ?: e) }
+                .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
+        ) {
+            LogoDeEstacion(e)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(e.nombre, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (suya.estado.activa) suya.sonando ?: suya.estado.texto else e.detalle, style = MaterialTheme.typography.bodyMedium,
+                    color = if (suya.estado.activa) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (guardada != null) IconButton({ onOpciones(guardada) }) {
+                Icon(painterResource(R.drawable.ic_more_vert), "Opciones de ${e.nombre}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else IconButton({ Radio.poner(e) }) { Icon(painterResource(R.drawable.ic_add), "Agregar ${e.nombre} a tus estaciones", tint = MaterialTheme.colorScheme.primary) }
+        }
+    }
+}
+
+// Primero las suyas, sin salir del teléfono. En internet, solo si toca el botón
+@Composable
+private fun EstacionesBuscadas(consulta: String, ahora: RadioAhora, onOpciones: (Estacion) -> Unit) {
+    val alcance = rememberCoroutineScope()
+    val suyas = remember(consulta, Radio.estaciones) { buscarEstaciones(Radio.estaciones, consulta) }
+    var buscando by remember(consulta) { mutableStateOf(false) }
+    var fallo by remember(consulta) { mutableStateOf(false) }
+    var halladas by remember(consulta) { mutableStateOf<List<Estacion>?>(null) }
+    var avisando by remember { mutableStateOf(false) }
+    fun buscar() {
+        buscando = true
+        fallo = false
+        alcance.launch { DirectorioRadio.buscar(consulta).let { halladas = it; fallo = it == null; buscando = false } }
+    }
+    TituloDeEstaciones("Tus estaciones", 4.dp)
+    if (suyas.isEmpty()) NotaDeRadio("Ninguna de las tuyas se llama así.") else ListaDeEstaciones(suyas, ahora, onOpciones)
+    TituloDeEstaciones("En internet", 22.dp)
+    val encontradas = halladas
+    when {
+        encontradas == null -> {
+            NotaDeRadio(if (fallo) "No se pudo buscar. Revisa tu conexión." else "Lo que escribiste se envía a Radio Browser, un directorio abierto de estaciones.")
+            BotonGrande(if (buscando) "Buscando…" else if (fallo) "Reintentar" else "Buscar en internet", Modifier.padding(horizontal = 16.dp), habilitado = !buscando) {
+                if (Radio.directorioAceptado) buscar() else avisando = true
+            }
+        }
+        encontradas.isEmpty() -> NotaDeRadio("El directorio no tiene ninguna con ese nombre.")
+        else -> {
+            ListaDeEstaciones(encontradas, ahora, onOpciones)
+            NotaDeRadio("De Radio Browser. Las agrega la gente: alguna puede no sonar.", 10.dp)
+        }
+    }
+    if (avisando) DialogoPregunta(
+        "¿Buscar en internet?", "Lo que escribas se envía a Radio Browser (radio-browser.info), un directorio abierto de estaciones. También puede ver tu dirección IP. No se envía nada de tu música ni qué estación escoges.",
+        "Buscar", "Ahora no", onRechazar = { avisando = false }
+    ) { avisando = false; Radio.aceptarDirectorio(); buscar() }
+}
+
+@Composable
+private fun NotaDeRadio(texto: String, arriba: Dp = 0.dp) = Text(
+    texto, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = arriba, bottom = 12.dp)
+)
 
 // La pone, si no era la que ya sonaba, y abre su reproductor
 fun ponerEstacion(e: Estacion) {
@@ -227,7 +289,7 @@ internal fun FilaEstacionEncontrada(e: Estacion, posicion: Int, total: Int) = Ro
     }
 }
 
-// Editar y borrar. Las de muestra, igual que las propias
+// Editar y borrar. Las integradas, igual que las propias
 @Composable
 fun OpcionesDeEstacion(estacion: Estacion, onBorrada: () -> Unit, onCerrar: () -> Unit) {
     var editando by remember { mutableStateOf(false) }
@@ -260,13 +322,13 @@ private fun HojaEstacion(estacion: Estacion?, onCerrar: () -> Unit) {
             OutlinedTextField(nombre, { nombre = it }, ancho, label = { Text("Nombre") }, singleLine = true, shape = CircleShape)
             OutlinedTextField(
                 enlace, { enlace = it }, ancho, label = { Text("Enlace de la emisión") }, singleLine = true, shape = CircleShape, isError = enlace.isNotBlank() && valido == null,
-                supportingText = { Text(if (enlace.isNotBlank() && valido == null) "No parece un enlace" else "El del audio, no el de la página. También sirve un .m3u o .pls") },
+                supportingText = { Text(if (enlace.isNotBlank() && valido == null) "No parece un enlace" else "El del audio, no el de la página. También sirve un .m3u8, .m3u o .pls") },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)
             )
             OutlinedTextField(genero, { genero = it }, ancho, label = { Text("Género (opcional)") }, singleLine = true, shape = CircleShape)
             BotonGrande("Guardar", Modifier.padding(top = 6.dp), habilitado = nombre.isNotBlank() && valido != null) {
                 if (valido != null) Radio.poner(
-                    Estacion(estacion?.id ?: java.util.UUID.randomUUID().toString(), nombre.trim(), genero.trim(), estacion?.color ?: colorDeEstacion(nombre), valido, favorita = estacion?.favorita == true)
+                    Estacion(estacion?.id ?: java.util.UUID.randomUUID().toString(), nombre.trim(), genero.trim(), estacion?.color ?: colorDeEstacion(nombre), valido, favorita = estacion?.favorita == true, pais = estacion?.pais.orEmpty())
                 )
                 onCerrar()
             }

@@ -99,8 +99,8 @@ class ConexionRadio(private val esperaMs: Int = 10_000, private val alTitulo: (S
         return EmisionRadio(flujo, extensionDeRadio(tipo, ruta), kbps, finita = c.contentLengthLong > 0 && !esEstacion)
     }
 
-    // Un pedazo de una emisión HLS, su lista o su llave
-    private fun bajar(enlace: String, rango: LongRange?): ByteArray {
+    // Algo entero: un pedazo de una emisión HLS, su lista, su llave, o la respuesta del directorio
+    internal fun bajar(enlace: String, rango: LongRange?): ByteArray {
         val (c, _) = conectar(enlace, rango)
         val todo = ByteArrayOutputStream()
         val b = ByteArray(32 shl 10)

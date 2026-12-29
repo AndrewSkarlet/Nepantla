@@ -164,7 +164,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "Nepantla no requiere cuentas, no contiene publicidad y no incorpora sistemas de seguimiento publicitario.",
         "Tu biblioteca musical, tu historial y tus preferencias se almacenan localmente en tu dispositivo.",
         "Nepantla no necesita conocer tu identidad para funcionar.",
-        "Algunas funciones pueden conectarse a internet para consultar información musical o reproducir estaciones de radio, y otras conectan tus dispositivos entre sí dentro de tu red local. Cuando utilizas estas funciones, se transmite únicamente la información necesaria para realizar la operación correspondiente.",
+        "Algunas funciones pueden conectarse a internet para consultar información musical, buscar o reproducir estaciones de radio, y otras conectan tus dispositivos entre sí dentro de tu red local. Cuando utilizas estas funciones, se transmite únicamente la información necesaria para realizar la operación correspondiente.",
         "Tú decides cuándo y cómo utilizar estas funciones.",
         "En pocas palabras, eres responsable de su uso y no recopilo tus datos: todo se procesa de forma interna."
     ),
@@ -215,7 +215,9 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Información técnica de la conexión.",
         "- El nombre de la aplicación (Nepantla) y otros datos de la solicitud.",
         "Algunas estaciones utilizan conexiones sin cifrar (HTTP). En esas circunstancias, otros dispositivos o intermediarios con acceso a la red podrían observar información sobre las solicitudes de reproducción.",
+        "Algunas estaciones mandan el audio en pedazos (HLS): mientras suenan, Nepantla los va pidiendo a su servidor o a donde él diga.",
         "Nepantla no controla las políticas de privacidad ni las prácticas de almacenamiento de las estaciones de radio.",
+        "Buscar entre tus estaciones se hace en tu teléfono. Solo si tocas «Buscar en internet», lo que escribiste se envía a Radio Browser (radio-browser.info), un directorio abierto de estaciones, que también puede recibir tu dirección IP y el nombre de la aplicación. La primera vez se te avisa y tú decides. No se le dice qué estación escoges.",
         "No se envía tu historial musical a las estaciones como parte de una función de seguimiento de Nepantla."
     ),
     "Conectar dispositivos" to listOf(
@@ -317,6 +319,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- MusicBrainz, para consultar información musical.",
         "- Wikipedia, Wikidata, Wikimedia Commons y Cover Art Archive, para las fotos, las descripciones y las portadas.",
         "- Estaciones de radio, para recibir transmisiones de audio.",
+        "- Radio Browser, para buscar estaciones cuando tú lo pides.",
         "- Servicios de respaldo proporcionados por Android.",
         "Cada servicio externo tiene sus propias condiciones y políticas de privacidad.",
         "Nepantla no controla las prácticas de tratamiento de datos de estos proveedores."

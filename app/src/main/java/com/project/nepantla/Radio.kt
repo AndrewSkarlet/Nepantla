@@ -12,13 +12,15 @@ import org.json.JSONObject
 
 // ---------- Radio por internet: las estaciones y el contrato con la pantalla ----------
 //
-// Las estaciones son de la persona: las agrega con su enlace, las edita y las borra. Al principio trae tres de muestra, que
-// lo dicen y se borran igual. Quien las hace sonar es RadioNucleo.
+// Las estaciones son de la persona: las agrega con su enlace o las busca (DirectorioRadio.kt), las edita y las borra. Trae unas
+// integradas, que se borran igual. Quien las hace sonar es RadioNucleo.
 
 data class Estacion(
-    val id: String, val nombre: String, val genero: String, val color: Color, val enlace: String, val ejemplo: Boolean = false, val favorita: Boolean = false
+    val id: String, val nombre: String, val genero: String, val color: Color, val enlace: String, val ejemplo: Boolean = false, val favorita: Boolean = false,
+    // En español, para enseñarlo. Vacío: no se sabe
+    val pais: String = ""
 ) {
-    val detalle: String get() = listOfNotNull(genero.ifBlank { null }, "ejemplo".takeIf { ejemplo }).joinToString(" · ").ifEmpty { "Radio" }
+    val detalle: String get() = listOfNotNull(genero.ifBlank { null }, pais.ifBlank { null }).joinToString(" · ").ifEmpty { "Radio" }
     val letra: String get() = nombre.take(1).uppercase()
 }
 
@@ -66,26 +68,56 @@ interface FuenteRadio {
 object Radio {
     val fuente: FuenteRadio = RadioNucleo
 
-    // Tres de la radio pública suiza (SRG SSR), sin anuncios ni locución. Los enlaces son los que publica ella misma en
-    // www.broadcast.ch («Links for streaming internet radio», 2026)
+    // Música de México y de Japón (Andrew, 29 dic 2026), y tres de la radio pública suiza. De dónde sale cada enlace:
+    //  - México: el Instituto Mexicano de la Radio, que es pública. Su página no los publica: son los de una lista de estaciones en GitHub
+    //    (RicNav/RadioStationsMexico), así que son los primeros que hay que mirar si una deja de sonar
+    //  - Shonan Beach FM: www.beachfm.co.jp/about/help. LISTEN.moe: su documentación para otras apps. Gensokyo Radio: stream.gensokyoradio.net,
+    //    y sus preguntas frecuentes dejan oírla en otras apps
+    //  - Suiza (SRG SSR), sin anuncios ni locución: www.broadcast.ch
     val EJEMPLOS = listOf(
-        Estacion("ejemplo-jazz", "Radio Swiss Jazz", "Jazz", Color(0xFF3A6BB0), "http://stream.srg-ssr.ch/srgssr/rsj/mp3/128", ejemplo = true),
-        Estacion("ejemplo-clasica", "Radio Swiss Classic", "Clásica", Color(0xFF8A4FA3), "http://stream.srg-ssr.ch/srgssr/rsc_de/mp3/128", ejemplo = true),
-        Estacion("ejemplo-pop", "Radio Swiss Pop", "Pop", Color(0xFFC4492F), "http://stream.srg-ssr.ch/srgssr/rsp/mp3/128", ejemplo = true)
+        integrada("horizonte", "Horizonte 107.9", "Jazz", "México", 0xFF1F6F8B, "https://s2.mexside.net/8014/stream"),
+        integrada("opus", "Opus 94.5", "Clásica", "México", 0xFF7A3B69, "https://s2.mexside.net/8016/stream"),
+        integrada("reactor", "Reactor 105.7", "Rock", "México", 0xFFC0392B, "https://s2.mexside.net/8002/stream"),
+        integrada("xeb", "La B Grande", "Mexicana", "México", 0xFF2E7D4F, "https://s2.mexside.net/8024/stream"),
+        integrada("shonan", "Shonan Beach FM", "Jazz", "Japón", 0xFF2C7DA0, "https://shonanbeachfm.out.airtime.pro/shonanbeachfm_c"),
+        integrada("listenmoe", "LISTEN.moe", "J-pop", "Japón", 0xFFE0476B, "https://listen.moe/fallback"),
+        // Transmite desde Estados Unidos: lo japonés es la música
+        integrada("gensokyo", "Gensokyo Radio", "Juegos japoneses", "", 0xFFB5761A, "https://stream.gensokyoradio.net/3"),
+        Estacion("ejemplo-jazz", "Radio Swiss Jazz", "Jazz", Color(0xFF3A6BB0), "http://stream.srg-ssr.ch/srgssr/rsj/mp3/128", ejemplo = true, pais = "Suiza"),
+        Estacion("ejemplo-clasica", "Radio Swiss Classic", "Clásica", Color(0xFF8A4FA3), "http://stream.srg-ssr.ch/srgssr/rsc_de/mp3/128", ejemplo = true, pais = "Suiza"),
+        Estacion("ejemplo-pop", "Radio Swiss Pop", "Pop", Color(0xFFC4492F), "http://stream.srg-ssr.ch/srgssr/rsp/mp3/128", ejemplo = true, pais = "Suiza")
     )
+
+    private fun integrada(id: String, nombre: String, genero: String, pais: String, color: Long, enlace: String) =
+        Estacion("ejemplo-$id", nombre, genero, Color(color), enlace, ejemplo = true, pais = pais)
 
     var estaciones by mutableStateOf<List<Estacion>>(emptyList())
         private set
     private var contexto: Context? = null
 
-    // Las de muestra se ponen una sola vez: quien las borra no las vuelve a ver
+    // Las integradas se ponen una sola vez: quien las borra no las vuelve a ver. Las que trae una versión nueva se agregan a las que ya había
     fun iniciar(context: Context) {
         if (contexto != null) return
         contexto = context.applicationContext
         val guardadas = preferencias()?.getString(CLAVE, null)
-        estaciones = guardadas?.let(::estacionesDeTexto) ?: EJEMPLOS
-        if (guardadas == null) guardar(estaciones)
+        val tenia = guardadas?.let(::estacionesDeTexto)
+        val alDia = preferencias()?.getInt(CLAVE_INTEGRADAS, 0) == INTEGRADAS
+        estaciones = if (tenia == null) EJEMPLOS else if (alDia) tenia else conIntegradas(tenia, EJEMPLOS)
+        if (guardadas == null || !alDia) {
+            guardar(estaciones)
+            preferencias()?.edit()?.putInt(CLAVE_INTEGRADAS, INTEGRADAS)?.apply()
+        }
+        directorioAceptado = preferencias()?.getBoolean(CLAVE_DIRECTORIO, false) == true
         recientes = preferencias()?.getString(CLAVE_RECIENTES, null).orEmpty().split('\n').filter { it.isNotEmpty() }
+    }
+
+    // Ya leyó qué se manda al buscar en internet
+    var directorioAceptado by mutableStateOf(false)
+        private set
+
+    fun aceptarDirectorio() {
+        directorioAceptado = true
+        preferencias()?.edit()?.putBoolean(CLAVE_DIRECTORIO, true)?.apply()
     }
 
     // Sus ids, de la última a la primera
@@ -122,12 +154,23 @@ object Radio {
     private fun preferencias() = contexto?.getSharedPreferences("nepantla_radio", Context.MODE_PRIVATE)
     private const val CLAVE = "estaciones"
     private const val CLAVE_RECIENTES = "escuchadas"
+    private const val CLAVE_DIRECTORIO = "directorio"
+    // Sube al agregar integradas
+    private const val CLAVE_INTEGRADAS = "integradas"
+    private const val INTEGRADAS = 2
+}
+
+// Las de quien ya tenía la app, más las integradas que no conocía. Las tres suizas ya las vio: si no están, las borró
+internal fun conIntegradas(tenia: List<Estacion>, integradas: List<Estacion>): List<Estacion> {
+    val deAntes = setOf("ejemplo-jazz", "ejemplo-clasica", "ejemplo-pop")
+    val suyas = tenia.map { e -> integradas.firstOrNull { it.id == e.id && e.ejemplo }?.copy(favorita = e.favorita) ?: e }
+    return suyas + integradas.filter { i -> i.id !in deAntes && suyas.none { it.id == i.id || it.enlace == i.enlace } }
 }
 
 internal fun estacionesATexto(lista: List<Estacion>): String = JSONArray().apply {
     lista.forEach {
         put(JSONObject().put("id", it.id).put("nombre", it.nombre).put("genero", it.genero).put("color", it.color.toArgb())
-            .put("enlace", it.enlace).put("ejemplo", it.ejemplo).put("favorita", it.favorita))
+            .put("enlace", it.enlace).put("ejemplo", it.ejemplo).put("favorita", it.favorita).put("pais", it.pais))
     }
 }.toString()
 
@@ -138,7 +181,7 @@ internal fun estacionesDeTexto(texto: String): List<Estacion>? = runCatching {
         val f = filas.optJSONObject(i) ?: return@mapNotNull null
         val id = f.optString("id").ifEmpty { return@mapNotNull null }
         val enlace = enlaceDeRadio(f.optString("enlace")) ?: return@mapNotNull null
-        Estacion(id, f.optString("nombre"), f.optString("genero"), Color(f.optInt("color", COLORES_RADIO[0].toArgb())), enlace, f.optBoolean("ejemplo"), f.optBoolean("favorita"))
+        Estacion(id, f.optString("nombre"), f.optString("genero"), Color(f.optInt("color", COLORES_RADIO[0].toArgb())), enlace, f.optBoolean("ejemplo"), f.optBoolean("favorita"), f.optString("pais"))
     }.distinctBy { it.id }
 }.getOrNull()
 
