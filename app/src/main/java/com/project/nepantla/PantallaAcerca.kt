@@ -95,6 +95,9 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Motor 0.43.0" to listOf(
+        "Mide hasta qué tono llega cada canción y si pasó antes por un formato que recorta el sonido, como el MP3."
+    ),
     "Interfaz 0.35.0" to listOf(
         "En el modo oscuro ya se ven las opciones que no están elegidas.",
         "Sonido queda en medio de la barra.",
@@ -103,6 +106,7 @@ val NOVEDADES = listOf(
     ),
     "Nepantla 0.30.0 Beta" to listOf(
         "Si puntúas con estrellas, solo las de 5 son favoritas. Las de 4 tienen su propia lista, Preferentes, debajo de Favoritas.",
+        "Tocar la insignia de calidad en el reproductor revisa la canción: su espectro, hasta dónde llega el sonido y, en palabras sencillas, si de verdad es de alta calidad.",
         "Respaldo automático cada día, cada semana o cada mes, en la carpeta que escojas. Conserva los últimos 3, 5 o 10. Viene apagado: está en Ajustes › Respaldo.",
         "En Ajustes › Biblioteca, «Preferir la imagen de la carpeta» pone cover.jpg o folder.jpg antes que la que trae la canción.",
         "El temporizador ya no se quita ni pausa la música si controlas otro teléfono y escoges otro álbum, y cuenta también los minutos que el teléfono pasó dormido.",

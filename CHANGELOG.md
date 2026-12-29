@@ -7,6 +7,7 @@ Todas son betas de diciembre de 2026.
 ## 0.30.0
 
 - Con estrellas, solo las de 5 son favoritas. Las de 4 van en una lista nueva, Preferentes.
+- Revisión de calidad con espectro, al tocar la insignia del reproductor.
 - Respaldo automático cada día, semana o mes.
 - Preferir la imagen de la carpeta antes que la que trae la canción.
 - Temporizador: «Fin de la canción» sigue a la que escojas al controlar otro teléfono, y los minutos cuentan aunque el teléfono duerma.
