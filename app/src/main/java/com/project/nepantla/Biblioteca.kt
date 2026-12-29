@@ -295,7 +295,7 @@ fun PantallaBiblioteca(
     val recientes = remember(canciones, conHistorial) { if (conHistorial) Historial.recientes(context) else emptyList() }
     // Lo que además se puede encontrar al buscar: tus listas y las automáticas
     LaunchedEffect(buscando) { if (buscando && PlaylistsAutomaticas.listas.isEmpty()) PlaylistsAutomaticas.actualizar(context) }
-    val listasBuscables = remember(colecciones.listas, colecciones.favoritos, colecciones.ordenes, porId, conHistorial, PlaylistsAutomaticas.listas) {
+    val listasBuscables = remember(colecciones.listas, colecciones.favoritos, colecciones.estrellas, colecciones.formaDePuntuar, colecciones.ordenes, porId, conHistorial, PlaylistsAutomaticas.listas) {
         if (conHistorial) listasBuscables(colecciones, porId, Historial.veces(context), Historial.recientes(context))
         else listasBuscables(colecciones, porId, emptyMap(), emptyList())
     }

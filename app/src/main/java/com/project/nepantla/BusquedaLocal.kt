@@ -87,11 +87,11 @@ internal fun automaticasBuscables(armadas: Map<PlaylistAutomatica, List<Cancion>
 internal fun listasBuscables(
     colecciones: Colecciones, porId: Map<Long, Cancion>, veces: Map<Long, Int>, recientes: List<Long> = emptyList()
 ): List<ListaBuscable> {
-    val favoritas = cancionesDeLista(LISTA_FAVORITAS, porId, colecciones, veces)
-    val masEscuchadas = cancionesDeLista(LISTA_MAS_ESCUCHADAS, porId, colecciones, veces)
     return buildList {
-        add(ListaBuscable(LISTA_FAVORITAS, tituloDeLista(LISTA_FAVORITAS), true, favoritas.size, favoritas.firstOrNull()?.id))
-        add(ListaBuscable(LISTA_MAS_ESCUCHADAS, tituloDeLista(LISTA_MAS_ESCUCHADAS), true, masEscuchadas.size, masEscuchadas.firstOrNull()?.id))
+        listasFijas(colecciones.formaDePuntuar).forEach { clave ->
+            val suyas = cancionesDeLista(clave, porId, colecciones, veces)
+            add(ListaBuscable(clave, tituloDeLista(clave), true, suyas.size, suyas.firstOrNull()?.id))
+        }
         addAll(automaticasBuscables(PlaylistsAutomaticas.listas))
         colecciones.listas.forEach { (nombre, ids) ->
             val presentes = ids.mapNotNull { porId[it] }

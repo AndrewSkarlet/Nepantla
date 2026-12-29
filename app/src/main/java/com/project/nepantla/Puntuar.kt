@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 
 // ---------- Puntuar las canciones (Andrew, 28 dic 2026) ----------
 //
-// Tres formas, y una sola verdad: la favorita. «Me gusta» es favorita, y también 4 o 5 estrellas; así la lista Favoritas, la mezcla y
+// Tres formas, y una sola verdad: la favorita. «Me gusta» es favorita, y también 5 estrellas; así la lista Favoritas, la mezcla y
 // los filtros sirven igual con las tres. Lo puntuado de una forma se conserva al cambiar a otra (Colecciones.kt).
 
 enum class FormaDePuntuar(val titulo: String) {
@@ -45,8 +45,9 @@ enum class FormaDePuntuar(val titulo: String) {
 }
 
 const val ESTRELLAS_MAXIMO = 5
-// Desde cuántas cuenta como favorita. Elección de Claude, por confirmar por Andrew
-const val ESTRELLAS_DE_FAVORITA = 4
+// Solo las de 5 son favoritas; las de 4 van en su lista, «Preferentes» (Andrew, 28 dic 2026)
+const val ESTRELLAS_DE_FAVORITA = 5
+const val ESTRELLAS_DE_PREFERENTE = 4
 
 // Pequeño, como lo pidió Andrew: el dibujo mide 20 dp, y se toca en 36
 @Composable
@@ -112,12 +113,13 @@ internal fun AjustesPuntuar(colecciones: Colecciones) {
     }
     val (toques, lista, mezcla) = when (forma) {
         FormaDePuntuar.ME_GUSTA -> Triple("Le pone «Me gusta», o se lo quita", "Las que te gustan", "Deja fuera las que no te gustan")
-        FormaDePuntuar.ESTRELLAS -> Triple("Le pone 5 estrellas, o se las quita", "Las de 4 y 5 estrellas", "Prefiere las de 4 y 5 estrellas")
+        FormaDePuntuar.ESTRELLAS -> Triple("Le pone 5 estrellas, o se las quita", "Las de 5 estrellas", "Prefiere las de 4 y 5 estrellas")
         FormaDePuntuar.FAVORITAS -> Triple("La marca como favorita, o la quita", "Las que tú marcas", "Toma en cuenta tus favoritas")
     }
     SeccionDeFilas("Qué cambia") {
         fila("toques") { FilaAjuste("Dos toques en la portada", toques, icono = R.drawable.ic_image) }
         fila("lista") { FilaAjuste("Tu lista Favoritas", lista, icono = R.drawable.ic_favorite) }
+        if (forma == FormaDePuntuar.ESTRELLAS) fila("preferentes") { FilaAjuste("Tu lista Preferentes", "Las de 4 estrellas", icono = R.drawable.ic_estrella) }
         fila("mezcla") { FilaAjuste("Tu mezcla de hoy", mezcla, icono = R.drawable.ic_shuffle) }
     }
 }

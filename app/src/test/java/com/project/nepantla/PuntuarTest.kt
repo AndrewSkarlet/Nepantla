@@ -18,9 +18,10 @@ class PuntuarTest {
     }
 
     @Test
-    fun cuatroOCincoEstrellasEsFavorita() {
-        c.fijarEstrellas(1, 4); c.fijarEstrellas(2, 3)
-        assertTrue(c.esFavorito(1)); assertFalse(c.esFavorito(2))
+    fun soloCincoEstrellasEsFavoritaYCuatroEsPreferente() {
+        c.fijarEstrellas(1, 5); c.fijarEstrellas(2, 4); c.fijarEstrellas(3, 3)
+        assertEquals(setOf(1L), c.favoritos)
+        assertEquals(setOf(2L), c.preferentes)
         c.fijarEstrellas(1, 2)
         assertFalse(c.esFavorito(1))
         assertEquals(2, c.estrellasDe(1))
@@ -38,7 +39,7 @@ class PuntuarTest {
 
     @Test
     fun quitarLaFavoritaOlvidaLasEstrellasQueLoContradicen() {
-        c.fijarEstrellas(1, 4)
+        c.fijarEstrellas(1, 5)
         c.alternarFavorito(1)
         assertEquals(0, c.estrellasDe(1))
         c.fijarEstrellas(1, 2)
@@ -53,6 +54,30 @@ class PuntuarTest {
         c.fijarGusta(1, false); assertEquals(false, c.gusta(1)); assertFalse(c.esFavorito(1))
         c.alternarFavorito(1); assertEquals(true, c.gusta(1))
         c.fijarGusta(1, null); assertNull(c.gusta(1))
+    }
+
+    @Test
+    fun preferenteYNoMeGustaSeExcluyen() {
+        c.fijarGusta(1, false); c.fijarEstrellas(1, 4)
+        assertNull(c.gusta(1))
+        c.fijarGusta(1, false)
+        assertEquals(emptySet<Long>(), c.preferentes)
+    }
+
+    // Hasta la 0.29.0, una de 4 estrellas se guardaba también como favorita
+    @Test
+    fun lasDeCuatroGuardadasComoFavoritasPasanAPreferentes() {
+        val viejas = PrefsEnMemoria()
+        viejas.edit().putStringSet("favoritos", setOf("1", "2", "3")).putString("estrellas", "1:4,2:5").apply()
+        val otra = Colecciones(viejas)
+        assertEquals(setOf(2L, 3L), otra.favoritos)
+        assertEquals(setOf(1L), otra.preferentes)
+    }
+
+    @Test
+    fun preferentesVaDebajoDeFavoritasYSoloConEstrellas() {
+        assertEquals(listOf(LISTA_FAVORITAS, LISTA_PREFERENTES, LISTA_MAS_ESCUCHADAS), listasFijas(FormaDePuntuar.ESTRELLAS))
+        assertEquals(listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS), listasFijas(FormaDePuntuar.FAVORITAS))
     }
 
     @Test

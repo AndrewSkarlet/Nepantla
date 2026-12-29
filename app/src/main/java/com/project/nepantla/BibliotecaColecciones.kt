@@ -206,13 +206,14 @@ fun VistaListas(
     val seleccionando = elegidas.isNotEmpty()
     val nombres = colecciones.listas.keys.sortedBy { it.lowercase() }
     val veces = remember { Historial.veces(context) }
-    // Solo estas dos: las que arma la app (PlaylistsAutomaticas) van en Inicio, no entre las tuyas
-    val automaticas = remember(porId, colecciones.favoritos) {
-        listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS).map { it to cancionesDeLista(it, porId, colecciones, veces) }
+    // Solo estas: las que arma la app (PlaylistsAutomaticas) van en Inicio, no entre las tuyas
+    val fijas = listasFijas(colecciones.formaDePuntuar)
+    val automaticas = remember(porId, colecciones.favoritos, colecciones.estrellas, fijas) {
+        fijas.map { it to cancionesDeLista(it, porId, colecciones, veces) }
     }
     val eqDeListas = rememberEqDeListas()
     fun personalizada(clave: String) = esPersonalizada(clave in colecciones.avanzadas, eqDeListas?.de(clave) != null)
-    val todas = remember(nombres) { listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS) + nombres }
+    val todas = remember(nombres, fijas) { fijas + nombres }
     fun cancionesElegidas() = elegidas.flatMap { cancionesDeLista(it, porId, colecciones, veces) }.distinctBy { it.id }
     fun alternar(clave: String) { elegidas = if (clave in elegidas) elegidas - clave else elegidas + clave }
 
@@ -239,7 +240,7 @@ fun VistaListas(
                         detalle = "Automática · ${pistas.size}",
                         personalizada = personalizada(clave),
                         portadas = remember(pistas) { portadasDeLista(pistas) },
-                        icono = if (clave == LISTA_FAVORITAS) R.drawable.ic_favorite else R.drawable.ic_stats,
+                        icono = when (clave) { LISTA_FAVORITAS -> R.drawable.ic_favorite; LISTA_PREFERENTES -> R.drawable.ic_estrella; else -> R.drawable.ic_stats },
                         seleccionando = seleccionando,
                         seleccionada = clave in elegidas,
                         onClick = { if (seleccionando) alternar(clave) else onAbrir(clave) },
@@ -325,10 +326,16 @@ fun VistaListas(
 // Listas que se arman solas. La clave empieza con «auto:» para no chocar con las tuyas
 internal const val PREFIJO_AUTO = "auto:"
 internal const val LISTA_FAVORITAS = "auto:favoritas"
+internal const val LISTA_PREFERENTES = "auto:preferentes"
 internal const val LISTA_MAS_ESCUCHADAS = "auto:escuchadas"
+
+// Las que siempre están, antes de las tuyas. Preferentes son las de 4 estrellas: sin estrellas no hay de dónde sacarlas
+internal fun listasFijas(forma: FormaDePuntuar): List<String> =
+    if (forma == FormaDePuntuar.ESTRELLAS) listOf(LISTA_FAVORITAS, LISTA_PREFERENTES, LISTA_MAS_ESCUCHADAS) else listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS)
 
 internal fun tituloDeLista(clave: String) = when (clave) {
     LISTA_FAVORITAS -> "Favoritas"
+    LISTA_PREFERENTES -> "Preferentes"
     LISTA_MAS_ESCUCHADAS -> "Más escuchadas"
     else -> PlaylistAutomatica.deClave(clave)?.titulo ?: clave
 }
@@ -356,6 +363,7 @@ internal fun cancionesDeLista(
     clave: String, porId: Map<Long, Cancion>, colecciones: Colecciones, veces: Map<Long, Int>
 ): List<Cancion> = when (clave) {
     LISTA_FAVORITAS -> colecciones.favoritos.mapNotNull { porId[it] }.sortedBy { it.titulo.lowercase() }
+    LISTA_PREFERENTES -> colecciones.preferentes.mapNotNull { porId[it] }.sortedBy { it.titulo.lowercase() }
     LISTA_MAS_ESCUCHADAS -> veces.entries.sortedByDescending { it.value }.mapNotNull { porId[it.key] }.take(50)
     // Por `porId`: se armó antes, y desde entonces pudo borrarse alguna
     else -> PlaylistsAutomaticas.canciones(clave)?.mapNotNull { porId[it.id] } ?: (colecciones.listas[clave] ?: emptyList()).mapNotNull { porId[it] }
@@ -485,7 +493,7 @@ fun VistaDeLista(
     val armada = PlaylistAutomatica.deClave(clave)
     LaunchedEffect(clave) { if (armada != null && PlaylistsAutomaticas.listas.isEmpty()) PlaylistsAutomaticas.actualizar(context) }
     val armadas = if (armada != null) PlaylistsAutomaticas.listas else null
-    val basePistas = remember(clave, colecciones.listas, colecciones.favoritos, porId, armadas) {
+    val basePistas = remember(clave, colecciones.listas, colecciones.favoritos, colecciones.estrellas, porId, armadas) {
         cancionesDeLista(clave, porId, colecciones, Historial.veces(context))
     }
     val veces = remember(clave, basePistas) { Historial.veces(context) }
@@ -500,6 +508,7 @@ fun VistaDeLista(
             lista = pistas,
             vacio = when (clave) {
                 LISTA_FAVORITAS -> "Toca dos veces una portada en el reproductor para marcarla como favorita"
+                LISTA_PREFERENTES -> "Aquí van las canciones con 4 estrellas"
                 LISTA_MAS_ESCUCHADAS -> "Aquí aparecerá lo que más escuches"
                 else -> if (armada != null) "Se arma sola con lo que escuchas y con el análisis de tu música" else "Mantén presionada cualquier canción en Biblioteca para agregarla a esta lista"
             },

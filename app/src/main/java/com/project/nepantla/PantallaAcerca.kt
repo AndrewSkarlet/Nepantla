@@ -95,6 +95,9 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.30.0 Beta" to listOf(
+        "Si puntúas con estrellas, solo las de 5 son favoritas. Las de 4 tienen su propia lista, Preferentes, debajo de Favoritas."
+    ),
     "Nepantla 0.29.0 Beta" to listOf(
         "Marca estaciones de radio como favoritas: van primero en el dial. También verás las que escuchaste hace poco.",
         "Escoge una carpeta para tus audiolibros. Cada carpeta de adentro, o cada archivo suelto, es un libro, y quedan aparte de tu música."

@@ -4,6 +4,10 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.30.0
+
+- Con estrellas, solo las de 5 son favoritas. Las de 4 van en una lista nueva, Preferentes.
+
 ## 0.29.0
 
 - Radio: las estaciones pasan como tarjetas, con su dial. Se pueden marcar favoritas, y quedan a la mano las que escuchaste hace poco.

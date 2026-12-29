@@ -29,7 +29,7 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
 
     // ---------- Puntuar (Puntuar.kt) ----------
     //
-    // La favorita manda: `noGustan` nunca tiene una favorita, y una con menos de 4 estrellas tampoco lo es. Lo que no se ha
+    // La favorita manda: `noGustan` nunca tiene una favorita, y una con menos de 5 estrellas tampoco lo es. Lo que no se ha
     // puntuado con estrellas y es favorita cuenta como 5, así quien cambia de forma no empieza de cero.
 
     var formaDePuntuar by mutableStateOf(FormaDePuntuar.desdeClave(prefs.getString("puntuar", null)))
@@ -41,6 +41,12 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
     var estrellas by mutableStateOf(leerEstrellas(prefs.getString("estrellas", null)))
         private set
 
+    // Las de 4: una lista aparte, debajo de Favoritas
+    val preferentes: Set<Long> get() = estrellas.filterValues { it == ESTRELLAS_DE_PREFERENTE }.keys
+
+    // Hasta la 0.29.0, las de 4 también eran favoritas
+    init { fijarPuntos(favoritos.filterTo(LinkedHashSet()) { (estrellas[it] ?: ESTRELLAS_MAXIMO) >= ESTRELLAS_DE_FAVORITA }, noGustan, estrellas) }
+
     fun cambiarFormaDePuntuar(forma: FormaDePuntuar) {
         formaDePuntuar = forma
         prefs.edit().putString("puntuar", forma.name).apply()
@@ -49,7 +55,9 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
     fun gusta(id: Long): Boolean? = when (id) { in favoritos -> true; in noGustan -> false; else -> null }
 
     fun fijarGusta(id: Long, gusta: Boolean?) = fijarPuntos(
-        if (gusta == true) favoritos + id else favoritos - id, if (gusta == false) noGustan + id else noGustan - id, estrellas.acordes(listOf(id), gusta == true)
+        if (gusta == true) favoritos + id else favoritos - id, if (gusta == false) noGustan + id else noGustan - id,
+        // «No me gusta» tampoco va con 4 estrellas
+        estrellas.acordes(listOf(id), gusta == true).let { if (gusta == false && id in preferentes) it - id else it }
     )
 
     // 0: sin puntuar
@@ -60,7 +68,7 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
     fun fijarEstrellas(id: Long, cuantas: Int) {
         val n = cuantas.coerceIn(0, ESTRELLAS_MAXIMO)
         val favorita = n >= ESTRELLAS_DE_FAVORITA
-        fijarPuntos(if (favorita) favoritos + id else favoritos - id, if (favorita) noGustan - id else noGustan, if (n == 0) estrellas - id else estrellas + (id to n))
+        fijarPuntos(if (favorita) favoritos + id else favoritos - id, if (n >= ESTRELLAS_DE_PREFERENTE) noGustan - id else noGustan, if (n == 0) estrellas - id else estrellas + (id to n))
     }
 
     // Las estrellas que contradicen lo que se acaba de decir se olvidan

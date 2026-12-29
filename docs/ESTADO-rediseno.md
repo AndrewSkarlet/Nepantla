@@ -22,11 +22,12 @@ Andrew aprobó empezarlo el 28 de diciembre de 2026, sobre unas maquetas. Va por
 - El ecualizador de Sonido es solo el global. El de una lista sale al mantenerla presionada o en sus opciones; el de una canción, en su menú; el de un álbum, en el suyo.
 - El ajolote, con las branquias más definidas: aprobado ese día.
 - Puntuar se cambia entre «Me gusta» y estrellas, y en el reproductor van más pequeños que en la maqueta.
+- Solo las de 5 estrellas son favoritas; las de 4 son las preferentes, un poco más abajo (28 dic 2026, 19:42). Que sea una lista propia es lectura de Claude.
 
 ## Elecciones de Claude, por confirmar
 
 - El orden de las pestañas, y que Juntos deje de ser una: es un botón en Inicio y una fila en Ajustes.
-- Las de 4 y 5 estrellas cuentan como favoritas, y una favorita sin estrellas vale 5. Ordenar y filtrar por estrellas va en la parte 4.
+- «Preferentes» solo sale si se puntúa con estrellas, y la mezcla de hoy prefiere las de 4 y 5. Una favorita sin estrellas vale 5. Ordenar y filtrar por estrellas va en la parte 4.
 - La gráfica del ecualizador es la curva sobre las barras, y es la que calcula el motor: donde dos bandas se suman, pasa de los tiradores.
 - En el reproductor quedan los dos ecualizadores, el global y «Asignar EQ». Los efectos solo están en el global.
 - «Recordar para esta canción» manda sobre la lista. Al encenderlo, la velocidad general vuelve a 1x.

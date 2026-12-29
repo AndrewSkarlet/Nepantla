@@ -37,8 +37,8 @@ android {
         minSdk = 26
         targetSdk = 37
         // Qué número sube con cada cambio: docs/ESTADO-versiones.md. versionCode nunca baja, o Android no instala la APK encima
-        versionCode = 28
-        versionName = "0.29.0 Beta"
+        versionCode = 29
+        versionName = "0.30.0 Beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Commit de git con el que se compiló (va en los informes de diagnóstico)

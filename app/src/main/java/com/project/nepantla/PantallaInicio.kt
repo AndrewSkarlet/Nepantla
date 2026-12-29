@@ -226,7 +226,7 @@ private fun ContenidoInicio(
     val dia = remember { System.currentTimeMillis().let { (it + java.util.TimeZone.getDefault().getOffset(it)) / 86_400_000L } }
     // El historial se vuelve a leer al cambiar de canción; la mezcla solo cambia cada día
     val recientesIds = remember(actual) { Historial.recientes(context) }
-    val mezcla = remember(canciones, dia) { mezclaDelDia(canciones.filter { it.id !in colecciones.noGustan }, Historial.veces(context), colecciones.favoritos, dia) }
+    val mezcla = remember(canciones, dia) { mezclaDelDia(canciones.filter { it.id !in colecciones.noGustan }, Historial.veces(context), colecciones.favoritos + colecciones.preferentes, dia) }
     val hayHistorial = recientesIds.isNotEmpty()
     val vuelve = remember(canciones, recientesIds) {
         val porId = canciones.associateBy { it.id }
