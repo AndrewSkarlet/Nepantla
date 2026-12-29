@@ -4,6 +4,15 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.32.0
+
+- BitPerfect manda cada canción con los bits y la frecuencia de su archivo, sin suavizar nada, y dice cuánto se comprobó de lo entregado al DAC.
+- Si el DAC no acepta una canción, esa va por BitperfectXMixed con aviso, o la música se detiene, como elijas.
+- BitperfectXMixed puede llevar una misma frecuencia de salida para todas las canciones.
+- Directo al DAC, el volumen máximo se puede subir de 100 a 120.
+- Subir y bajar el volumen del DAC ya no lo deja más bajo.
+- La burbuja del reproductor dice solo BitPerfect o BitperfectXMixed, en su color.
+
 ## 0.31.0
 
 - Radio: suenan las estaciones HLS, hay estaciones de música de México y de Japón, y se buscan por nombre, también en un directorio de internet con aviso.
