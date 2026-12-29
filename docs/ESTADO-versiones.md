@@ -11,7 +11,7 @@ Decisión de Andrew, 26 de diciembre de 2026: la app, el motor y la interfaz lle
 | Motor (Nepantla Core) | 0.42.0 | El sonido: formatos, salida, procesamiento y análisis | `version`, en `motor/Cargo.toml` (y `Cargo.lock`) |
 | Interfaz | 0.35.0 | Las pantallas | `VERSION_INTERFAZ`, en `app/build.gradle.kts` |
 | Nepantla Codecs | 0.2.0 | Su propio repositorio | `VERSION_CODECS`, en `PantallaAcerca.kt` |
-| Nepantla Cuiclatl | 0.4.0 | Su propio repositorio | `VERSION_CUICLATL`, en `PantallaAcerca.kt` |
+| Nepantla Cuiclatl | 0.5.0 | Su propio repositorio | `VERSION_CUICLATL`, en `PantallaAcerca.kt` |
 
 - Un cambio que toca dos partes sube las dos.
 - Propuesta de Claude, sin confirmar por Andrew: lo nuevo sube el número de en medio (0.8.1 → 0.9.0), y un arreglo, el último (0.8.1 → 0.8.2).

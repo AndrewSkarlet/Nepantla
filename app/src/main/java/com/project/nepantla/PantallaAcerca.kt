@@ -54,7 +54,7 @@ val COMMIT_SYMPHONIA: String? = "a0fded4"
 
 // Nuestras librerías, con la versión que lleva el motor: la de motor/Cargo.lock (lo comprueba AcercaTest)
 const val VERSION_CODECS = "0.2.0"
-const val VERSION_CUICLATL = "0.4.0"
+const val VERSION_CUICLATL = "0.5.0"
 
 // Lo de otros que usan la app y el motor, con su licencia. Al añadir o subir una dependencia, va aquí, y se corre
 // tools/licencias/generar.py para su texto. Sin `version`: la pone el sistema, o son varias piezas y cada una lleva la suya
@@ -491,7 +491,7 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
         fila("motor") { FilaDato("Motor", versionMotor ?: "No incluido", "Nepantla Core: el sonido") }
         fila("interfaz") { FilaDato("Interfaz", BuildConfig.VERSION_INTERFAZ, "Las pantallas") }
         fila("codecs") { FilaDato("Nepantla Codecs", VERSION_CODECS, "AC-3, E-AC-3, DTS, ADPCM, Matroska, ISO de SACD y más\nMPL 2.0") }
-        fila("cuiclatl") { FilaDato("Nepantla Cuiclatl", VERSION_CUICLATL, "BPM, tonalidad y golpes") }
+        fila("cuiclatl") { FilaDato("Nepantla Cuiclatl", VERSION_CUICLATL, "BPM, tonalidad, golpes y calidad") }
     }
     SeccionDeFilas("Novedades") {
         fila("novedades") { FilaAjuste("Qué cambió en esta versión", "Lo nuevo y lo corregido", icono = R.drawable.ic_sparkle, onClick = { onAbrir(SeccionAjustes.NOVEDADES) }) }

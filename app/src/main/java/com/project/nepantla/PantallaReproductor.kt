@@ -527,7 +527,7 @@ fun PantallaReproductor(
                                 categoria,
                                 Modifier
                                     .clip(androidx.compose.foundation.shape.CircleShape)
-                                    .clickable(onClickLabel = "Ver información de audio") {
+                                    .clickable(onClickLabel = "Ver la calidad del audio") {
                                         dialogo = DialogoReproductor.INFO_AUDIO
                                     }
                             )
@@ -722,7 +722,7 @@ fun PantallaReproductor(
         )
     }
     when (dialogo) {
-        DialogoReproductor.INFO_AUDIO -> HojaInfoAudio(cancionActual, info, estado.duracionMs) { dialogo = null }
+        DialogoReproductor.INFO_AUDIO -> HojaRevisionCalidad(cancionActual, info, estado.duracionMs) { dialogo = null }
         DialogoReproductor.DETALLES -> HojaDetalles(cancionActual, info, estado.duracionMs, onIrAlAlbum) { dialogo = null }
         DialogoReproductor.TEMPORIZADOR -> HojaTemporizador(estado.idActual) { dialogo = null }
         DialogoReproductor.VELOCIDAD -> HojaVelocidadTono(cancionActual?.takeUnless { com.project.nepantla.red.esUriRemota(it.uri) }?.id) { dialogo = null }

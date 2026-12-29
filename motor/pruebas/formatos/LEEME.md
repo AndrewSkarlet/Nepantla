@@ -88,3 +88,5 @@
   sin recodificar (`ffmpeg -t 2 -i ENTRADA -c copy SALIDA`).
 - `portada_en_pista.mka` (0.36.0): `tests/matroska/cover_track.mka` de Nepantla Codecs, 0,2 s de un tono con etiquetas y un cuadro rojo de portada
   copiado como pista de video (`-map 0 -map 1 -c:a flac -c:v copy`).
+- `ruido12s_128.mp3`: 12 s de ruido rosa estéreo, para las marcas de compresión:
+  `ffmpeg -f lavfi -i "anoisesrc=d=12:c=pink:r=44100:a=0.6:s=1" -f lavfi -i "anoisesrc=d=12:c=pink:r=44100:a=0.6:s=2" -filter_complex amerge -c:a libmp3lame -b:a 128k`

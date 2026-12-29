@@ -9,7 +9,9 @@ import org.json.JSONObject
 //
 // Un dato que cambia de forma de calcularse sube su versión: las canciones con la versión de antes se vuelven a
 // analizar. Los nombres se guardan en la base: no cambiarlos.
-enum class ClaseAnalisis(val version: Int) {
+//
+// `aparte`: si falta no vuelve a analizar la biblioteca entera; se mide al abrir la revisión de esa canción.
+enum class ClaseAnalisis(val version: Int, val aparte: Boolean = false) {
     DANADO(1),      // estado;motivo;parcial;daños, y debajo una línea por detalle
     SONORIDAD(1),   // LUFS;rango (LU);pico real;pico de muestra
     RECORTE(1),     // muestras recortadas
@@ -17,7 +19,11 @@ enum class ClaseAnalisis(val version: Int) {
     ENERGIA(1),     // 0 a 1
     HUELLA(1),      // Chromaprint (AcoustID)
     BPM(3),         // detectado;confianza;el de la etiqueta;detector;el otro;confianza en la cuenta. 3 = trae los dos últimos
-    TONALIDAD(2)    // detectada;confianza;la de la etiqueta;detector. 2 = Nepantla Cuiclatl en lugar de stratum-dsp
+    TONALIDAD(2),   // detectada;confianza;la de la etiqueta;detector. 2 = Nepantla Cuiclatl en lugar de stratum-dsp
+    // El espectro y lo que hace falta para la revisión de calidad (RevisionCalidad.kt)
+    CALIDAD(1, aparte = true);
+
+    companion object { val DE_LA_BIBLIOTECA = entries.filter { !it.aparte } }
 }
 
 enum class EstadoArchivo {
@@ -63,7 +69,8 @@ fun filasDeInforme(j: JSONObject): Map<ClaseAnalisis, String> {
         ClaseAnalisis.ENERGIA to j.campo("energia"),
         ClaseAnalisis.HUELLA to j.campo("huella"),
         ClaseAnalisis.BPM to juntos("bpm", "bpm_confianza", "bpm_etiqueta", "detector", "bpm_otro", "bpm_confianza_cuenta"),
-        ClaseAnalisis.TONALIDAD to juntos("tonalidad", "tonalidad_confianza", "tonalidad_etiqueta", "detector")
+        ClaseAnalisis.TONALIDAD to juntos("tonalidad", "tonalidad_confianza", "tonalidad_etiqueta", "detector"),
+        ClaseAnalisis.CALIDAD to filaDeCalidad(j)
     )
 }
 

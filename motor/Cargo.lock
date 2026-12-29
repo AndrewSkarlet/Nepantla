@@ -345,8 +345,8 @@ source = "git+https://github.com/AndrewSkarlet/Nepantla-Codecs?rev=459c7ff69ac0e
 
 [[package]]
 name = "nepantla-cuiclatl"
-version = "0.4.0"
-source = "git+https://github.com/AndrewSkarlet/Nepantla-Cuiclatl?rev=d7f4a18104c759990864f1593a3c6d278713a9e8#d7f4a18104c759990864f1593a3c6d278713a9e8"
+version = "0.5.0"
+source = "git+https://github.com/AndrewSkarlet/Nepantla-Cuiclatl?rev=6571fee1030664b41469acb2fdd37073f4b14456#6571fee1030664b41469acb2fdd37073f4b14456"
 
 [[package]]
 name = "nepantla_motor"

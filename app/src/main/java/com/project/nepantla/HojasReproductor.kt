@@ -2,7 +2,6 @@ package com.project.nepantla
 
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.text.style.TextAlign
 import android.media.MediaFormat
 import android.media.MediaExtractor
 import android.content.ContentUris
@@ -167,11 +166,11 @@ fun HojaSalidaAudio(onCerrar: () -> Unit) {
 
 enum class DialogoReproductor { DETALLES, INFO_AUDIO, TEMPORIZADOR, VELOCIDAD, VISUALIZADOR }
 
-// ---------- Información de audio (se abre al tocar la insignia de calidad) ----------
+// ---------- Datos del archivo («Más datos» de la revisión de calidad, HojaRevisionCalidad.kt) ----------
 
-private class SeccionInfo(val titulo: String, val filas: List<Pair<String, String>>)
+class SeccionInfo(val titulo: String, val filas: List<Pair<String, String>>)
 
-private suspend fun leerInfoAudio(context: Context, cancion: Cancion, info: InfoAudio, duracionMs: Long): List<SeccionInfo> =
+suspend fun leerInfoAudio(context: Context, cancion: Cancion, info: InfoAudio, duracionMs: Long): List<SeccionInfo> =
     withContext(Dispatchers.IO) {
         var canales: Int? = null
         try {
@@ -250,48 +249,6 @@ private suspend fun leerInfoAudio(context: Context, cancion: Cancion, info: Info
         listOf(SeccionInfo("Archivo original", conDatos(archivo)), SeccionInfo("Señal", conDatos(senal)))
             .filter { it.filas.isNotEmpty() }
     }
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun HojaInfoAudio(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerrar: () -> Unit) {
-    val context = LocalContext.current
-    val secciones by produceState(initialValue = emptyList<SeccionInfo>(), cancion?.id, info) {
-        value = if (cancion != null && info != null) leerInfoAudio(context, cancion, info, duracionMs) else emptyList()
-    }
-    HojaConTitulo("Información de audio", info?.let { listOf(it.formato, it.detalle).filter { t -> t.isNotEmpty() }.joinToString(" · ") }, onCerrar = onCerrar) {
-        secciones.forEach { seccion ->
-            Text(
-                seccion.titulo,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 10.dp)
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                seccion.filas.forEachIndexed { i, (etiqueta, valor) ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(formaEnGrupo(i, seccion.filas.size))
-                            .background(colorTarjeta())
-                            .padding(horizontal = 18.dp, vertical = 16.dp)
-                    ) {
-                        Text(etiqueta, style = MaterialTheme.typography.bodyLarge)
-                        Spacer(Modifier.width(16.dp))
-                        Text(
-                            valor,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (etiqueta == "Calidad") MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
 
 // ---------- Fila de reproducción ("A continuación") ----------
 

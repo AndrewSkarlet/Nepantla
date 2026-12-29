@@ -170,16 +170,20 @@ fun HojaDetalles(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onAlbum:
             }
             grupos.forEach { g ->
                 Text(g.titulo, Modifier.padding(start = 12.dp, top = 20.dp, bottom = 10.dp), style = MaterialTheme.typography.titleSmall, color = c.primary)
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    g.filas.forEachIndexed { i, fila ->
-                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(3.dp)) {
-                            fila.forEachIndexed { j, d ->
-                                CeldaDeDato(d, i == 0, i == g.filas.lastIndex, j == 0, j == fila.lastIndex, Modifier.weight(1f)) {
-                                    if (d.abreAlbum && cancion != null) ({ onCerrar(); (onAlbum ?: irAlAlbum)(cancion.identidadAlbum) }) else null
-                                }
-                            }
-                        }
-                    }
+                FilasDeDatos(g.filas) { d -> if (d.abreAlbum && cancion != null) ({ onCerrar(); (onAlbum ?: irAlAlbum)(cancion.identidadAlbum) }) else null }
+            }
+        }
+    }
+}
+
+// Un grupo de datos en celdas. También las usa la revisión de calidad
+@Composable
+fun FilasDeDatos(filas: List<List<DatoDeCancion>>, alTocar: (DatoDeCancion) -> (() -> Unit)? = { null }) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        filas.forEachIndexed { i, fila ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(3.dp)) {
+                fila.forEachIndexed { j, d ->
+                    CeldaDeDato(d, i == 0, i == filas.lastIndex, j == 0, j == fila.lastIndex, Modifier.weight(1f)) { alTocar(d) }
                 }
             }
         }

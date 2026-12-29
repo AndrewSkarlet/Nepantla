@@ -166,9 +166,9 @@ class TablasBiblioteca(private val base: BaseSql) {
         private fun Any?.largo() = (this as Number).toLong()
         private const val VISTA = "vista"
         private const val EN_LA_MUSICA = "presente = 1 AND id IN (SELECT v.id FROM vista v WHERE v.libro = 0)"
-        // Cuántos de sus datos están con la versión de ahora
+        // Cuántos de los datos de toda la biblioteca están con la versión de ahora
         private val AL_DIA = "(SELECT COUNT(*) FROM analisis n WHERE n.id = archivos.id AND (" +
-            ClaseAnalisis.entries.joinToString(" OR ") { "n.clase = '${it.name}' AND n.version = ${it.version}" } + "))"
+            ClaseAnalisis.DE_LA_BIBLIOTECA.joinToString(" OR ") { "n.clase = '${it.name}' AND n.version = ${it.version}" } + "))"
         private const val LETRAS = "letras"
         const val VERSION_ANDROID = "version_android"
         private const val SENAS = "id, nombre, tamano, segundos, duracion_ms, titulo, artista, ruta"
@@ -294,7 +294,7 @@ class TablasBiblioteca(private val base: BaseSql) {
 
     // La música que se ve (sin audiolibros) a la que le falta algún dato, o lo tiene de una versión anterior. Lo
     // más nuevo primero
-    fun porAnalizar(): List<FilaArchivo> = archivos("WHERE $EN_LA_MUSICA AND $AL_DIA < ${ClaseAnalisis.entries.size} ORDER BY agregado DESC, id")
+    fun porAnalizar(): List<FilaArchivo> = archivos("WHERE $EN_LA_MUSICA AND $AL_DIA < ${ClaseAnalisis.DE_LA_BIBLIOTECA.size} ORDER BY agregado DESC, id")
 
     // Toda la música vuelve a quedar por analizar. Lo de antes vale mientras se rehace, y lo corregido a mano no está aquí
     fun repetirAnalisis() = base.ejecutar("UPDATE analisis SET version = 0")
@@ -312,7 +312,7 @@ class TablasBiblioteca(private val base: BaseSql) {
     fun cuantasMusica(): Int = base.consultar("SELECT COUNT(*) FROM archivos WHERE $EN_LA_MUSICA").single()[0].largo().toInt()
 
     fun cuantasPorAnalizar(): Int =
-        base.consultar("SELECT COUNT(*) FROM archivos WHERE $EN_LA_MUSICA AND $AL_DIA < ${ClaseAnalisis.entries.size}").single()[0].largo().toInt()
+        base.consultar("SELECT COUNT(*) FROM archivos WHERE $EN_LA_MUSICA AND $AL_DIA < ${ClaseAnalisis.DE_LA_BIBLIOTECA.size}").single()[0].largo().toInt()
 
     fun cuantasDanadas(): Int = base.consultar(
         "SELECT COUNT(*) FROM analisis WHERE clase = ? AND valor LIKE '${EstadoArchivo.DANADO};%'", ClaseAnalisis.DANADO.name
@@ -320,7 +320,7 @@ class TablasBiblioteca(private val base: BaseSql) {
 
     // De la música que hay ahora: las que ya no están, o cambiaron y faltan de revisar, no cuentan
     fun cuantasEnEstado(estado: EstadoArchivo): Int = base.consultar(
-        "SELECT COUNT(*) FROM archivos WHERE $EN_LA_MUSICA AND $AL_DIA = ${ClaseAnalisis.entries.size} AND id IN " +
+        "SELECT COUNT(*) FROM archivos WHERE $EN_LA_MUSICA AND $AL_DIA = ${ClaseAnalisis.DE_LA_BIBLIOTECA.size} AND id IN " +
             "(SELECT id FROM analisis WHERE clase = ? AND valor LIKE '$estado;%')", ClaseAnalisis.DANADO.name
     ).single()[0].largo().toInt()
 

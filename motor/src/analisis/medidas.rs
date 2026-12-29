@@ -53,6 +53,33 @@ impl Recorte {
     }
 }
 
+// ---------- Bits con música ----------
+
+/// Cuántos de los bits que dice tener el archivo cambian de verdad. Un 24-bit hecho rellenando uno de 16 trae los últimos 8
+/// siempre en cero, y aquí da 16. Solo para audio entero y sin pérdida.
+pub struct BitsConMusica {
+    bits: u32,
+    /// Los que alguna vez no fueron cero
+    vistos: i64,
+}
+
+impl BitsConMusica {
+    /// None = no son enteros, y la cuenta no significa nada
+    pub fn nuevo(bits_enteros: Option<u32>) -> Option<Self> {
+        bits_enteros.filter(|b| (8..=32).contains(b)).map(|bits| Self { bits, vistos: 0 })
+    }
+
+    pub fn agregar(&mut self, m: &[f64]) {
+        let escala = (1i64 << (self.bits - 1)) as f64;
+        self.vistos = m.iter().fold(self.vistos, |v, x| v | (x * escala) as i64);
+    }
+
+    /// None = puro silencio
+    pub fn terminar(&self) -> Option<u32> {
+        (self.vistos != 0).then(|| self.bits - self.vistos.trailing_zeros().min(self.bits - 1))
+    }
+}
+
 // ---------- Rango dinámico ----------
 
 /// Bloques de 3 s, como el medidor DR
