@@ -206,7 +206,7 @@ fun FilaDelReproductor(
                 IconButton({ fila.ir(false) }) { Icon(painterResource(R.drawable.ic_expand_more), "Volver al reproductor", Modifier.size(30.dp), tint = c.onSurface) }
                 IconButton(onMas) { Icon(painterResource(R.drawable.ic_more_vert), "Más opciones", tint = c.onSurface) }
             }
-            TarjetaDeLoQueSuena(estado, acciones, Modifier.deLaTarjeta(fila))
+            TarjetaDeLoQueSuena(estado, acciones, Modifier.deLaTarjeta(fila), Modifier.graphicsLayer { alpha = libreDePortada(fila.avance) })
             ContenidoDeFila(
                 estado, acciones, canciones, porId, onAnadirALista, onElegirRepeticion = { eligiendoRepeticion = true },
                 Modifier.weight(1f).graphicsLayer { translationY = (1f - fila.avance) * fila.recorridoPx }.nestedScroll(conexion).padding(top = 20.dp, start = 16.dp, end = 16.dp)
@@ -248,8 +248,11 @@ private fun entre(a: Float, b: Float, p: Float) = a + (b - a) * p
 // Nada hasta que el reproductor ya casi no se ve
 private fun aparece(avance: Float) = ((avance - 0.3f) / 0.4f).coerceIn(0f, 1f)
 
+// Los textos esperan a que la portada se quite de su lugar: antes se escribían encima de ella
+private fun libreDePortada(avance: Float) = ((avance - 0.88f) / 0.12f).coerceIn(0f, 1f)
+
 @Composable
-private fun TarjetaDeLoQueSuena(estado: EstadoReproductor, acciones: AccionesReproductor, modifier: Modifier) {
+private fun TarjetaDeLoQueSuena(estado: EstadoReproductor, acciones: AccionesReproductor, modifier: Modifier, deLosTextos: Modifier) {
     val c = MaterialTheme.colorScheme
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -259,7 +262,7 @@ private fun TarjetaDeLoQueSuena(estado: EstadoReproductor, acciones: AccionesRep
         // La onda y los textos, del color que se lee sobre el de la tarjeta
         MaterialTheme(colorScheme = c.copy(primary = c.onPrimary, onPrimary = c.primary, onSurface = c.onPrimary, onSurfaceVariant = c.onPrimary.copy(alpha = 0.8f))) {
             CompositionLocalProvider(LocalContentColor provides c.onPrimary) {
-                Column(Modifier.weight(1f)) {
+                Column(deLosTextos.weight(1f)) {
                     Text(estado.titulo ?: "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(estado.artista ?: "", style = MaterialTheme.typography.bodyMedium, color = c.onPrimary.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BarraProgreso(estado, acciones, Modifier.fillMaxWidth().height(28.dp))
