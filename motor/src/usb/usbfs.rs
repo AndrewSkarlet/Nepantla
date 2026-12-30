@@ -278,7 +278,8 @@ impl Isocrono for Envios {
                 let u = e.cabeza();
                 // SAFETY: ya es nuestro otra vez
                 let estado = unsafe { (*u).estado };
-                if matches!(-estado, libc::ENODEV | libc::ESHUTDOWN) { return Err(Perdido(format!("un envío volvió con error {}", -estado))); }
+                // Android cerró el extremo, o el DAC se fue. Lo que no salió de este también se repite: hasta la 0.45.0 se perdía (hasta 5 ms, visto en un Motorola)
+                if matches!(-estado, libc::ENODEV | libc::ESHUTDOWN) { self.malos.push(e); return Err(Perdido(format!("un envío volvió con error {}", -estado))); }
                 let fallidos = e.paquetes().iter().filter(|p| p.estado != 0).count() as u32;
                 // Uno suelto se perdió y ya: después llegó otro bien
                 if fallidos == 0 { self.libres.append(&mut self.malos); self.libres.push(e); } else { self.malos.push(e); }

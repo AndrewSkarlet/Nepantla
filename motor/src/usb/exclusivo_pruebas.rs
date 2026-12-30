@@ -965,6 +965,72 @@ fn si_android_ya_lo_usa_no_se_lo_quita() {
     assert_eq!(visto.lock().unwrap().muestras.iter().copied().filter(|x| *x != 0).collect::<Vec<_>>(), musica, "sigue donde se quedó");
 }
 
+/// Andrew, 30 dic 2026: al volver de otra app se oía una saturación. Android cierra su salida unos 3 s después de su último sonido, y retomar el DAC antes
+/// acababa en un corte. Al seguir se espera a que termine, y no falta ni una muestra
+#[test]
+fn al_volver_de_otra_app_espera_a_android() {
+    let (p, visto) = falso(true, usize::MAX);
+    let e = solo_salida(&p);
+    let musica = escalera(200_000);
+    let (flujo, c) = poner_a_sonar(&e, &musica);
+    hasta(&|| c.posicion_frames.load(Relaxed) > 20_000);
+    assert_eq!(e.espero_ms(), 0, "sin otra app no se espera");
+    c.pausa.store(true, Relaxed);
+    hasta(&|| p.suelto.load(Relaxed));
+    *e.ajeno.lock().unwrap() = Ajeno::Suena;
+    c.pausa.store(false, Relaxed);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(p.suelto.load(Relaxed), "la otra app sigue sonando");
+    let ini = Instant::now();
+    *e.ajeno.lock().unwrap() = Ajeno::Callo(ini);
+    hasta(&|| !p.suelto.load(Relaxed));
+    assert!(ini.elapsed() >= CIERRE_DE_ANDROID && e.espero_ms() >= 3_500, "{:?}", ini.elapsed());
+    hasta(&|| c.posicion_frames.load(Relaxed) == 100_000);
+    drop(flujo);
+    assert_eq!(visto.lock().unwrap().muestras.iter().copied().filter(|x| *x != 0).collect::<Vec<_>>(), musica);
+}
+
+/// Una canción nueva con la otra app sonando. Si nunca se calla, tampoco se espera para siempre; y quien la detiene no espera
+#[test]
+fn si_la_otra_app_no_se_calla_suena_igual() {
+    let (p, _) = falso(true, usize::MAX);
+    let e = solo_salida(&p);
+    *e.ajeno.lock().unwrap() = Ajeno::Suena;
+    let musica = escalera(20_000);
+    let ini = Instant::now();
+    drop(poner_a_sonar(&e, &musica));
+    assert!(ini.elapsed() < Duration::from_secs(1) && p.suelto.load(Relaxed));
+    let (flujo, _c) = poner_a_sonar(&e, &musica);
+    hasta(&|| !p.suelto.load(Relaxed));
+    assert!(ini.elapsed() >= ESPERA_A_ANDROID);
+    drop(flujo);
+}
+
+/// Pedido por Andrew: soltarlo al pausar se puede apagar
+#[test]
+fn sin_soltar_al_pausar_se_lo_queda() {
+    let (p, visto) = falso(true, usize::MAX);
+    p.solo.store(true, Relaxed);
+    let e = Exclusivo::preparar_con(&super::super::pruebas::uac1(), p.clone(), "", true).unwrap();
+    e.suelta.store(false, Relaxed);
+    let musica = escalera(200_000);
+    let (flujo, c) = poner_a_sonar(&e, &musica);
+    hasta(&|| c.posicion_frames.load(Relaxed) > 20_000);
+    c.pausa.store(true, Relaxed);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!p.suelto.load(Relaxed) && e.suelto() == (false, 0));
+    c.pausa.store(false, Relaxed);
+    hasta(&|| c.posicion_frames.load(Relaxed) > 40_000);
+    c.pausa.store(true, Relaxed);
+    // Encenderlo en pausa rige ya
+    e.suelta.store(true, Relaxed);
+    hasta(&|| p.suelto.load(Relaxed));
+    c.pausa.store(false, Relaxed);
+    hasta(&|| c.posicion_frames.load(Relaxed) == 100_000);
+    drop(flujo);
+    assert_eq!(visto.lock().unwrap().muestras.iter().copied().filter(|x| *x != 0).collect::<Vec<_>>(), musica);
+}
+
 /// USB Audio 2: el reloj no es de la salida. Si no contesta así, se dice al entrar, y la app toma todo el DAC como antes
 #[test]
 fn sin_poder_mover_el_reloj_no_entra_asi() {
@@ -983,9 +1049,12 @@ fn en_pausa_el_volumen_de_nepantla_se_mueve() {
     let (p, _) = falso(false, usize::MAX);
     let e = solo_salida(&p);
     assert_eq!(e.estado()["volumen_del_dac"], false);
+    assert!(e.quien_baja().starts_with("Nepantla baja 40.0 dB") && !e.volumen_se_mueve(), "{}", e.quien_baja());
     e.fijar_volumen(0);
+    e.ajustar_volumen();
+    assert!(e.volumen_se_mueve());
     for _ in 0..60 { e.ajustar_volumen(); }
-    assert!(!e.baja_el_volumen());
+    assert!(!e.baja_el_volumen() && !e.volumen_se_mueve() && e.quien_baja().starts_with("al máximo, sin que Nepantla baje nada"));
 }
 
 /// Un DAC asíncrono (la salida de 24 bits de `uac1`) que va 1000 partes por millón más rápido. Las muestras son las mismas; solo cambia cuántas van por paquete

@@ -941,6 +941,18 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbSeguirRe
     nativa(&mut env, "nativeUsbSeguirRetorno", || (), |_| protegido("nativeUsbSeguirRetorno", (), || usb::exclusivo::seguir_retorno(si)))
 }
 
+/// Otra app empezó a sonar por Android, o ya no suena ninguna: retomar el DAC espera a que Android cierre su salida
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbAndroidSuena(mut env: EnvUnowned, _yo: JObject, si: jboolean) {
+    nativa(&mut env, "nativeUsbAndroidSuena", || (), |_| protegido("nativeUsbAndroidSuena", (), || usb::exclusivo::android_suena(si)))
+}
+
+/// Devolverle el DAC a Android en cada pausa, o quedárselo hasta salir
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbSoltarAlPausar(mut env: EnvUnowned, _yo: JObject, si: jboolean) {
+    nativa(&mut env, "nativeUsbSoltarAlPausar", || (), |_| protegido("nativeUsbSoltarAlPausar", (), || usb::exclusivo::soltar_al_pausar(si)))
+}
+
 /// En centésimas de dB, 0 o menos; el mínimo de un entero = mudo. Sube poco a poco y baja enseguida
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbVolumen(mut env: EnvUnowned, _yo: JObject, centesimas: jint) {

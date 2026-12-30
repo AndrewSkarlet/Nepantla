@@ -4,6 +4,12 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.34.0
+
+- Al volver de otra app, directo al DAC, la música espera a que Android termine con él: retomarlo antes la interrumpía.
+- Soltar el DAC al pausar se puede apagar.
+- Si Android interrumpe la música, ya no se pierden unos milisegundos, y Depuración anota cuándo se suelta y se retoma el DAC.
+
 ## 0.33.0
 
 - BitPerfect y BitperfectXMixed sueltan el DAC al pausar, para que otras apps suenen por él, y lo toman otra vez al seguir.

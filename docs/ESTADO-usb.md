@@ -192,6 +192,21 @@ Pedido por Andrew. **Comprobado con un DAC simulado; la app, sin compilar en And
   - Se escribió y se probó con un DAC simulado mandarles todo a 48 kHz tomando solo la salida, y **se dejó fuera**: así, sin Android ocupado, podrían quedarse mudos.
   - **Falta, en la Sonda antes que aquí**: tener abierto el silencio de Android, pausar, soltar, y volver a tomar, y oír si suenan cada vez. También cuánto hay que esperar para soltar.
 
+**Probado por Andrew con la 0.33.0** (Motorola, Echo-BP, 30 dic, 01:37). Al apagar el modo, Android sigue sonando sin reconectar: confirmado. Pero oyó **una saturación intermitente, más que nada al volver de otra app**. Su
+registro trae tres interrupciones de Android de 1 a 4 s después de reanudar (error 108 dos veces y ENOENT una). Encajan, pero que sean lo que oyó no está comprobado. Lo más probable: Android cierra su salida unos 3 s después de
+su último sonido, y ahí le quita el extremo a Nepantla en mitad de la música.
+
+En BitPerfect el motor no puede saturar: sin perilla manda las muestras del archivo, sin subirlas. Al retomarlo tampoco se pasa del nivel que tenía. Si es el DAC a su máximo, bajarlo solo se puede en BitperfectXMixed.
+
+Lo que cambió, en el motor 0.46.0 y la app 0.34.0, **comprobado con un DAC simulado y sin probar en un teléfono**:
+
+- **Al seguir se espera a Android** (idea de Andrew): la app avisa cuando otra suena y cuando se calla, y el DAC se retoma 3.5 s después de su último sonido. Si no sonó nadie, no se espera. El tope son 5 s, porque puede no callarse
+  nunca. Los toques de la pantalla no cuentan. Una notificación en mitad de la música todavía la puede interrumpir.
+- **Soltar al pausar es opcional** (Andrew, 30 dic): Sonido › Detalles técnicos. Encendido de fábrica.
+- **Un pedazo sí se perdía**: con el error 108, el envío en que se notaba no se repetía (hasta 5 ms). Ahora sí. Esa parte (`usbfs.rs`) solo se compiló: el DAC simulado no pasa por ahí.
+- El registro dice cuándo se suelta y se retoma, y cuánto se esperó (`USB_SUELTO`, `USB_RETOMADO`), y el volumen se dice como es: al máximo, o cuánto baja Nepantla.
+- **Si aún se oye**: el silencio de Android abierto mientras suena, como en la Sonda. Antes hay que saber cuánto se puede acortar su espera al soltar.
+
 **Falta probar en un teléfono:** pausar y abrir otra app; abrir un video con la música sonando; seguir tras una pausa larga; el aviso del máximo con el Echo-BP, **sin los audífonos puestos**; y salir en el Motorola sin reconectar.
 
 ### Dos experimentos en Depuración (app 0.33.0; 30 dic 2026)

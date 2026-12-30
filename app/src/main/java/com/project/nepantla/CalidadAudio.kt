@@ -284,6 +284,15 @@ object AjustesAudio {
         prefs?.edit()?.putBoolean(CLAVE_DIRECTO_RECORDAR, valor)?.apply()
     }
 
+    // Devolverle el DAC a Android al pausar. Encendido de fábrica; Andrew pidió que se pueda apagar (30 dic 2026)
+    var soltarAlPausar by mutableStateOf(true)
+        private set
+    fun cambiarSoltarAlPausar(valor: Boolean) {
+        soltarAlPausar = valor
+        prefs?.edit()?.putBoolean(CLAVE_DIRECTO_SOLTAR, valor)?.apply()
+        UsbDac.aplicarSoltarAlPausar()
+    }
+
     // El que dejó encendido quien usa la app; null = ninguno. Que se vaya el DAC o se cierre la app no lo cambia
     var directoElegido: ModoDirecto?
         get() = ModoDirecto.entries.firstOrNull { it.name == prefs?.getString(CLAVE_DIRECTO_MODO, null) }
@@ -536,6 +545,7 @@ object AjustesAudio {
         cambiarEfectos(efectos.copy(fundidoPausa = FundidoPausa.CORTO, balance = 0, mono = false))
         cambiarPildoraMuestraRuta(false)
         cambiarRecordarDirecto(false)
+        cambiarSoltarAlPausar(true)
         cambiarSeguirSiNoCabe(true)
         cambiarFrecuenciaXMixed(null)
         cambiarTopeVolumen(TOPE_DE_FABRICA)
@@ -669,6 +679,7 @@ object AjustesAudio {
         limitadorSuave = p.getBoolean("limitador_suave", true)
         ahorro = p.getBoolean(CLAVE_AHORRO, false)
         recordarDirecto = p.getBoolean(CLAVE_DIRECTO_RECORDAR, false)
+        soltarAlPausar = p.getBoolean(CLAVE_DIRECTO_SOLTAR, true)
         topeVolumen = acotarTope(p.getInt(CLAVE_TOPE_VOLUMEN, TOPE_DE_FABRICA))
         seguirSiNoCabe = p.getBoolean(CLAVE_SEGUIR_SI_NO_CABE, true)
         frecuenciaXMixed = p.getInt(CLAVE_FRECUENCIA_XMIXED, 0).takeIf { it > 0 }
@@ -697,6 +708,7 @@ object AjustesAudio {
     private const val CLAVE_MARGEN = "margen_remuestreo"
     const val CLAVE_AHORRO = "ahorro_modesto"
     const val CLAVE_DIRECTO_RECORDAR = "directo_recordar"
+    const val CLAVE_DIRECTO_SOLTAR = "directo_soltar_al_pausar"
     const val CLAVE_SEGUIR_SI_NO_CABE = "bitperfect_seguir"
     const val CLAVE_FRECUENCIA_XMIXED = "xmixed_frecuencia"
     const val CLAVE_TOPE_VOLUMEN = "directo_tope_volumen"

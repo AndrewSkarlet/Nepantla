@@ -10,7 +10,9 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -120,6 +122,25 @@ object UsbDac {
     var seguirRetorno by mutableStateOf(false)
         private set
     fun fijarSeguirRetorno(si: Boolean) { seguirRetorno = si; MotorNepantla.usbSeguirRetorno(si) }
+
+    fun aplicarSoltarAlPausar() = MotorNepantla.usbSoltarAlPausar(AjustesAudio.soltarAlPausar)
+
+    // Si otra app suena por Android, mientras Nepantla tenga el DAC. Android tarda en cerrar su salida, y retomarlo antes se oía como una saturación (Andrew, con un
+    // Echo-BP). Android solo dice que algo suena y de qué tipo, no qué app. Los toques de la pantalla no cuentan: habría que esperar en cada pausa
+    private val oidoDeAndroid = object : AudioManager.AudioPlaybackCallback() {
+        private var sonaba = false
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) = mirar(configs.orEmpty())
+        fun mirar(l: List<AudioPlaybackConfiguration>) {
+            val suena = suenaEnAndroid(l.map { it.audioAttributes.usage })
+            if (suena != sonaba) { sonaba = suena; MotorNepantla.usbAndroidSuena(suena) }
+        }
+    }
+    private fun oirAndroid(app: Context) = runCatching {
+        val a = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@runCatching
+        a.registerAudioPlaybackCallback(oidoDeAndroid, Handler(Looper.getMainLooper()))
+        oidoDeAndroid.mirar(a.activePlaybackConfigurations)
+    }
+    private fun dejarDeOir(app: Context) = runCatching { (app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.unregisterAudioPlaybackCallback(oidoDeAndroid) }
 
     // La app se cerró de golpe con el DAC tomado, y sigue conectado como quedó: con el volumen y el reloj de Nepantla
     var porDevolver by mutableStateOf(false)
@@ -235,6 +256,9 @@ object UsbDac {
             val app = c.applicationContext
             val d = conectado(app) ?: return fallo("No hay ningún DAC USB conectado")
             if (!permitido(app, d)) return fallo("Sin permiso para usar el DAC")
+            aplicarSoltarAlPausar()
+            // Antes de la pausa: lo que Nepantla tocaba por Android también cuenta
+            oirAndroid(app)
             // Que no siga por la bocina al quitárselo a Android
             reproductor()?.pause()
             val nombre = d.productName?.trim()?.ifEmpty { null } ?: "DAC USB"
@@ -253,9 +277,10 @@ object UsbDac {
             porBitPerfect = conBitPerfect
             if (conBitPerfect && sinAceptar) { apagarSiNo = true; pideMaximo = nombre } else if (conBitPerfect) AjustesAudio.fijarBitPerfect(true)
             DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_EXCLUSIVO", "$nombre: directo, ${formato?.let(::textoFormatoDac) ?: "formato desconocido"}. Volumen: ${volumenAlEntrar ?: "no se sabe"}. " +
-                if (t.entero) "Se tomó entero: Android no lo usa hasta apagar el modo" else "Solo se tomó su salida: en pausa lo puede usar Android")
+                if (t.entero) "Se tomó entero: Android no lo usa hasta apagar el modo" else if (AjustesAudio.soltarAlPausar) "Solo se tomó su salida: en pausa lo puede usar Android" else "Solo se tomó su salida, y en pausa Nepantla se lo queda")
             reproductor()?.alCambiarUsb()
         } finally {
+            if (exclusivo == null) dejarDeOir(c.applicationContext)
             ocupado = false
             turno.unlock()
         }
@@ -339,6 +364,7 @@ object UsbDac {
         aviso = if (seFue && motivo?.startsWith(SIGUE_CONECTADO) == true) "$nombre dejó de aceptar música. $RECONECTAR" else if (seFue) "Se desconectó $nombre" else if (avisar) AVISANDO else if (mudo) RECONECTAR else if (t.entero) DEVUELTO else DEVUELTO_SIN_MAS
         val reiniciar = reiniciarAlSalir && !seFue
         runCatching { t.app.unregisterReceiver(t.oyente) }
+        dejarDeOir(t.app)
         DiagnosticoReproduccion.registrar("USB", if (seFue) NivelDiag.ADVERTENCIA else NivelDiag.INFO, "USB_EXCLUSIVO", if (seFue) "$nombre: en pausa. ${motivo ?: "Android avisó que se desconectó"}" else "$nombre: se soltó")
         // Que no se vuelva a tomar a medias
         val conTurno = turno.tryLock()
@@ -472,6 +498,9 @@ const val DEVUELTO_SIN_MAS = "Android ya puede usar el DAC otra vez"
 const val DEVUELTO = "Android ya puede usar el DAC otra vez. Si se oye raro, desconéctalo y vuelve a conectarlo"
 
 private fun claveDac(d: UsbDevice) = String.format(Locale.US, "%04x:%04x", d.vendorId, d.productId)
+
+// `usos`: los de lo que suena por Android en este momento
+fun suenaEnAndroid(usos: List<Int>): Boolean = usos.any { it != AudioAttributes.USAGE_ASSISTANCE_SONIFICATION }
 
 // La interfaz por la que sale la música, si es una sola: entonces basta con tomar esa
 fun salidaUnica(leido: JSONObject): Int? = leido.optJSONObject("dac")?.optJSONArray("salidas").lista().map { it.optInt("interfaz") }.distinct().singleOrNull()

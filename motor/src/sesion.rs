@@ -1520,6 +1520,8 @@ impl Sesion {
     /// Con BitPerfect encendido, si la canción llega intacta y, si no, por qué. Una vez por canción, y otra si cambia. `ya`: aunque el volumen todavía se mueva, porque la sesión se acaba
     fn anotar_bitperfect(&self, ya: bool) {
         if !self.plan().is_some_and(|p| p.intacta()) || self.backend() != Backend::Usb || !self.compartido.listo.load(Relaxed) { return; }
+        // Al encenderlo sube desde abajo en un par de segundos: decir «va por BitperfectXMixed» y enseguida lo contrario solo confunde
+        if !ya && crate::usb::exclusivo::activo().is_some_and(|e| e.volumen_se_mueve()) { return; }
         let Some(cambios) = self.con_datos(|d| (d.remuestreo.clone(), d.salida.is_some())).and_then(|(r, con)| self.cambios_hasta_el_dac(r.as_ref(), con)) else { return };
         let ahora = (self.token_actual.load(Relaxed), cambios);
         let Ok(mut dicho) = self.bitperfect_dicho.lock() else { return };
@@ -1717,6 +1719,7 @@ struct Vigia {
     reposo_fallido: bool,
     /// Veces que el DAC USB dejó de aceptar música y se siguió. None = aún no se mira
     recuperados: Option<u32>,
+    suelto: Option<(bool, u32)>,
     /// Ritmo medido al que la salida consume el búfer (frames/s; 0 = aún no se sabe) y la
     /// última muestra (cuándo, posición): con eso se duerme hasta que quede medio búfer
     ritmo: f64,
@@ -1728,7 +1731,7 @@ struct Vigia {
 
 impl Vigia {
     fn nuevo() -> Self {
-        Self { subdesbordamientos: 0, xruns: 0, errores_salida: 0, ultimo: Instant::now(), pausa_desde: None, reposo: false, reposo_fallido: false, recuperados: None,
+        Self { subdesbordamientos: 0, xruns: 0, errores_salida: 0, ultimo: Instant::now(), pausa_desde: None, reposo: false, reposo_fallido: false, recuperados: None, suelto: None,
             ritmo: 0.0, muestra_ritmo: None, sin_ritmo_desde_pausa: true, ultimo_dormir: ESPERA_SONANDO }
     }
 
@@ -1830,6 +1833,14 @@ impl Vigia {
                 s.evento(Modulo::Salida, Nivel::Advertencia, "USB_RECUPERADO", format!("El DAC no aceptó un envío ({}) pero sigue conectado: se puso todo otra vez y la música sigue", e.motivo()), Some(json!({"total": n})));
             }
             self.recuperados = Some(n);
+            let ahora = e.suelto();
+            if self.suelto.is_some_and(|antes| antes != ahora) {
+                let (codigo, texto) = if ahora.0 { ("USB_SUELTO", "El DAC se le devolvió a Android: no suena nada") } else { ("USB_RETOMADO", "Nepantla volvió a tomar el DAC") };
+                let espero = Some(e.espero_ms()).filter(|ms| !ahora.0 && *ms > 0);
+                let texto = espero.map_or(texto.to_string(), |ms| format!("{texto}, tras esperar {ms} ms a que Android terminara con él"));
+                s.evento(Modulo::Salida, Nivel::Info, codigo, texto, Some(json!({"veces": ahora.1, "espero_ms": espero})));
+            }
+            self.suelto = Some(ahora);
         }
         let err = m.errores_salida.load(Relaxed);
         if err > self.errores_salida {

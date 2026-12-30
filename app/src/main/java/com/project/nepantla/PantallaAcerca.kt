@@ -95,6 +95,13 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.34.0 Beta" to listOf("Puedes elegir si Nepantla suelta el DAC al pausar, en Sonido › Detalles técnicos."),
+    "Motor 0.46.0" to listOf(
+        "Al volver de otra app con BitPerfect o BitperfectXMixed, la música espera a que Android termine con el DAC. Retomarlo antes la interrumpía.",
+        "Si Android la interrumpe de todos modos, ya no se pierden unos milisegundos.",
+        "Depuración anota cuándo se suelta y se retoma el DAC, y si su volumen va al máximo."
+    ),
+    "Interfaz 0.38.1" to listOf("El interruptor para soltar el DAC al pausar."),
     "Nepantla 0.33.0 Beta" to listOf(
         "BitPerfect y BitperfectXMixed sueltan el DAC al pausar: otras apps ya pueden sonar por él, y al seguir la música Nepantla lo toma otra vez.",
         "Si tu DAC no deja mover su volumen, BitPerfect sale siempre al máximo. La primera vez te avisa y espera tu respuesta.",

@@ -153,6 +153,12 @@ internal fun PaginaTecnica() {
                 AjustesAudio.seguirSiNoCabe, icono = R.drawable.ic_usb
             ) { AjustesAudio.cambiarSeguirSiNoCabe(it) }
         }
+        fila("soltar-al-pausar") {
+            FilaInterruptor(
+                "Soltar el DAC al pausar", "En pausa, otras apps suenan por él. Si acaban de sonar, al volver Nepantla espera unos segundos a que Android termine. Apagado, el DAC se queda con Nepantla y la música vuelve enseguida",
+                AjustesAudio.soltarAlPausar, icono = R.drawable.ic_usb
+            ) { AjustesAudio.cambiarSoltarAlPausar(it) }
+        }
         fila("frecuencia-xmixed") {
             FilaAjuste("Salida de BitperfectXMixed", onClick = { abierta = "xmixed" }) { ValorYFlecha(AjustesAudio.frecuenciaXMixed?.let(::textoKhz) ?: "La de cada canción") }
         }

@@ -394,6 +394,9 @@ object MotorNepantla {
     fun usbVolumen(centesimas: Int) { if (disponible) runCatching { nativeUsbVolumen(centesimas) } }
     // Prueba: seguir el ritmo de los DAC asíncronos
     fun usbSeguirRetorno(si: Boolean) { if (disponible) runCatching { nativeUsbSeguirRetorno(si) } }
+    // Otra app suena por Android: Core espera a que termine antes de retomar el DAC
+    fun usbAndroidSuena(si: Boolean) { if (disponible) runCatching { nativeUsbAndroidSuena(si) } }
+    fun usbSoltarAlPausar(si: Boolean) { if (disponible) runCatching { nativeUsbSoltarAlPausar(si) } }
     fun usbEstado(): JSONObject? = if (!disponible) null else runCatching { nativeUsbEstado().takeIf { it.isNotEmpty() }?.let(::JSONObject) }.getOrNull()
 
     @Keep private external fun nativeUsbEntrar(descriptores: ByteArray, fd: Int, guardado: String, soloSalida: Boolean): String
@@ -401,6 +404,8 @@ object MotorNepantla {
     @Keep private external fun nativeUsbReiniciar(fd: Int): String
     @Keep private external fun nativeUsbVolumen(centesimas: Int)
     @Keep private external fun nativeUsbSeguirRetorno(si: Boolean)
+    @Keep private external fun nativeUsbAndroidSuena(si: Boolean)
+    @Keep private external fun nativeUsbSoltarAlPausar(si: Boolean)
     @Keep private external fun nativeUsbEstado(): String
     @Keep private external fun nativeUsbLeer(descriptores: ByteArray, fd: Int): String
     @Keep private external fun nativeMetadatos(fd: Int, extension: String): String

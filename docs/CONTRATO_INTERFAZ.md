@@ -404,6 +404,7 @@ de salida en el reproductor».
 - `AjustesAudio.recordarDirecto` (app 0.14.0; `cambiarRecordarDirecto`): al abrir, `UsbDac.volverAlDirecto` vuelve al modo que quedó encendido. Se apaga a mano con `UsbDac.apagarBitPerfect()` o `apagarDirecto()`, no con `salir()`.
 - `UsbDac.pideMaximo` (0.33.0): nombre del DAC que no deja mover su volumen, mientras BitPerfect espera la respuesta; null = nada que preguntar. Se contesta con `UsbDac.responderMaximo(si)`, y se recuerda por
   modelo (`AjustesAudio.dacsAlMaximo`). Mientras, va por BitperfectXMixed. Con `UsbDac.volumenFijo`, el volumen de la sesión se queda en 100 y las teclas no lo mueven.
+- `AjustesAudio.soltarAlPausar` (0.34.0; `cambiarSoltarAlPausar`): encendido de fábrica. Apagado, el DAC se queda con Nepantla en pausa. Al volver de otra app, el reproductor puede estar en «reproduciendo» hasta 5 s sin avanzar: espera a Android.
 - `UsbDac.bitsDelArchivo` y `UsbDac.seguirRetorno` (0.33.0): experimentos de Depuración, con `fijarBitsDelArchivo` y `fijarSeguirRetorno`. No se guardan.
 - `UsbDac.porDevolver` (0.19.1): la app se cerró con el DAC tomado. `UsbDac.devolver(context)` se lo devuelve a Android como estaba.
 - La burbuja del reproductor (0.17.1): `textoPildora(info)`. «EarPods · 24-bit · 48 kHz», sin el formato del archivo. Directo al DAC, solo el nombre del modo (0.37.0), y `modoEnPildora()` da su color: «BitPerfect» solo si

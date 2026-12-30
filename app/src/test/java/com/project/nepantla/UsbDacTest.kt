@@ -38,6 +38,14 @@ class UsbDacTest {
         assertEquals(null, salidaUnica(JSONObject("{}")))
     }
 
+    // 1 = música, 5 = notificación, 13 = los toques de la pantalla
+    @Test fun `los toques de la pantalla no hacen esperar`() {
+        assertTrue(suenaEnAndroid(listOf(13, 1)))
+        assertTrue(suenaEnAndroid(listOf(5)))
+        assertTrue(!suenaEnAndroid(listOf(13)))
+        assertTrue(!suenaEnAndroid(emptyList()))
+    }
+
     @Test fun `en pausa se dice que esta suelto`() {
         val e = """{"frecuencia":null,"bits":24,"bufer_ms":200,"suelto":%s,"solo_salida":true,"veces_suelto":3}"""
         assertTrue(textoAhoraDac(JSONObject(e.format("true"))).let { it.startsWith("En pausa: ahora lo puede usar Android") && "se soltó 3 veces" in it })
