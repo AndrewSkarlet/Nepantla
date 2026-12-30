@@ -233,9 +233,9 @@ pub(crate) unsafe fn llenar_crudo(audio: *mut u8, n: usize, formato: i32, fuente
 }
 
 impl Compartido {
-    /// En pausa, y ya se acabó su fundido: lo que salga es silencio hasta reanudar
+    /// En pausa, y ya se acabó su fundido: lo que salga es silencio hasta reanudar. Si se estaba tirando el búfer, falta que termine
     pub(crate) fn callado_por_pausa(&self, exacta: bool) -> bool {
-        self.pausa.load(Relaxed) && (exacta || self.pausa_apagado.load(Relaxed) >= self.fundido_pausa_frames.load(Relaxed))
+        self.pausa.load(Relaxed) && self.descarte_total.load(Relaxed) == 0 && (exacta || self.pausa_apagado.load(Relaxed) >= self.fundido_pausa_frames.load(Relaxed))
     }
 }
 
@@ -275,6 +275,8 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
             }
             let n = total.saturating_sub(hechos).min(hay).min(destino.len() / 2);
             fundidos = consumidor.entregar(&mut destino[..n * 2], |i| if exacta { 1.0 } else { apagar(hechos + i + 1, total) * de_pausa(i) }) / 2;
+            // El de la pausa también avanza: si no, el siguiente callback lo empezaría otra vez, y el volumen subiría de golpe
+            c.pausa_apagado.store(if pausa { (apagado + n as u32).min(largo) } else { apagado.saturating_sub(n as u32) }, Relaxed);
             // No cabe en este callback: sigue en el que viene. Antes se apretaba en uno solo, y en USB son 5 ms
             if n > 0 && hechos + n < total {
                 c.descarte_hechos.store((hechos + n) as u32, Relaxed);
@@ -1011,6 +1013,29 @@ mod pruebas {
         let izq: Vec<i32> = d.iter().step_by(2).copied().collect();
         assert_eq!(izq, vec![750_000, 875_000, 1_000_000, 1_000_000, 1_000_000]);
         assert_eq!(comp.rampa_entrada.load(Relaxed), 0);
+    }
+
+    /// Se pausa mientras se adelanta: los dos fundidos bajan a la vez, en varios callbacks, y entre uno y otro no hay un salto hacia arriba
+    #[test]
+    fn pausar_mientras_se_busca_no_sube_el_volumen() {
+        let (mut p, mut c, comp) = preparar(4_096);
+        comp.listo.store(true, Relaxed);
+        comp.fundido_frames.store(400, Relaxed);
+        comp.fundido_pausa_frames.store(200, Relaxed);
+        p.push_slice(&[1_000_000; 2_000]);
+        let mut d = [0i32; 100];
+        llenar(&mut d, &mut c, &comp);
+        comp.descartar.store(true, Relaxed);
+        let mut todo = vec![];
+        for k in 0..10 {
+            // La pausa llega con la búsqueda empezada
+            if k == 1 { comp.pausa.store(true, Relaxed); }
+            llenar(&mut d, &mut c, &comp);
+            todo.extend(d.iter().step_by(2).copied());
+        }
+        assert!(todo.windows(2).all(|x| x[1] <= x[0]), "{todo:?}");
+        assert!(todo[0] > 990_000 && todo[250..].iter().all(|x| *x == 0), "la pausa dura lo suyo: {todo:?}");
+        assert!(!comp.descartar.load(Relaxed) && comp.callado_por_pausa(false));
     }
 
     /// En pausa no hay fundido: se tira todo y la posición no avanza

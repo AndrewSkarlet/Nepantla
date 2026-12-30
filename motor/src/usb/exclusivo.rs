@@ -875,7 +875,12 @@ fn sonar_en(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), lector: &mut 
         // Se van a repetir: todavía no se perdieron
         let _ = e.fallidos.try_update(Relaxed, Relaxed, |n| Some(n.saturating_sub(p.contados)));
         // Android abrió su salida justo al pausar: ya no hay nada que sonar, y es suyo
-        if e.solo_salida && e.suelta.load(Relaxed) && compartido.callado_por_pausa(lector.exacta()) && !parar.load(Relaxed) && e.puerto.sigue() { e.soltar(true); continue; }
+        if e.solo_salida && e.suelta.load(Relaxed) && compartido.callado_por_pausa(lector.exacta()) && !parar.load(Relaxed) && e.puerto.sigue() {
+            // Lo que no llegó es el final de lo que se apagaba: al seguir se oiría un pedacito viejo. En BitPerfect no hay fundido, y es música que falta
+            if !lector.exacta() { repetir.clear(); }
+            e.soltar(true);
+            continue;
+        }
         log::warn!("El DAC USB no aceptó un envío: {motivo}");
         *e.motivo.lock().unwrap_or_else(|x| x.into_inner()) = motivo;
         if inicio.elapsed() > VOLVIO { seguidas = 0; }

@@ -976,6 +976,35 @@ fn si_android_ya_lo_usa_no_se_lo_quita() {
     assert_eq!(visto.lock().unwrap().muestras.iter().copied().filter(|x| *x != 0).collect::<Vec<_>>(), musica, "sigue donde se quedó");
 }
 
+/// Lo mismo en BitperfectXMixed: lo que no llegó era el final del fundido de la pausa. Al seguir no se repite, y la música entra desde el silencio
+#[test]
+fn si_android_la_corta_al_pausar_no_suena_lo_que_se_apagaba() {
+    let (p, visto) = falso(true, usize::MAX);
+    let e = solo_salida(&p);
+    p.pierde.store(5, Relaxed);
+    let (mut w, l) = bufer::crear(200_000, FRECUENCIA);
+    w.escribir(&vec![0.5; 200_000], false);
+    let c = Arc::new(Compartido::nuevo(Default::default()));
+    c.listo.store(true, Relaxed);
+    c.fundido_pausa_frames.store(4_800, Relaxed);
+    let (flujo, _) = abrir(e.clone(), PETICION, l, c.clone()).unwrap();
+    hasta(&|| c.posicion_frames.load(Relaxed) > 20_000);
+    c.pausa.store(true, Relaxed);
+    // El fundido ya se escribió, y sus últimos envíos siguen en camino
+    hasta(&|| c.callado_por_pausa(false));
+    p.roba.store(true, Relaxed);
+    hasta(&|| p.suelto.load(Relaxed));
+    assert!(!p.roba.load(Relaxed));
+    let antes = visto.lock().unwrap().muestras.len();
+    c.pausa.store(false, Relaxed);
+    hasta(&|| c.posicion_frames.load(Relaxed) == 100_000);
+    drop(flujo);
+    let v = visto.lock().unwrap();
+    let vuelta: Vec<i32> = v.muestras[antes..].iter().copied().skip_while(|x| *x == 0).step_by(2).take(4_000).collect();
+    // Al volver solo sube: antes empezaba con lo que bajaba
+    assert!(vuelta.windows(2).all(|x| x[1] >= x[0] - 2), "{:?}", vuelta.iter().step_by(100).collect::<Vec<_>>());
+}
+
 /// Andrew, 30 dic 2026: al volver de otra app se oía una saturación. Android cierra su salida unos 3 s después de su último sonido, y retomar el DAC antes
 /// acababa en un corte. Al seguir se espera a que termine, y no falta ni una muestra
 #[test]
