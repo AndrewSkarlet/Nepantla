@@ -7,7 +7,7 @@ Para empezar un trabajo nuevo, lee esto. El detalle está en los enlaces y las r
 | Parte | Versión | Dónde | Estado |
 |---|---|---|---|
 | Nepantla en `main` (punto de retorno) | app 0.31.0, motor 0.43.0, interfaz 0.36.0 | `main` `8a88d0e` | Probada por Andrew el 29 dic: «salió bien» |
-| Nepantla en curso | app 0.35.0, motor 0.46.1, interfaz 0.38.3 | `adrcldev/project-thread-kvkaoo`, sin PR ni merge | Añade BitPerfect y USB directo. La última APK es la 0.34.1, sin probar en teléfono. La 0.35.0 (aviso al pausar, y Depuración sin las pruebas del DAC) no tiene APK: se junta con lo que siga |
+| Nepantla en curso | app 0.35.0, motor 0.46.2, interfaz 0.38.3 | `adrcldev/project-thread-kvkaoo`, sin PR ni merge | Añade BitPerfect y USB directo. La 0.35.0 lleva el aviso al pausar, Depuración sin las pruebas del DAC y ocho arreglos. Sin probar en teléfono, como la 0.34.1 |
 | Codecs | 0.2.0 | `main`; Nepantla fija `459c7ff` | Ver [ESTADO-codecs](ESTADO-codecs.md) |
 | Cuiclatl (BPM, tonalidad, golpes) | 0.5.0 | `main`; Nepantla fija `6571fee` | Falta medir con más música |
 | Sonda (pruebas en teléfono) | 0.7.1 | `adrcldev/project-thread-5p36dq`, por delante de su `main` | «Otra app justo después de soltar», probada con los EarPods y el Echo-BP |
@@ -30,23 +30,19 @@ Qué número sube con cada cambio: [ESTADO-versiones](ESTADO-versiones.md).
 
 ## Qué falta
 
-1. **Probar la 0.34.1** y decidir si la rama se une a `main`.
+1. **Probar la 0.35.0** y decidir si la rama se une a `main`.
 2. **USB directo** ([ESTADO-usb](ESTADO-usb.md)):
    - Con «Soltar el DAC al pausar» encendido, los sonidos del teléfono aún pueden dar un corte corto. Se queda así: con el silencio que lo evita, otra app que empiece antes de 3.5 s quedaría muda (Sonda 0.7.1).
    - Sin probar: el LG, una sesión larga, batería, el clic al buscar y un DAC asíncrono.
-3. **Fallos anotados el 29 dic, sin empezar hasta que Andrew lo diga:**
-   - Con una llamada u otra app que toma el audio, la pausa usa el fundido largo y la música sigue sobre el timbre.
-   - El compresor en Fuerte sube mucho el siseo.
-   - El visualizador puede trabarse al empezar una canción.
-   - «Sonido más abierto» se daña un momento con archivos dañados.
-   - Al adelantar, la reverberación arranca corta.
-   - Adelantar un DSD (DFF) con el índice dañado puede tardar.
+3. **Los seis fallos del 29 dic**, corregidos en el motor 0.46.2 (Andrew dio el sí el 30 dic), sin probar en un teléfono. Queda un límite: un DFF comprimido sin índice, o con el índice entero dañado, se sigue recorriendo desde el
+   principio la primera vez que se adelanta.
 4. **Para la RC** (Andrew la quiere hacia el 30 de enero de 2027; el orden no está aprobado): licencia de Nepantla, qué hacer con libsoxr (LGPL, enlazada estática), versión y release, pruebas largas.
 5. **Para después, sin empezar:** «Preguntar antes de recibir» en Nepantla Red (tras la RC), Android Auto, Nepantla para PC, A-B y saltar silencios, y pasar el audio del sistema por Nepantla (analizado; Andrew lo dejó para otro momento).
 
 ## Qué le toca a Andrew
 
-- Probar la 0.34.1: con el Echo-BP y el sonido del teléfono encendido, apagar «Soltar el DAC al pausar», bloquear y desbloquear con avisos.
+- Probar la 0.35.0: con el Echo-BP y el sonido del teléfono encendido, apagar «Soltar el DAC al pausar», bloquear y desbloquear con avisos.
+- Oír los ocho arreglos: una llamada con el fundido en «Largo», pausar mientras se adelanta, el compresor en Fuerte, la reverberación al adelantar y un visualizador al empezar una canción.
 - Probar los EarPods en la app: que suenen, pausar, seguir y salir sin reconectar.
 - Decir cuándo unir la rama, cuándo empezar los fallos anotados y qué licencia lleva Nepantla.
 - Las pruebas pendientes de Red: [«Por probar»](ESTADO-red.md#por-probar).

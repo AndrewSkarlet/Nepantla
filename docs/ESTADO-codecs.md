@@ -157,7 +157,7 @@ Con archivos generados y una prueba para cada cosa. **Sin probar en un teléfono
 
 - **Las etiquetas de Matroska** ya no salen de Symphonia, sino de Nepantla Codecs. ffmpeg no dice de qué nivel son, y la norma manda leerlas como del álbum: aquí, sin nivel,
   son de la canción. De Symphonia siguen saliendo los capítulos.
-- **DFF con DST sin índice** (`DSTI`, que es opcional): saltar recorre las cabeceras hasta ese punto, y en un disco entero puede tardar. Tampoco se une sin corte con la pista que sigue, porque
+- **DFF con DST sin índice** (`DSTI`, que es opcional): saltar recorre las cabeceras hasta ese punto, y en un disco entero puede tardar. Con parte del índice dañada se recorre desde la entrada buena más cercana (motor 0.46.2). Tampoco se une sin corte con la pista que sigue, porque
   habría que recorrerlo al abrir.
 - **3GP por fragmentos:** no suena. Si el 3GP lleva AAC, lo sigue leyendo Symphonia.
 - La biblioteca vuelve a leer una vez las etiquetas de toda la música, en segundo plano, por lo de los MKA.

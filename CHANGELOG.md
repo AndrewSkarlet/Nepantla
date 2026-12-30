@@ -6,6 +6,10 @@ Todas son betas de diciembre de 2026.
 
 ## 0.35.0
 
+- Con una llamada o cuando otra app toma el audio, la música se calla enseguida.
+- Al pausar: ni un pedacito viejo al volver en BitperfectXMixed, ni un salto de volumen si se estaba adelantando.
+- El compresor en Fuerte sube menos el siseo, y la reverberación ya no empieza vacía al adelantar.
+- Los visualizadores no se traban al empezar, y los archivos dañados afectan menos a «Sonido más abierto» y al DSD comprimido.
 - Nepantla Depuración › DAC USB queda solo con «USB Exclusive Directo».
 - Al pausar con unos audífonos USB que tardan en soltarse, como los EarPods, un aviso dice que esperes unos segundos antes de abrir otra app.
 

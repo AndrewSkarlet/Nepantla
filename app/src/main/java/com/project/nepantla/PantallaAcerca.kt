@@ -96,6 +96,16 @@ val CREDITOS_MOTOR = listOf(
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
     "Nepantla 0.35.0 Beta" to listOf("Al pausar con unos audífonos USB que tardan en soltarse, como los EarPods, un aviso dice que esperes unos segundos antes de abrir otra app."),
+    "Motor 0.46.2" to listOf(
+        "Con una llamada o cuando otra app toma el audio, la música se calla enseguida: el fundido de «Largo» seguía sonando encima.",
+        "Directo al DAC con BitperfectXMixed, si otra app empieza justo al pausar, al volver ya no suena un pedacito de lo que se apagaba.",
+        "Pausar mientras se adelanta ya no da un salto de volumen.",
+        "El compresor en Fuerte sube lo bajito 12 dB como mucho, y no 18: se oye menos siseo.",
+        "Al adelantar, el eco de la reverberación ya no empieza vacío.",
+        "Los visualizadores no se traban al empezar una canción.",
+        "«Sonido más abierto» aguanta mejor los archivos dañados.",
+        "Adelantar un DSD comprimido (DFF) con una parte de su índice dañada ya no recorre el archivo desde el principio."
+    ),
     "Interfaz 0.38.3" to listOf("Nepantla Depuración › DAC USB queda solo con «USB Exclusive Directo». Lo que era para las pruebas del modo directo se quitó."),
     "Nepantla 0.34.1 Beta" to listOf("Bloquear y desbloquear el teléfono, o recibir avisos, ya no apaga BitPerfect ni BitperfectXMixed."),
     "Motor 0.46.1" to listOf(

@@ -233,6 +233,9 @@ música cuatro veces en nueve segundos (error 108), y Core se rendía a la cuart
   que ese DAC lleva el silencio y se suelta al pausar. Hoy Core lo pone solo en los que son USB Audio 3; no detecta por sí mismo otros que lo necesiten. No sale si la pausa la causó otra app al empezar a sonar: ahí ya sería
   tarde. **Sin compilar en Android y sin probar en un teléfono.**
 
+**Al pausar, dos arreglos** (motor 0.46.2; los encontró Duet en el código, con prueba y sin oírse en un teléfono): si Android quita el extremo justo cuando termina el fundido de la pausa, en BitperfectXMixed ya no se repite ese final al
+volver (en BitPerfect sí se repite: ahí no hay fundido y es música que falta); y al pausar mientras se busca, los dos fundidos avanzan a la vez.
+
 **Falta probar en un teléfono:** pausar y abrir otra app; abrir un video con la música sonando; seguir tras una pausa larga; el aviso del máximo con el Echo-BP, **sin los audífonos puestos**; y salir en el Motorola sin reconectar.
 
 ### Dos experimentos en Depuración (app 0.33.0; 30 dic 2026)
@@ -250,7 +253,7 @@ Pedidos por Andrew. Los dos se apagan al cerrar la app, y ninguno se ha probado 
 Pedido por Andrew: eran cosas de la fase de implementación. En «DAC USB» queda solo «USB Exclusive Directo».
 
 - Leer el DAC y su ficha, «Directo al DAC», «Ahora» y los botones de volumen. Lo que decían sigue en «Exportar reporte», desde que se toma el DAC.
-- «Reiniciar el DAC al salir (prueba)». `usbfs::reiniciar` y su función JNI quedan en el motor sin que nadie las llame: se quitan cuando el motor cambie.
+- «Reiniciar el DAC al salir (prueba)». También se quitó del motor (0.46.2).
 - «Seguir el ritmo del DAC»: solo el interruptor. El manejo de los asíncronos sigue en el motor, apagado, y `MotorNepantla.usbSeguirRetorno` lo enciende.
 - «Devolver el DAC sin reconectarlo (prueba)»: la fila que pedía el permiso de Shizuku. Si Nepantla ya lo tiene, el aviso a Android sigue funcionando al salir; quien no lo tenga tendría que darlo dentro de Shizuku (supuesto, sin
   probar). Solo importa en un teléfono MediaTek con un DAC que se tenga que tomar entero: los tres de Andrew no lo necesitan.

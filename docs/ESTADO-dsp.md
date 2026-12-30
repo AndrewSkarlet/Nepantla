@@ -97,9 +97,9 @@ ecualizador; la lista de AutoEq dentro de la app, en el ecualizador. Lo demás d
 - **Fundido al pausar**: corto (250 ms) de fábrica, largo (800) o apagado. Si se van los audífonos o el DAC se corta de golpe, para que el resto no salga
   por la bocina. La radio no lo lleva: al pausarla se suelta la conexión.
 - **Orden**: ecualizador, crossfade, crossfeed, compresor, sonido más abierto, reverberación, mono y balance. Después, el limitador.
-- **Compresor**: mira los dos canales juntos y deja igual lo que ya suena a −14 dBFS (RMS), así que encenderlo no cambia mucho el volumen general.
+- **Compresor**: mira los dos canales juntos y deja igual lo que ya suena a −14 dBFS (RMS), así que encenderlo no cambia mucho el volumen general. Lo bajito sube 12 dB como mucho (0.46.2; en Fuerte eran 18, y subía el siseo).
 - **Sonido más abierto**: sube la diferencia entre los canales de 200 Hz para arriba. Lo que está al centro no cambia.
-- **Reverberación**: ocho retardos que se alimentan entre sí. Se apaga en 0.5, 1.4 o 3.2 s.
+- **Reverberación**: ocho retardos que se alimentan entre sí. Se apaga en 0.5, 1.4 o 3.2 s. Al buscar con la música sonando conserva su eco, que se apaga mientras entra el nuevo (0.46.2): vacía, empezaba más corta. En pausa se vacía.
 - Con BitPerfect no rige ninguno, tampoco el fundido; con BitperfectXMixed, sí. Todo apagado no cambia ni un bit.
 - Costo en la PC, todos encendidos: 2.6 ms por segundo de música a 48 kHz, 10.6 a 192. En un teléfono no se ha medido.
 - **«Mis audífonos»**: 6033 modelos y 8850 mediciones de AutoEq (MIT, commit `7ae0f56`); 0.5 MB en la APK. La primera medición es la que recomienda AutoEq. 243
