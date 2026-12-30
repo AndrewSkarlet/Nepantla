@@ -80,6 +80,9 @@ object EstadoUI {
     // Una página de Sonido (PaginaSonido) que pidió la lupa de Ajustes
     var paginaDeSonidoPedida by mutableStateOf<String?>(null)
 
+    // Una pestaña que el tema puesto no lleva en la barra, pedida desde Ajustes
+    var pestanaPedida by mutableStateOf<Pestana?>(null)
+
     // La lupa de Inicio: Biblioteca abre su búsqueda al aparecer
     var buscarPedido by mutableStateOf(false)
 }

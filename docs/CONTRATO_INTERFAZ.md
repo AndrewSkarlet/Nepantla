@@ -1590,7 +1590,9 @@ y guardar.
 - **Letra** (`PreferenciasVisuales.letra`): Google Sans, de fábrica, o la del sistema. Llega sola por `MaterialTheme.typography`: no se pone `fontFamily` a mano.
 - **Temas** (`TemasUsuario.elegido`; `null`, de fábrica: «Nepantla Expresive»): los colores, la letra y las formas llegan solos por `MaterialTheme`. Una tarjeta con esquinas propias usa
   `esquina(24)` en vez de `24.dp`. Una pantalla que calcule su fondo mira antes `fondoDeTema(oscuro)`, y su acento, `acentoDeTema(oscuro)`. El formato, en `FORMATO_NEPTEMA.md`.
-  El acomodo del reproductor, el mini y la barra de abajo está en `elegido.reproductor`, `.mini` y `.navegacion` (`null` en una propiedad: como viene). Para cambiar
+  El acomodo del reproductor, el mini y la barra de abajo está en `elegido.reproductor`, `.mini` y `.navegacion` (`null` en una propiedad: como viene). Lo de Inicio,
+  las listas y la notificación, en `.inicio`, `.biblioteca` y `.notificacion`. Las pestañas se piden con `pestanasDeTema`, `nombreDePestana` y `pestanasEscondidas`, no con
+  `Pestana.entries`: así Ajustes nunca se pierde. Para ir a una que puede no estar en la barra, `EstadoUI.pestanaPedida`. Una fila de lista mira `estiloDeFilas()`. Para cambiar
   de tema desde una pantalla, `CambioDeTema.con(context) { … }`: hace el cambio y lo anima.
 - **Animaciones** (`EscalaAnimaciones`): apagadas, la escala de duración de Compose es 0 en toda la app y `RelojAnimacion` no avanza. Encendidas, se
   respeta la del sistema. Una animación nueva hecha con Compose no necesita nada más.

@@ -42,7 +42,7 @@ class CargadorPortadas(context: Context) : BitmapLoader {
         }
         val futuro = SettableFuture.create<Bitmap>()
         alcance.launch {
-            runCatching { Caratulas.cargar(app, id, TAMANO)?.asAndroidBitmap() }
+            runCatching { Caratulas.cargar(app, id, TAMANO)?.asAndroidBitmap()?.let { conTinteDeTema(it, TemasUsuario.elegido) } }
                 .onSuccess { b -> if (b != null) futuro.set(b) else futuro.setException(IllegalStateException("Sin portada")) }
                 .onFailure { futuro.setException(it) }
         }.invokeOnCompletion { causa ->

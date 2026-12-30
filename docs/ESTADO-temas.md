@@ -81,12 +81,34 @@ Andrew, 28 de diciembre de 2026: un widget que se ajuste a cada tema que ya exis
 `AspectoWidget`, `DibujoWidget` y `WidgetNepantla` compilan contra Android 15, con lo de la app simulado. **Falta:** compilar la app entera, y en un teléfono: ponerlo, estirarlo, los
 botones con la app abierta y cerrada, la radio, cambiar de tema con el widget puesto, noche y día, y reiniciar.
 
+## Un tema arma las pantallas (app 0.36.0, interfaz 0.39.0). Sin probar en un teléfono
+
+Andrew, 30 de diciembre de 2026: un motor potente, con temas que rediseñen por completo la interfaz, escondan lo que no usen y cambien hasta la notificación; que se
+documente cómo hacerlos, y que NepantlaFy, NepantlaBuz y NepantlaMusic se parezcan más a sus servicios.
+
+- **Piezas:** un tema escribe qué lleva cada pantalla y en qué orden: el reproductor, el mini, las pestañas (también su nombre), Inicio, las listas y la notificación.
+  Sigue siendo un archivo de datos, sin programas. La referencia: [FORMATO_NEPTEMA.md](FORMATO_NEPTEMA.md#piezas).
+- **Guía para la gente:** [GUIA_TEMAS.md](GUIA_TEMAS.md). `AcomodoTemaTest` lee sus ejemplos: si uno deja de servir, falla.
+- **Editor:** la pestaña «Piezas», para armarlo con el dedo.
+- **Las tres variantes** cambian ya toda la app. Se hicieron de memoria y con notas de prensa, sin las apps delante: **falta que Andrew diga qué tanto se parecen.**
+- **Ajustes siempre se puede abrir**, y lo que se quite de la barra queda ahí.
+
+**Límites:**
+
+- La notificación la dibuja Android desde la versión 13: solo cambian los botones (cinco) y un tinte en la portada. El texto no se toca: es el mismo que sale por Bluetooth, y
+  cambiarlo pondría un artista falso en el auto.
+- El reproductor de radio toma los colores, pero conserva sus botones. No se puede mover lo de adentro de Sonido, Ajustes, Radio ni los menús.
+- Cada pieza la ofrece la app: un tema no inventa una que no exista.
+
+**Falta ver en un teléfono:** los botones de la notificación en el Motorola, con la pantalla bloqueada y en el reloj o el auto; el reproductor en una pantalla chica y con la letra
+grande; las tres variantes de noche y de día, y la app con muchas canciones en «filas» lisas y con líneas.
+
 ## ¿Un tema puede esconder opciones? ¿Se firma?
 
-Preguntado por Andrew el 28 de diciembre de 2026 y revisado en el código:
+Preguntado por Andrew el 28 de diciembre de 2026:
 
-- Solo esconde adornos: la insignia de calidad, el indicador y la barra del mini, los nombres y el fondo de las pestañas, y los números y la duración en un álbum. En el
-  widget, la portada, el artista, «anterior» y «siguiente». Ningún botón de la app, ajuste ni pestaña.
+
+- Desde la 0.36.0, sí: botones, secciones y pestañas. No esconde ningún ajuste, y Ajustes siempre queda a la mano.
 - No se firma. La firma es de las extensiones, que son apps con código. El `autor` de un tema lo escribe cualquiera, y puede decir «Nepantla».
 - **Propuesta de Claude, sin aprobar:** no firmarlos; que los que vienen con la app digan «Incluido en Nepantla», y los demás, «Autor sin comprobar».
 
@@ -97,7 +119,7 @@ La interfaz es nativa (Compose). No hay una página a la que aplicarle CSS o Jav
 | Nivel | Qué permite | Riesgo |
 |---|---|---|
 | 1. `.neptema` (hecho) | Colores, letra, formas y fondo | Casi ninguno: son datos |
-| 2. Más propiedades, sin programas (hecho en parte) | El reproductor, el mini, la barra de abajo y la fuente. Falta: secciones de Inicio, imágenes de fondo | Bajo. Cada una se conecta en la app |
+| 2. Más propiedades, sin programas (hecho en parte) | El reproductor, el mini, las pestañas, Inicio, las listas, la notificación y la fuente. Falta: imágenes de fondo | Bajo. Cada una se conecta en la app |
 | 3. JavaScript que calcula un tema | Colores que cambian con la hora, la canción o el ritmo | Medio: programa ajeno, aunque aislado. Gasta mientras corre |
 | 4. JavaScript que dibuja pantallas | Casi todo | Alto. Puede imitar una pantalla de la app; cada versión de Nepantla puede romperlo. Pide su propio proyecto |
 

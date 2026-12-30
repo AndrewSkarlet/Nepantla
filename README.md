@@ -45,7 +45,7 @@ Reproductor de música para Android con motor de audio propio. Hecho en México 
 **🎨 Apariencia**
 - Colores tomados de la portada, temas de día, noche y AMOLED.
 - Portada animada con `cover.mp4`, y el video de una canción mientras suena.
-- Temas que cambian toda la app, y los puedes hacer tú (`.neptema`).
+- Temas que cambian toda la app, y los puedes hacer tú (`.neptema`): [cómo se hace uno](docs/GUIA_TEMAS.md).
 - [Extensiones](docs/EXTENSIONES.md): visualizadores, y apps aparte.
 - Un ajolote pixel art que te acompaña.
 

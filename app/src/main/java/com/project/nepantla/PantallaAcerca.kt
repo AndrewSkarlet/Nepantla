@@ -95,6 +95,15 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.36.0 Beta" to listOf(
+        "Un tema ya decide qué lleva cada pantalla y en qué orden: el reproductor, el mini reproductor, Inicio, las pestañas y las listas de canciones. Lo que no escriba, no sale.",
+        "También los botones de la notificación, como favorita, aleatorio o repetir, y un tinte en su portada. El resto lo dibuja Android.",
+        "Lo que un tema quita de la barra queda en Ajustes, y Ajustes siempre se puede abrir."
+    ),
+    "Interfaz 0.39.0" to listOf(
+        "NepantlaFy, NepantlaBuz y NepantlaMusic cambian toda la app, no solo el reproductor.",
+        "Al editar un tema, «Piezas» sirve para agregar, mover y quitar lo que lleva cada pantalla, viendo cómo queda."
+    ),
     "Nepantla 0.35.0 Beta" to listOf("Al pausar con unos audífonos USB que tardan en soltarse, como los EarPods, un aviso dice que esperes unos segundos antes de abrir otra app."),
     "Motor 0.46.2" to listOf(
         "Con una llamada o cuando otra app toma el audio, la música se calla enseguida: el fundido de «Largo» seguía sonando encima.",

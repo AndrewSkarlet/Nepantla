@@ -320,8 +320,8 @@ fun PantallaReproductor(
                     PortadaEnTarjeta(
                         idPortada, marcador, video, encogida = delTema.pausa == PausaTema.ENCOGE && !estado.reproduciendo,
                         modifier = Modifier.fillMaxSize().statusBarsPadding()
-                            .padding(top = 62.dp, bottom = with(androidx.compose.ui.platform.LocalDensity.current) { altoControles.toDp() })
-                            .padding(horizontal = 24.dp, vertical = 14.dp)
+                            .padding(top = if (delTema.encabezado?.isEmpty() == true) 8.dp else 62.dp, bottom = with(androidx.compose.ui.platform.LocalDensity.current) { altoControles.toDp() })
+                            .padding(horizontal = (delTema.margen ?: 24).dp, vertical = 14.dp)
                     )
                 }
             } else {
@@ -407,7 +407,35 @@ fun PantallaReproductor(
         val colorBarra by androidx.compose.animation.animateColorAsState(
             if (verLetras || enTarjeta) MaterialTheme.colorScheme.onSurface else Color.White, tween(420), label = "colorBarra"
         )
-        Box(
+        // Qué hace cada botón que ponga un tema (PiezasReproductor.kt)
+        val piezas = DatosDePiezas(
+            estado, acciones, delTema, cancionActual, colecciones, info, verLetras, arrastre = { arrastreProgreso }, onArrastre = { arrastreProgreso = it },
+            onAlbum = { cancionActual?.let { onIrAlAlbum(it.identidadAlbum) } }, onElegirRepeticion = { eligiendoRepeticion = true }
+        ) { pieza ->
+            when (pieza) {
+                PiezaReproductor.CERRAR -> onCerrar()
+                PiezaReproductor.FILA -> fila.ir(true)
+                PiezaReproductor.MAS -> menuAbierto = true
+                PiezaReproductor.LETRA -> verLetras = !verLetras
+                PiezaReproductor.SALIDA -> salidaAbierta = true
+                PiezaReproductor.CALIDAD -> diagnosticoAbierto = true
+                PiezaReproductor.INSIGNIA -> dialogo = DialogoReproductor.INFO_AUDIO
+                PiezaReproductor.AGREGAR -> cancionActual?.let { anadiendoALista = listOf(it) }
+                PiezaReproductor.COMPARTIR -> cancionActual?.let { compartirArchivo(context, it) }
+                PiezaReproductor.TEMPORIZADOR -> dialogo = DialogoReproductor.TEMPORIZADOR
+                PiezaReproductor.ECUALIZADOR -> asignandoEq = cancionActual
+                PiezaReproductor.VELOCIDAD -> dialogo = DialogoReproductor.VELOCIDAD
+                PiezaReproductor.VISUALIZADOR -> dialogo = DialogoReproductor.VISUALIZADOR
+                PiezaReproductor.DETALLES -> dialogo = DialogoReproductor.DETALLES
+                else -> Unit
+            }
+        }
+        val deArriba = delTema.encabezado
+        if (deArriba != null) EncabezadoDelReproductor(
+            deArriba, piezas, colorBarra,
+            Modifier.fillMaxWidth().seVaConFila(fila).graphicsLayer { alpha = visible.value }.statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp).height(48.dp)
+        )
+        else Box(
             Modifier
                 .fillMaxWidth()
                 .seVaConFila(fila)
@@ -465,8 +493,15 @@ fun PantallaReproductor(
                 .seVaConFila(fila)
                 .graphicsLayer { alpha = visible.value }
                 .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+                .padding(start = (delTema.margen ?: 20).dp, end = (delTema.margen ?: 20).dp, bottom = 12.dp)
         ) {
+            val acomodo = delTema.acomodo
+            if (acomodo != null) {
+                // Las estrellas y los dos pulgares son de quien los encendió en Ajustes, no del tema
+                if (id != null) PuntuacionDeCancion(id, colecciones, Modifier.padding(bottom = 8.dp))
+                RenglonesDelReproductor(acomodo, piezas)
+                return@Column
+            }
             // Título + artista a la izquierda, insignia de calidad a la derecha
             // Encima del título: la puntuación (Puntuar.kt), o el corazón mientras la canción es favorita
             if (id != null) PuntuacionDeCancion(id, colecciones)
@@ -489,43 +524,11 @@ fun PantallaReproductor(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
                 // Lo mismo que ocupa la insignia del otro lado, para que el título quede en el centro de verdad
                 if (centrado && conInsignia && info?.categoria != null) Spacer(Modifier.width(70.dp))
-                // Al cambiar de canción el texto nuevo sube mientras el anterior se va
-                AnimatedContent(
-                    targetState = Triple(cancionActual, estado.titulo ?: "", estado.artista ?: ""),
-                    transitionSpec = {
-                        (fadeIn(tween(450, delayMillis = 140)) + slideInVertically(tween(520, delayMillis = 140)) { it / 2 }) togetherWith
-                            (fadeOut(tween(220)) + slideOutVertically(tween(300)) { -it / 2 })
-                    },
-                    contentKey = { it.second to it.third },
-                    label = "tituloCancion",
-                    modifier = Modifier.weight(1f)
-                ) { (cancion, titulo, artista) ->
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (centrado) Alignment.CenterHorizontally else Alignment.Start) {
-                        // Uno largo se achica antes de cortarse, y sus renglones van juntos
-                        val base = MaterialTheme.typography.headlineMedium
-                        val estilo = base.copy(lineHeight = 1.22.em, textAlign = if (centrado) TextAlign.Center else TextAlign.Start)
-                        val minimo = base.fontSize * 0.72f
-                        // Con un título de dos renglones, la «E» a su lado queda suelta: en estos acomodos va con el artista
-                        val conArtista = enTarjeta || centrado
-                        if (conArtista) Text(
-                            titulo, style = estilo, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
-                            autoSize = TextAutoSize.StepBased(minFontSize = minimo, maxFontSize = base.fontSize, stepSize = 1.sp)
-                        )
-                        else TituloConExplicito(cancion = cancion, titulo = titulo, style = estilo, fontWeight = FontWeight.Bold, maxLines = 2, minimo = minimo)
-                        Spacer(Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                artista,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (conArtista && rememberExplicito(cancion)) EtiquetaExplicito()
-                        }
-                    }
-                }
+                TitulosDeCancion(
+                    estado, cancionActual, centrado,
+                    // Con un título de dos renglones, la «E» a su lado queda suelta: en estos acomodos va con el artista
+                    conArtista = enTarjeta || centrado, Modifier.weight(1f)
+                )
                 Crossfade(targetState = info?.categoria?.takeIf { conInsignia }, animationSpec = tween(220), label = "insigniaCalidad") { categoria ->
                     if (categoria != null) {
                         Row {
@@ -770,7 +773,7 @@ private fun TemaDelReproductor(esquema: ColorScheme, texto: Color, contenido: @C
 // El tiempo transcurrido en su propio composable: es lo único que lee el progreso (cambia 4 veces por
 // segundo) y así solo se vuelve a dibujar este texto, no toda la pantalla del reproductor
 @Composable
-private fun TextoTiempoTranscurrido(estado: EstadoReproductor, arrastre: () -> Float?) {
+internal fun TextoTiempoTranscurrido(estado: EstadoReproductor, arrastre: () -> Float?) {
     val fraccion = arrastre() ?: estado.progreso
     Text(
         textoDuracion(tiempoTranscurrido(estado.duracionMs, fraccion, estado.posicionMs)),
@@ -978,7 +981,7 @@ fun InsigniaCalidad(categoria: CategoriaCalidad, modifier: Modifier = Modifier) 
 }
 
 @Composable
-private fun PildoraFormato(texto: String, modo: ModoDeSalida?, grabando: Boolean = false, onClick: () -> Unit = {}) {
+internal fun PildoraFormato(texto: String, modo: ModoDeSalida?, grabando: Boolean = false, onClick: () -> Unit = {}) {
     val oscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1063,6 +1066,7 @@ internal fun BotonCuadro(
     descripcion: String,
     activo: Boolean,
     forma: Shape = RoundedCornerShape(26.dp),
+    modifier: Modifier = Modifier.size(width = 72.dp, height = 60.dp),
     onClick: () -> Unit
 ) {
     val colores = MaterialTheme.colorScheme
@@ -1081,7 +1085,7 @@ internal fun BotonCuadro(
         onClick = onClick,
         shape = forma,
         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = fondo, contentColor = tinta),
-        modifier = Modifier.size(width = 72.dp, height = 60.dp)
+        modifier = modifier
     ) {
         Icon(painterResource(icono), contentDescription = descripcion, modifier = Modifier.size(26.dp))
     }
@@ -1278,7 +1282,7 @@ private fun PortadaEnTarjeta(id: Long?, respaldo: ImageBitmap?, video: android.n
     // Una muy ancha o muy alta se recorta un poco, en vez de quedar como una tira
     val proporcion = (vista?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 1f).coerceIn(0.75f, 1.8f)
     val escala by animateFloatAsState(if (encogida) 0.80f else 1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow), label = "portadaEnPausa")
-    val forma = RoundedCornerShape(esquina(20))
+    val forma = RoundedCornerShape(TemasUsuario.elegido?.reproductor?.esquinas?.dp ?: esquina(20))
     var videoCubre by remember { mutableStateOf(false) }
     Box(modifier, contentAlignment = Alignment.Center) {
         Box(
@@ -1324,17 +1328,22 @@ private fun BotonRepetir(estado: EstadoReproductor, acciones: AccionesReproducto
 
 // Solo el ícono. Encendido lleva además un punto debajo: el acento de un tema puede parecerse al texto
 @Composable
-private fun BotonSuelto(@DrawableRes icono: Int, descripcion: String, activo: Boolean, onMantener: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun BotonSuelto(
+    @DrawableRes icono: Int, descripcion: String, activo: Boolean, onMantener: (() -> Unit)? = null, tamano: Dp = 52.dp, normal: Color = Color.Unspecified, conPunto: Boolean = true,
+    onClick: () -> Unit
+) {
     val colores = MaterialTheme.colorScheme
-    val tinta by animateColorAsState(if (activo) colores.primary else colores.onSurface, label = "tintaSuelto")
+    val tinta by animateColorAsState(
+        if (normal != Color.Unspecified) normal else if (activo) colores.primary else colores.onSurface, label = "tintaSuelto"
+    )
     Box(
-        Modifier.size(52.dp).clip(CircleShape).combinedClickable(
+        Modifier.size(tamano).clip(CircleShape).combinedClickable(
             role = Role.Button, onLongClickLabel = if (onMantener != null) "Elegir" else null, onLongClick = onMantener, onClick = onClick
         ).semantics { selected = activo },
         contentAlignment = Alignment.Center
     ) {
-        Icon(painterResource(icono), descripcion, Modifier.size(28.dp), tint = tinta)
-        if (activo) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(4.dp).background(tinta, CircleShape))
+        Icon(painterResource(icono), descripcion, Modifier.size(tamano * 0.54f), tint = tinta)
+        if (activo && conPunto) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(4.dp).background(tinta, CircleShape))
     }
 }
 

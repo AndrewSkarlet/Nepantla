@@ -114,7 +114,8 @@ fun PantallaInicio(
     audiolibros: List<Cancion>,
     acciones: AccionesReproductor,
     colecciones: Colecciones,
-    onBuscar: () -> Unit
+    onBuscar: () -> Unit,
+    onAjustes: () -> Unit = {}
 ) {
     // Las que arma la app: al entrar, y otra vez si cambia la biblioteca o termina el análisis
     val context = LocalContext.current
@@ -176,7 +177,7 @@ fun PantallaInicio(
             ActualizarAlArrastrar(Modifier.fillMaxSize()) {
                 // El historial llega del disco mientras se lee la biblioteca (NepantlaApp): se espera, en vez de
                 // pintar Inicio sin él y cambiarlo enseguida
-                if (Historial.enMemoria) ContenidoInicio(canciones, audiolibros, mezclas, acciones, colecciones, estadoInicio, verTodo, { verTodo = it }, onPlaylist = { playlist = it }, onPerfil = { enPerfil = true }, onJuntos = { enJuntos = true }, onBuscar = onBuscar)
+                if (Historial.enMemoria) ContenidoInicio(canciones, audiolibros, mezclas, acciones, colecciones, estadoInicio, verTodo, { verTodo = it }, onPlaylist = { playlist = it }, onPerfil = { enPerfil = true }, onJuntos = { enJuntos = true }, onBuscar = onBuscar, onAjustes = onAjustes)
             }
         }
     }
@@ -226,10 +227,16 @@ private fun ContenidoInicio(
     onPlaylist: (String) -> Unit,
     onPerfil: () -> Unit,
     onJuntos: () -> Unit,
-    onBuscar: () -> Unit
+    onBuscar: () -> Unit,
+    onAjustes: () -> Unit
 ) {
+    val tema = TemasUsuario.elegido
     if (canciones.isEmpty() && audiolibros.isEmpty()) {
         MensajeVacio()
+        // Sin música también hay que poder llegar a Ajustes, si el tema lo dejó solo aquí
+        if (PiezaEncabezado.AJUSTES in encabezadoDeInicio(tema)) Box(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp), contentAlignment = Alignment.TopEnd) {
+            IconButton(onAjustes) { Icon(painterResource(R.drawable.ic_tune), "Ajustes") }
+        }
         return
     }
     val context = LocalContext.current
@@ -272,7 +279,9 @@ private fun ContenidoInicio(
     var enfrente by remember { mutableStateOf<Long?>(null) }
     val tono by animateColorAsState(rememberTonos(enfrente).caja, tween(450), label = "fondoDeMezcla")
     Box(Modifier.fillMaxSize()) {
-    if (enfrente != null && verTodo == null) Box(
+    // Sin el carrusel no hay ninguna enfrente, aunque la hubiera con el tema de antes
+    val conCarrusel = SeccionDeInicio.MEZCLAS in seccionesDeInicio(tema) && tema?.inicio?.mezclas != MezclasTema.TARJETAS
+    if (enfrente != null && conCarrusel && verTodo == null) Box(
         Modifier.fillMaxWidth().height(420.dp)
             .graphicsLayer { alpha = if (estado.firstVisibleItemIndex > 1) 0f else 1f - (estado.firstVisibleItemScrollOffset + estado.firstVisibleItemIndex * 200f).div(600f).coerceIn(0f, 1f) }
             .drawBehind { drawRect(Brush.verticalGradient(listOf(tono.copy(alpha = 0.55f), tono.copy(alpha = 0f)))) }
@@ -307,46 +316,33 @@ private fun ContenidoInicio(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp)) {
-                AvatarPerfil(48.dp, onClick = onPerfil)
-                Spacer(Modifier.width(14.dp))
-                // Una sola línea: si no cabe, la letra se achica
-                BasicText(
-                    saludo,
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 28.sp),
-                    modifier = Modifier.weight(1f)
+        // Con una selección abierta no se sale de Inicio
+        val sinElegir = { accion: () -> Unit -> { if (!seleccion.activa) accion() } }
+        for (seccion in seccionesDeInicio(tema)) when (seccion) {
+            SeccionDeInicio.ENCABEZADO -> item(key = "encabezado") {
+                EncabezadoDeInicio(
+                    encabezadoDeInicio(tema), if (tema?.inicio?.saludo == SaludoTema.NOMBRE) nombreDePestana(tema, PiezaNavegacion.INICIO) else saludo, onPerfil,
+                    onJuntos = sinElegir(onJuntos), onBuscar = sinElegir(onBuscar), onAjustes = sinElegir(onAjustes)
                 )
-                if (PreferenciasVisuales.ajolote) Dibujo(AJOLOTE_FELIZ, Modifier.padding(start = 8.dp).width(44.dp))
-                Spacer(Modifier.width(8.dp))
-                // Con una selección abierta no se sale de Inicio
-                IconButton({ if (!seleccion.activa) onJuntos() }) { Icon(painterResource(R.drawable.ic_conectar), "Juntos: otros teléfonos y modo fiesta") }
-                IconButton({ if (!seleccion.activa) onBuscar() }) { Icon(painterResource(R.drawable.ic_search), "Buscar en tu música") }
             }
-        }
-        if (mezclas.isNotEmpty()) item(key = "mezcla") {
-            Box(Modifier.animateItem()) {
-                // Con una selección abierta no se sale de Inicio
-                CarruselDeMezclas(
-                    mezclas, onReproducir = { acciones.desdePlaylist(it.clave).reproducir(it.canciones, 0) },
-                    onEnfrente = { enfrente = it.canciones.firstOrNull()?.id }
-                ) { if (!seleccion.activa) onPlaylist(it.clave) }
-            }
-        }
-        if (PlaylistsAutomaticas.listas.isNotEmpty()) {
-            item(key = "playlists") {
+            SeccionDeInicio.ACCESOS -> item(key = "accesos") {
                 Box(Modifier.animateItem(fadeInSpec = tween(450))) {
-                    // Con una selección abierta no se sale de Inicio
-                    FilaDePlaylists(PlaylistsAutomaticas.listas) { if (!seleccion.activa) onPlaylist(it) }
+                    AccesosDeInicio(vuelve, onFavoritas = sinElegir { onPlaylist(LISTA_FAVORITAS) }) { album -> if (!seleccion.activa) irAlAlbum(album) }
                 }
             }
-        }
-        if (audiolibros.isNotEmpty()) {
-            item(key = "audiolibros") {
+            SeccionDeInicio.MEZCLAS -> if (mezclas.isNotEmpty()) item(key = "mezcla") {
+                Box(Modifier.animateItem()) {
+                    if (tema?.inicio?.mezclas == MezclasTema.TARJETAS) FilaDeMezclas(mezclas) { if (!seleccion.activa) onPlaylist(it.clave) }
+                    else CarruselDeMezclas(
+                        mezclas, onReproducir = { acciones.desdePlaylist(it.clave).reproducir(it.canciones, 0) },
+                        onEnfrente = { enfrente = it.canciones.firstOrNull()?.id }
+                    ) { if (!seleccion.activa) onPlaylist(it.clave) }
+                }
+            }
+            SeccionDeInicio.HECHAS -> if (PlaylistsAutomaticas.listas.isNotEmpty()) item(key = "playlists") {
+                Box(Modifier.animateItem(fadeInSpec = tween(450))) { FilaDePlaylists(PlaylistsAutomaticas.listas) { if (!seleccion.activa) onPlaylist(it) } }
+            }
+            SeccionDeInicio.AUDIOLIBROS -> if (audiolibros.isNotEmpty()) item(key = "audiolibros") {
                 Box(Modifier.animateItem(fadeInSpec = tween(450))) {
                     FilaDeAudiolibros(
                         audiolibros, acciones, seleccion,
@@ -354,17 +350,15 @@ private fun ContenidoInicio(
                     )
                 }
             }
-        }
-        if (vuelve.isNotEmpty()) {
-            item(key = "vuelve") {
+            SeccionDeInicio.VUELVE -> if (vuelve.isNotEmpty()) item(key = "vuelve") {
                 Box(Modifier.animateItem(fadeInSpec = tween(450))) {
                     FilaDeCanciones(ListaInicio.VUELVE.titulo, vuelve, acciones, seleccion) { onVerTodo(ListaInicio.VUELVE) }
                 }
             }
-        }
-        item(key = "nuevas") {
-            Box(Modifier.animateItem(fadeInSpec = tween(450))) {
-                FilaDeCanciones(ListaInicio.NUEVAS.titulo, nuevas, acciones, seleccion, discosNuevos) { onVerTodo(ListaInicio.NUEVAS) }
+            SeccionDeInicio.NUEVAS -> item(key = "nuevas") {
+                Box(Modifier.animateItem(fadeInSpec = tween(450))) {
+                    FilaDeCanciones(ListaInicio.NUEVAS.titulo, nuevas, acciones, seleccion, discosNuevos) { onVerTodo(ListaInicio.NUEVAS) }
+                }
             }
         }
     }
@@ -388,12 +382,112 @@ private fun ContenidoInicio(
     anadiendo?.let { grupo -> AnadirALista(grupo, colecciones) { anadiendo = null } }
 }
 
-// El título de una sección, chico y del color del tema, con «Ver todo» del otro lado
+// Lo de arriba: las piezas que diga el tema, en su orden
+@Composable
+private fun EncabezadoDeInicio(
+    piezas: List<PiezaEncabezado>, saludo: String, onPerfil: () -> Unit, onJuntos: () -> Unit, onBuscar: () -> Unit, onAjustes: () -> Unit
+) {
+    if (piezas.isEmpty()) return
+    val c = MaterialTheme.colorScheme
+    val grande = TemasUsuario.elegido?.inicio?.titulos == TitulosInicioTema.GRANDES
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = if (piezas.first() == PiezaEncabezado.SALUDO) 20.dp else 16.dp, end = 4.dp)) {
+        piezas.forEach { p ->
+            when (p) {
+                PiezaEncabezado.PERFIL -> Box(Modifier.padding(end = if (p == piezas.last()) 12.dp else 14.dp)) { AvatarPerfil(if (p == piezas.first()) 48.dp else 40.dp, onClick = onPerfil) }
+                // Una sola línea: si no cabe, la letra se achica
+                PiezaEncabezado.SALUDO -> BasicText(
+                    saludo,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold, color = c.onSurface),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = if (grande) 34.sp else 28.sp),
+                    modifier = Modifier.weight(1f)
+                )
+                PiezaEncabezado.AJOLOTE -> {
+                    if (PreferenciasVisuales.ajolote) Dibujo(AJOLOTE_FELIZ, Modifier.padding(start = 8.dp).width(44.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                PiezaEncabezado.JUNTOS -> IconButton(onJuntos) { Icon(painterResource(R.drawable.ic_conectar), "Juntos: otros teléfonos y modo fiesta") }
+                PiezaEncabezado.BUSCAR -> IconButton(onBuscar) { Icon(painterResource(R.drawable.ic_search), "Buscar en tu música") }
+                PiezaEncabezado.AJUSTES -> IconButton(onAjustes) { Icon(painterResource(R.drawable.ic_tune), "Ajustes") }
+                PiezaEncabezado.ESPACIO -> Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+// Cuántos discos acompañan a Favoritas en los accesos: con ella, cuatro renglones de dos
+private const val ACCESOS = 7
+
+// Tarjetas bajas de dos en dos: Favoritas y los últimos discos que se oyeron
+@Composable
+private fun AccesosDeInicio(vuelve: List<Cancion>, onFavoritas: () -> Unit, onAlbum: (String) -> Unit) {
+    val discos = vuelve.take(ACCESOS).let { if (it.size % 2 == 0) it.dropLast(1) else it }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+        (listOf<Cancion?>(null) + discos).chunked(2).forEach { dos ->
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                dos.forEach { c -> Acceso(c, Modifier.weight(1f)) { if (c == null) onFavoritas() else onAlbum(c.identidadAlbum) } }
+            }
+        }
+    }
+}
+
+// null: Favoritas
+@Composable
+private fun Acceso(c: Cancion?, modifier: Modifier, onClick: () -> Unit) {
+    val colores = MaterialTheme.colorScheme
+    val forma = RoundedCornerShape(esquina(12).coerceAtMost(20.dp))
+    Row(
+        modifier.height(56.dp).presionable(onClick = onClick, interaccion = remember { MutableInteractionSource() }, forma = forma).background(colores.surfaceContainerHigh),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (c != null) Caratula(c.album, tamano = 56.dp, esquinas = 0.dp, id = c.id, resolucionMax = 144)
+        else Box(Modifier.size(56.dp).background(colores.primaryContainer), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_favorite), null, Modifier.size(24.dp), tint = colores.onPrimaryContainer)
+        }
+        Text(
+            c?.album ?: "Favoritas", Modifier.padding(horizontal = 10.dp).weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colores.onSurface,
+            maxLines = 2, overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+// Las mezclas en tarjetas quietas, en vez del carrusel
+@Composable
+private fun FilaDeMezclas(mezclas: List<MezclaDeInicio>, onAbrir: (MezclaDeInicio) -> Unit) {
+    val lado = ladoDeInicio()
+    Column {
+        TituloDeInicio("Tus mezclas")
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(mezclas, key = { it.clave }) { m ->
+                Column(Modifier.width(lado)) {
+                    Box(Modifier.presionable(onClick = { onAbrir(m) }, interaccion = remember { MutableInteractionSource() }, forma = RoundedCornerShape(esquina(24)))) {
+                        PortadaDeLista(m.titulo, remember(m.canciones) { portadasDeLista(m.canciones) }, lado, esquina(24), resolucionMax = 256)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(m.titulo, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+                    Text(
+                        artistasDeMezcla(m.canciones), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+// Lo que miden las portadas de las filas de Inicio
+private fun ladoDeInicio() = (TemasUsuario.elegido?.inicio?.portadas ?: 132).dp
+
+// El título de una sección, chico y del color del tema (o grande y del color del texto, si un tema lo pide), con «Ver todo» del otro lado
 @Composable
 internal fun TituloDeInicio(titulo: String, onVerTodo: (() -> Unit)? = null) {
     val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = c.primary)
+    val grande = TemasUsuario.elegido?.inicio?.titulos == TitulosInicioTema.GRANDES
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = if (grande) 20.dp else 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            titulo, Modifier.weight(1f), style = if (grande) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
+            fontWeight = if (grande) FontWeight.Bold else FontWeight.SemiBold, color = if (grande) c.onSurface else c.primary
+        )
         if (onVerTodo != null) TextButton(onClick = onVerTodo) { Text("Ver todo", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
     }
 }
@@ -401,17 +495,18 @@ internal fun TituloDeInicio(titulo: String, onVerTodo: (() -> Unit)? = null) {
 // Las que arma la app con el análisis y el historial. Con cuatro portadas, como las demás listas
 @Composable
 internal fun FilaDePlaylists(armadas: Map<PlaylistAutomatica, List<Cancion>>, onAbrir: (String) -> Unit) {
+    val lado = ladoDeInicio()
     Column {
         TituloDeInicio("Hechas para ti")
         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(armadas.entries.toList(), key = { it.key.clave }) { (playlist, canciones) ->
-                Column(Modifier.animateItem().width(132.dp)) {
+                Column(Modifier.animateItem().width(lado)) {
                     Box(
                         Modifier.presionable(
                             onClick = { onAbrir(playlist.clave) }, interaccion = remember { MutableInteractionSource() }, forma = RoundedCornerShape(esquina(24))
                         )
                     ) {
-                        Box(Modifier.size(132.dp)) { PortadaDeLista(playlist.titulo, remember(canciones) { portadasDeLista(canciones) }, 132.dp, esquina(24), resolucionMax = 256) }
+                        Box(Modifier.size(lado)) { PortadaDeLista(playlist.titulo, remember(canciones) { portadasDeLista(canciones) }, lado, esquina(24), resolucionMax = 256) }
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(playlist.titulo, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
@@ -436,6 +531,7 @@ private fun FilaDeCanciones(
     onVerTodo: () -> Unit
 ) {
     val irAlAlbum = LocalIrAlAlbum.current
+    val lado = ladoDeInicio()
     Column {
         TituloDeInicio(titulo, onVerTodo)
         val fila = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -455,7 +551,7 @@ private fun FilaDeCanciones(
                 Column(
                     Modifier
                         .animateItem(fadeInSpec = tween(500), placementSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow))
-                        .width(132.dp)
+                        .width(lado)
                 ) {
                     // Solo el cuadrado de la portada se oprime y se ilumina; el texto no
                     Box(
@@ -474,7 +570,7 @@ private fun FilaDeCanciones(
                                 onLongClick = { seleccion.mantener(clave) }
                             )
                     ) {
-                        Caratula(texto = c.titulo, tamano = 132.dp, esquinas = esquina(24), id = c.id, resolucionMax = 256)
+                        Caratula(texto = c.titulo, tamano = lado, esquinas = esquina(24), id = c.id, resolucionMax = 256)
                         disco?.let { EtiquetaPortada(it.tipo.etiqueta, Modifier.align(Alignment.TopStart).padding(8.dp)) }
                         MarcaSeleccion(elegido, Modifier.align(Alignment.TopEnd).padding(6.dp))
                     }

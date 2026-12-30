@@ -56,8 +56,9 @@ enum class AccionAtras { IR_A_BIBLIOTECA, AVISAR, SALIR }
 // Con cuánto tiempo entre los dos toques se sale
 const val ESPERA_PARA_SALIR_MS = 2_000L
 
-fun accionAtras(pestana: Pestana, avisado: Boolean): AccionAtras = when {
-    pestana != Pestana.BIBLIOTECA -> AccionAtras.IR_A_BIBLIOTECA
+// `casa`: a la que se vuelve antes de salir. Biblioteca, o la primera de la barra si un tema la escondió
+fun accionAtras(pestana: Pestana, avisado: Boolean, casa: Pestana = Pestana.BIBLIOTECA): AccionAtras = when {
+    pestana != casa -> AccionAtras.IR_A_BIBLIOTECA
     avisado -> AccionAtras.SALIR
     else -> AccionAtras.AVISAR
 }
@@ -65,15 +66,15 @@ fun accionAtras(pestana: Pestana, avisado: Boolean): AccionAtras = when {
 // Va ANTES que el contenido: Android pregunta primero al último que se registró, así que lo que esté abierto en
 // una pestaña (subvista, selección, búsqueda) o el reproductor atienden su Atrás antes que esto
 @Composable
-fun AtrasDeLaApp(pestana: Pestana, onPestana: (Pestana) -> Unit) {
+fun AtrasDeLaApp(pestana: Pestana, casa: Pestana, onPestana: (Pestana) -> Unit) {
     val context = LocalContext.current
     var avisado by remember(pestana) { mutableStateOf(false) }
     LaunchedEffect(avisado) {
         if (avisado) { delay(ESPERA_PARA_SALIR_MS); avisado = false }
     }
     // Para salir se deja a Android: hace lo de siempre (la música sigue)
-    BackHandler(enabled = accionAtras(pestana, avisado) != AccionAtras.SALIR) {
-        if (accionAtras(pestana, avisado) == AccionAtras.IR_A_BIBLIOTECA) onPestana(Pestana.BIBLIOTECA)
+    BackHandler(enabled = accionAtras(pestana, avisado, casa) != AccionAtras.SALIR) {
+        if (accionAtras(pestana, avisado, casa) == AccionAtras.IR_A_BIBLIOTECA) onPestana(casa)
         else {
             avisado = true
             Toast.makeText(context, "Presiona atrás otra vez para salir", Toast.LENGTH_SHORT).show()
@@ -96,7 +97,11 @@ fun PestanaConEstado(
 
 // Hacia dónde se desplaza la pestaña nueva: +1 si está a la derecha en la barra, -1 si
 // está a la izquierda (como antes con el pager), 0 si es la misma
-fun direccionTransicion(desde: Pestana, hacia: Pestana): Int = hacia.ordinal.compareTo(desde.ordinal)
+// Una que el tema escondió cuenta como la última
+fun direccionTransicion(desde: Pestana, hacia: Pestana, orden: List<Pestana> = Pestana.entries): Int {
+    fun lugar(p: Pestana) = orden.indexOf(p).let { if (it < 0) orden.size else it }
+    return lugar(hacia).compareTo(lugar(desde))
+}
 
 // Transición corta: desplazamiento de 1/10 del ancho + fundido
 private const val DURACION_ENTRADA_MS = 220
@@ -114,7 +119,7 @@ fun ContenedorPestanas(
         targetState = pestana,
         modifier = modifier,
         transitionSpec = {
-            val dir = direccionTransicion(initialState, targetState)
+            val dir = direccionTransicion(initialState, targetState, pestanasDeTema(TemasUsuario.elegido).mapNotNull { it.pestana })
             (slideInHorizontally(tween(DURACION_ENTRADA_MS, easing = FastOutSlowInEasing)) { it * dir / FRACCION_DESPLAZAMIENTO } +
                 fadeIn(tween(DURACION_ENTRADA_MS))) togetherWith
                 (slideOutHorizontally(tween(DURACION_ENTRADA_MS, easing = FastOutSlowInEasing)) { -it * dir / FRACCION_DESPLAZAMIENTO } +

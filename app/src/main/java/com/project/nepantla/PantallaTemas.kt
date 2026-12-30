@@ -107,7 +107,7 @@ internal fun AjustesTemas(pedido: MutableState<PedidoDeTema?>) {
     if (TemasUsuario.elegido?.modo == ModoDeTema.NOCHE) GrupoDeFilas { fila("claro") { InterruptorModoClaro() } }
     if (borrador != null) GrupoDeFilas { fila("seguir") { FilaQueAbre("Seguir editando", "Un tema que no has guardado", R.drawable.ic_edit) { editando = true } } }
     GrupoDeTemas("Tuyos", propios) { opciones = it }
-    GrupoDeTemas("Cambian todo el reproductor", TemasUsuario.sinTapar(listOf(TEMA_ZOE) + VARIANTES)) { opciones = it }
+    GrupoDeTemas("Cambian toda la app", TemasUsuario.sinTapar(listOf(TEMA_ZOE) + VARIANTES)) { opciones = it }
     // El de siempre va con los que solo cambian colores: no tiene hoja, se pone al tocarlo
     GrupoDeTemas("Cambian los colores", listOf(null) + TemasUsuario.sinTapar(TEMAS_DE_MUESTRA)) { if (it == null) ponerTema(context, null) else opciones = it }
     SeccionDeFilas("En tu pantalla de inicio") {
@@ -118,7 +118,9 @@ internal fun AjustesTemas(pedido: MutableState<PedidoDeTema?>) {
         }
     }
     TarjetaFuncion("Qué puede hacer un tema") {
-        Parrafo("Cambia colores, fondo, letra, esquinas, la portada, el reproductor, los álbumes, el mini reproductor, la barra de abajo y el widget, y puede traer su propia fuente. No lleva programas ni enlaces: uno ajeno no puede leer tu música ni conectarse a internet.")
+        Parrafo("Cambia colores, letra y formas, y también qué lleva cada pantalla y en qué orden: el reproductor, el mini reproductor, Inicio, las pestañas, las listas, los botones de la notificación y el widget. Puede traer su propia fuente.")
+        Parrafo("Lo que un tema esconde no se pierde: las pestañas que quite quedan en Ajustes, y Ajustes siempre se puede abrir.")
+        Parrafo("No lleva programas ni enlaces: uno ajeno no puede leer tu música ni conectarse a internet.")
         Parrafo("Los tuyos se guardan también en tus respaldos .nep.")
     }
 
@@ -126,6 +128,8 @@ internal fun AjustesTemas(pedido: MutableState<PedidoDeTema?>) {
         val propio = t in propios
         HojaConTitulo(t.nombre, t.autor.ifEmpty { null }?.let { "De $it" } ?: if (propio) "Hecho por ti" else null, onCerrar = { opciones = null }, completa = true) {
             MuestraDeTema(t)
+            Spacer(Modifier.height(12.dp))
+            MuestraDeAcomodo(t)
             Spacer(Modifier.height(12.dp))
             MuestraDeWidget(t)
             Spacer(Modifier.height(12.dp))
@@ -160,6 +164,7 @@ internal fun AjustesTemas(pedido: MutableState<PedidoDeTema?>) {
         HojaConTitulo(t.nombre, t.autor.ifEmpty { null }?.let { "De $it" }, onCerrar = { abierto = null }, completa = true) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 MuestraDeTema(t)
+                MuestraDeAcomodo(t)
                 MuestraDeWidget(t)
                 if (propios.any { it.clave == t.clave }) Text("Ya tienes uno que se llama igual: lo reemplaza.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LoSaltado(l.saltado)
@@ -269,17 +274,20 @@ private fun EditorDeTema(texto: String, onTexto: (String) -> Unit, onCerrar: () 
     val tema = (lectura as? LecturaTema.Bien)?.tema
     HojaConTitulo("Tu tema", onCerrar = onCerrar, completa = true) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (tema != null) { if (pestana == 2) MuestraDeWidget(tema) else VistaPreviaTema(tema) }
-            GrupoConectado(listOf("Colores", "Formas", "Widget", "Código"), pestana, { pestana = it })
+            if (tema != null) { when (pestana) { 2 -> MuestraDeAcomodo(tema); 3 -> MuestraDeWidget(tema); else -> VistaPreviaTema(tema) } }
+            // En dos: las cinco juntas no caben en un teléfono angosto
+            GrupoConectado(listOf("Colores", "Formas", "Piezas"), pestana, { pestana = it })
+            GrupoConectado(listOf("Widget", "Código"), pestana - 3, { pestana = it + 3 })
             if (lectura is LecturaTema.Mal) Text(lectura.porQue, color = MaterialTheme.colorScheme.error)
             if (lectura is LecturaTema.Bien) LoSaltado(lectura.saltado)
-            if (pestana == 3) OutlinedTextField(
+            if (pestana == 4) OutlinedTextField(
                 texto, { if (it.length <= MAXIMO_TEMA) onTexto(it) }, Modifier.fillMaxWidth().heightIn(min = 240.dp),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), shape = RoundedCornerShape(16.dp)
             )
             else if (tema != null) when (pestana) {
                 0 -> ColoresDelTema(tema) { onTexto(it.aTexto()) }
                 1 -> FormasDelTema(tema) { onTexto(it.aTexto()) }
+                2 -> PiezasDelTema(tema) { onTexto(it.aTexto()) }
                 else -> WidgetDelTema(tema) { onTexto(it.aTexto()) }
             }
             else Parrafo("Corrige el código para volver a usar los controles.")
@@ -351,12 +359,33 @@ private fun FormasDelTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
         fila("fondo") { Eleccion("Fondo", r.fondo) { rep(r.copy(fondo = it)) } }
         fila("titulo") { Eleccion("Título", r.titulo) { rep(r.copy(titulo = it)) } }
         fila("insignia") { FilaInterruptor("Insignia de calidad", null, r.insignia != false) { rep(r.copy(insignia = it)) } }
+        fila("margen") { BarraDeTema("Espacio a los lados", "", r.margen ?: 20, MARGENES_TEMA, 2) { rep(r.copy(margen = it)) } }
+        if (r.portada == PortadaTema.TARJETA) fila("esquinas") { BarraDeTema("Esquinas de la portada", "", r.esquinas ?: 20, ESQUINAS_PORTADA_TEMA, 2) { rep(r.copy(esquinas = it)) } }
         fila("controles") { Eleccion("Controles", r.controles) { rep(r.copy(controles = it)) } }
         if (sueltos) {
             fila("boton") { Eleccion("Botón de reproducir", r.boton) { rep(r.copy(boton = it)) } }
             fila("color-boton") { Eleccion("Color del botón", r.colorBoton) { rep(r.copy(colorBoton = it)) } }
             fila("aleatorio") { Eleccion("Aleatorio y repetir", r.aleatorio) { rep(r.copy(aleatorio = it)) } }
         }
+    }
+    val i = t.inicio
+    fun ini(n: InicioTema) = onCambio(t.copy(inicio = n))
+    Subtitulo("Inicio")
+    GrupoDeFilas(lados = 0.dp) {
+        fila("saludo") { Eleccion("Saludo", i.saludo) { ini(i.copy(saludo = it)) } }
+        fila("titulos") { Eleccion("Títulos", i.titulos) { ini(i.copy(titulos = it)) } }
+        fila("mezclas") { Eleccion("Mezclas", i.mezclas) { ini(i.copy(mezclas = it)) } }
+        fila("portadas") { BarraDeTema("Tamaño de las portadas", "", i.portadas ?: 132, PORTADAS_INICIO_TEMA, 4) { ini(i.copy(portadas = it)) } }
+    }
+    val b = t.biblioteca
+    fun bib(n: BibliotecaTema) = onCambio(t.copy(biblioteca = n))
+    Subtitulo("Biblioteca y listas de canciones")
+    GrupoDeFilas(lados = 0.dp) {
+        fila("secciones") { Eleccion("Secciones", b.secciones) { bib(b.copy(secciones = it)) } }
+        fila("filas") { Eleccion("Filas", b.filas) { bib(b.copy(filas = it)) } }
+        fila("boton") { FilaInterruptor("Botón de reproducir en cada canción", null, b.boton != false) { bib(b.copy(boton = it)) } }
+        fila("portada") { BarraDeTema("Tamaño de la portada", "", b.portada ?: 52, PORTADAS_FILA_TEMA, 4) { bib(b.copy(portada = it)) } }
+        fila("esquinas") { BarraDeTema("Esquinas de la portada", "", b.esquinasPortada ?: 12, ESQUINAS_TEMA, 2) { bib(b.copy(esquinasPortada = it)) } }
     }
     val a = t.album
     fun alb(n: AlbumTema) = onCambio(t.copy(album = n))
@@ -379,6 +408,10 @@ private fun FormasDelTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
         fila("botones") { Eleccion("Botones", m.botones) { onCambio(t.copy(mini = m.copy(botones = it))) } }
         fila("esquinas") { BarraDeTema("Esquinas", "", m.esquinas ?: if (m.estilo == EstiloMiniTema.PEGADO) 0 else 28, ESQUINAS_TEMA, 2) { onCambio(t.copy(mini = m.copy(esquinas = it))) } }
     }
+    GrupoDeFilas(lados = 0.dp) {
+        fila("fondo") { Eleccion("Fondo", m.fondo) { onCambio(t.copy(mini = m.copy(fondo = it))) } }
+        fila("portada") { BarraDeTema("Tamaño de la portada", "", m.portada ?: 56, PORTADAS_MINI_TEMA, 4) { onCambio(t.copy(mini = m.copy(portada = it))) } }
+    }
     val n = t.navegacion
     Subtitulo("Barra de abajo")
     GrupoDeFilas(lados = 0.dp) {
@@ -386,6 +419,10 @@ private fun FormasDelTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
         fila("color") { Eleccion("Color de la pestaña abierta", n.color) { onCambio(t.copy(navegacion = n.copy(color = it))) } }
         fila("etiquetas") { FilaInterruptor("Nombres", null, n.etiquetas != false) { onCambio(t.copy(navegacion = n.copy(etiquetas = it))) } }
         fila("indicador") { FilaInterruptor("Fondo de la pestaña abierta", null, n.indicador != false) { onCambio(t.copy(navegacion = n.copy(indicador = it))) } }
+    }
+    Subtitulo("Notificación")
+    GrupoDeFilas(lados = 0.dp) {
+        fila("tinte") { BarraDeTema("Color del tema sobre la portada", "%", t.notificacion.tinte ?: 0, TINTES_TEMA, 5) { onCambio(t.copy(notificacion = t.notificacion.copy(tinte = it))) } }
     }
 }
 

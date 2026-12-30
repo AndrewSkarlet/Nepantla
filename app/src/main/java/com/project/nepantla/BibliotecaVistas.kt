@@ -94,6 +94,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -107,6 +108,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 // ---------- Filas (vista de lista) ----------
+
+// Cómo dibuja las filas el tema puesto. Sin tema: tarjetas pegadas
+internal class EstiloDeFilas(val lisas: Boolean, val conLinea: Boolean, val portada: Dp, val esquinas: Dp, val conBoton: Boolean) {
+    val alto = if (lisas) 7.dp else 12.dp
+    val lados = if (lisas) 4.dp else 14.dp
+
+    // La línea empieza donde el texto, y no va en la última
+    fun linea(color: Color, ultima: Boolean): Modifier = if (!conLinea || ultima) Modifier else Modifier.drawBehind {
+        drawLine(color, Offset((lados + portada + 14.dp).toPx(), size.height), Offset(size.width, size.height), 1.dp.toPx())
+    }
+}
+
+internal fun estiloDeFilas(): EstiloDeFilas {
+    val b = TemasUsuario.elegido?.biblioteca ?: BibliotecaTema()
+    val filas = b.filas ?: FilasAlbumTema.TARJETAS
+    return EstiloDeFilas(filas != FilasAlbumTema.TARJETAS, filas == FilasAlbumTema.LINEAS, (b.portada ?: 52).dp, (b.esquinasPortada ?: 12).dp, b.boton != false)
+}
 
 // Palomita sobre la portada de un elemento seleccionado
 @Composable
@@ -229,7 +247,8 @@ fun FilaAlbumAgrupada(
     val sonando by remember(grupo.clave, estado) { derivedStateOf { grupo.pistas.any { it.id == estado?.idActual } } }
     val reproduciendo by remember(grupo.clave, estado) { derivedStateOf { sonando && estado?.reproduciendo == true } }
     val colores = MaterialTheme.colorScheme
-    val forma = formaDeFila(sonando, posicion, total)
+    val estilo = estiloDeFilas()
+    val forma = if (estilo.lisas) RoundedCornerShape(esquina(12)) else formaDeFila(sonando, posicion, total)
     val textoPrincipal = if (sonando) colores.primary else colores.onSurface
     val textoSecundario = colores.onSurfaceVariant
     val primera = grupo.pistas.first()
@@ -240,11 +259,12 @@ fun FilaAlbumAgrupada(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .presionable(onClick = onClick, escalaPresion = 0.97f, forma = forma, onLongClick = onMantener)
-            .background(fondoDeFila(sonando, seleccionado, colores.surfaceContainer))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .background(if (!estilo.lisas) fondoDeFila(sonando, seleccionado, colores.surfaceContainer) else if (seleccionado) colores.secondaryContainer else Color.Transparent)
+            .then(estilo.linea(colores.outlineVariant.copy(alpha = 0.55f), posicion == total - 1))
+            .padding(horizontal = estilo.lados, vertical = estilo.alto)
     ) {
         Box {
-            Caratula(grupo.nombre, tamano = 52.dp, esquinas = 12.dp, id = primera.id, resolucionMax = 144)
+            Caratula(grupo.nombre, tamano = estilo.portada, esquinas = estilo.esquinas, id = primera.id, resolucionMax = 144)
             MarcaSeleccion(seleccionado, Modifier.align(Alignment.Center))
         }
         Spacer(Modifier.width(14.dp))
@@ -346,6 +366,7 @@ fun FilaTarjeta(
 ) {
     val grande = 28.dp
     val chica = 6.dp
+    val estilo = estiloDeFilas()
     val formaTarjeta = RoundedCornerShape(
         topStart = if (primera) grande else chica, topEnd = if (primera) grande else chica,
         bottomStart = if (ultima) grande else chica, bottomEnd = if (ultima) grande else chica
@@ -355,18 +376,19 @@ fun FilaTarjeta(
         modifier = Modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .clip(formaTarjeta)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clip(if (estilo.lisas) RoundedCornerShape(esquina(12)) else formaTarjeta)
+            .background(if (estilo.lisas) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .then(estilo.linea(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), ultima))
+            .padding(horizontal = estilo.lados, vertical = estilo.alto)
     ) {
         if (imagen != null) {
             androidx.compose.foundation.Image(
                 imagen, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.size(52.dp).clip(forma ?: RoundedCornerShape(12.dp))
+                modifier = Modifier.size(estilo.portada).clip(forma ?: RoundedCornerShape(estilo.esquinas))
             )
         } else {
-            Caratula(titulo, tamano = 52.dp, esquinas = 12.dp, forma = forma, id = id, resolucionMax = 144)
+            Caratula(titulo, tamano = estilo.portada, esquinas = estilo.esquinas, forma = forma, id = id, resolucionMax = 144)
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -425,7 +447,8 @@ fun FilaCancionAgrupada(
     val suena by remember(cancion.id, estado) { derivedStateOf { estado?.idActual == cancion.id } }
     val reproduciendo by remember(cancion.id, estado) { derivedStateOf { suena && estado?.reproduciendo == true } }
     val colores = MaterialTheme.colorScheme
-    val forma = formaDeFila(suena, posicion, total)
+    val estilo = estiloDeFilas()
+    val forma = if (estilo.lisas) RoundedCornerShape(esquina(12)) else formaDeFila(suena, posicion, total)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -438,8 +461,9 @@ fun FilaCancionAgrupada(
                 forma = forma,
                 onLongClick = onMantener
             )
-            .background(fondoDeFila(suena, seleccionado, colorFondo ?: colores.surfaceContainer))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .background(if (!estilo.lisas) fondoDeFila(suena, seleccionado, colorFondo ?: colores.surfaceContainer) else if (seleccionado) colores.secondaryContainer else Color.Transparent)
+            .then(estilo.linea(colores.outlineVariant.copy(alpha = 0.55f), posicion == total - 1))
+            .padding(horizontal = estilo.lados, vertical = estilo.alto)
     ) {
         numero?.let {
             Text(
@@ -449,7 +473,7 @@ fun FilaCancionAgrupada(
             Spacer(Modifier.width(10.dp))
         }
         Box {
-            Caratula(cancion.titulo, tamano = 52.dp, esquinas = 12.dp, id = cancion.id, resolucionMax = 144)
+            Caratula(cancion.titulo, tamano = estilo.portada, esquinas = estilo.esquinas, id = cancion.id, resolucionMax = 144)
             if (!eligiendo) MarcaSeleccion(seleccionado, Modifier.align(Alignment.Center))
         }
         Spacer(Modifier.width(14.dp))
@@ -485,7 +509,8 @@ fun FilaCancionAgrupada(
         Spacer(Modifier.width(8.dp))
         when {
             eligiendo -> CirculoDeEleccion(seleccionado)
-            onMenu == null -> BotonDePista(suena, reproduciendo, onReproducir = onClick, onAlternar = onAlternar)
+            // Tocar la fila ya la pone: sin botón quedan solo las barritas de la que suena
+            onMenu == null -> if (suena || estilo.conBoton) BotonDePista(suena, reproduciendo, onReproducir = onClick, onAlternar = onAlternar)
             else -> {
                 // Las barritas de la que suena se quedan: tocarlas pausa o reanuda
                 if (suena) BotonDePista(true, reproduciendo, onReproducir = onClick, onAlternar = onAlternar)

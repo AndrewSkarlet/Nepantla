@@ -124,8 +124,12 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     LaunchedEffect(Unit) { Historial.cargar(context) }
 
     // Pestaña elegida: una sola fuente para la barra (y para una futura navegación lateral)
-    var pestana by rememberSaveable { mutableStateOf(Pestana.INICIO) }
-    AtrasDeLaApp(pestana) { pestana = it }
+    var pestana by rememberSaveable { mutableStateOf(primeraPestana(TemasUsuario.elegido)) }
+    AtrasDeLaApp(pestana, pestanaDeCasa(TemasUsuario.elegido)) { pestana = it }
+    // Una que el tema escondió, abierta desde Ajustes
+    LaunchedEffect(EstadoUI.pestanaPedida) {
+        EstadoUI.pestanaPedida?.let { pestana = it; EstadoUI.pestanaPedida = null }
+    }
     // Lo que se ve detrás del mini reproductor (se desenfoca en él)
     val estadoDesenfoque = rememberHazeState()
     // Si se cambia de pestaña, termina la selección de Biblioteca
@@ -146,6 +150,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     // «Asignar EQ» a una canción o un álbum, y el ecualizador de una lista, desde cualquier menú
     var ecualizando by remember { mutableStateOf<DestinoEq?>(null) }
     var compartiendoLetra by remember { mutableStateOf<Cancion?>(null) }
+    // Desde el mini reproductor, si un tema le pone ese botón
+    var anadiendo by remember { mutableStateOf<List<Cancion>?>(null) }
     // Desde la notificación: abre el reproductor principal (si hay algo sonando)
     LaunchedEffect(EstadoUI.paginaDeSonidoPedida) {
         if (EstadoUI.paginaDeSonidoPedida != null) {
@@ -304,7 +310,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                             onBuscar = {
                                 EstadoUI.buscarPedido = true
                                 pestana = Pestana.BIBLIOTECA
-                            }
+                            },
+                            onAjustes = { pestana = Pestana.AJUSTES }
                         )
                         Pestana.BIBLIOTECA -> PantallaBiblioteca(datosBiblioteca, acciones, colecciones)
                         Pestana.RADIO -> PantallaRadio(datosBiblioteca.audiolibros, acciones, colecciones) {
@@ -325,7 +332,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             val elMini: @Composable (Modifier) -> Unit = { m ->
                 if (radio.enMini) MiniReproductorRadio(radio, m, estadoDesenfoque, enMuelle) { EstadoUI.estacionAbierta = it }
                 else MiniReproductor(
-                    estado = estado, acciones = acciones, estadoDesenfoque = estadoDesenfoque, modifier = m, enMuelle = enMuelle, onAbrir = { reproductorAbierto = true }
+                    estado = estado, acciones = acciones, estadoDesenfoque = estadoDesenfoque, modifier = m, enMuelle = enMuelle,
+                    onAgregar = { anadiendo = estado.idActual?.let { datosBiblioteca.porId[it] }?.let(::listOf) }, onAbrir = { reproductorAbierto = true }
                 )
             }
             AnimatedVisibility(
@@ -367,6 +375,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
             ecualizando?.let { d -> PantallaEqCompleta(d) { ecualizando = null } }
             compartiendoLetra?.let { c -> PantallaCompartirLetra(c) { compartiendoLetra = null } }
+            anadiendo?.let { grupo -> AnadirALista(grupo, colecciones) { anadiendo = null } }
 
             // ----- Reproductor de radio: sube igual que el principal -----
             // La última se conserva para verla mientras baja

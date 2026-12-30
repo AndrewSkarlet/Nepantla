@@ -29,9 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.NumberFormat
@@ -50,6 +52,8 @@ internal fun IconoDeEncabezado(@DrawableRes icono: Int, descripcion: String, con
 @Composable
 internal fun BarraDeSecciones(opciones: List<String>, seleccion: Int, modifier: Modifier = Modifier, onSeleccion: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
+    val delTema = TemasUsuario.elegido?.biblioteca?.secciones ?: SeccionesTema.BARRA
+    if (delTema != SeccionesTema.BARRA) return SeccionesSueltas(opciones, seleccion, conFicha = delTema == SeccionesTema.FICHAS, modifier, onSeleccion)
     Row(
         modifier.fillMaxWidth().height(46.dp).shadow(3.dp, CircleShape).background(c.surfaceContainerHigh, CircleShape).selectableGroup()
     ) {
@@ -66,6 +70,34 @@ internal fun BarraDeSecciones(opciones: List<String>, seleccion: Int, modifier: 
                     autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = LocalTextStyle.current.fontSize.takeIf { it.isSp } ?: 16.sp),
                     modifier = Modifier.padding(horizontal = 6.dp)
                 )
+            }
+        }
+    }
+}
+
+// Cada una en su ficha, o solo su nombre con una raya debajo de la elegida. Mide lo mismo que la barra: la lista ya le deja ese sitio.
+// El fondo va detrás del texto, porque el contenido pasa por debajo
+@Composable
+private fun SeccionesSueltas(opciones: List<String>, seleccion: Int, conFicha: Boolean, modifier: Modifier, onSeleccion: (Int) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        modifier.fillMaxWidth().height(46.dp).then(if (conFicha) Modifier else Modifier.background((LocalFondoBase.current ?: c.background).copy(alpha = 0.94f), CircleShape)).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(if (conFicha) 8.dp else 0.dp), verticalAlignment = Alignment.CenterVertically
+    ) {
+        opciones.forEachIndexed { i, texto ->
+            val elegida = i == seleccion
+            val fondo by animateColorAsState(if (!conFicha) Color.Transparent else if (elegida) c.primary else c.surfaceContainerHigh, label = "ficha$i")
+            Box(
+                Modifier.weight(texto.length + 4f).height(if (conFicha) 36.dp else 46.dp).clip(CircleShape).background(fondo)
+                    .selectable(selected = elegida, role = Role.Tab, onClick = { onSeleccion(i) }),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    texto, color = when { conFicha && elegida -> c.onPrimary; conFicha || elegida -> c.onSurface; else -> c.onSurfaceVariant },
+                    style = MaterialTheme.typography.labelLarge, fontWeight = if (elegida) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                if (elegida && !conFicha) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).size(24.dp, 3.dp).background(c.primary, CircleShape))
             }
         }
     }

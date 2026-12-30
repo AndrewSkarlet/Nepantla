@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -17,9 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -32,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -41,7 +45,7 @@ import dev.chrisbanes.haze.HazeState
 // ---------- La barra de pestañas, sola o en el muelle ----------
 //
 // El muelle (rediseño, 28 dic 2026) es una sola pieza de vidrio con lo que suena y, debajo, las cinco pestañas. Un tema que diga cómo
-// quiere su mini reproductor o su barra los conserva separados, como antes.
+// quiere su mini reproductor o su barra los conserva separados, como antes. Cuáles pestañas salen, en AcomodoTema.kt.
 
 fun usaMuelle(tema: TemaPropio?): Boolean = tema?.mini?.estilo == null && tema?.navegacion?.estilo == null
 
@@ -75,12 +79,15 @@ fun BarraDePestanas(pestana: Pestana, onPestana: (Pestana) -> Unit, estadoDesenf
 
 @Composable
 private fun Pestanas(pestana: Pestana, onPestana: (Pestana) -> Unit, modifier: Modifier, bordes: WindowInsets, enMuelle: Boolean) {
-    val delTema = TemasUsuario.elegido?.navegacion ?: NavegacionTema()
+    val tema = TemasUsuario.elegido
+    val delTema = tema?.navegacion ?: NavegacionTema()
     val conEtiquetas = delTema.etiquetas != false
     val c = MaterialTheme.colorScheme
     val conFondo = delTema.indicador != false
     NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp, windowInsets = bordes, modifier = modifier) {
-        Pestana.entries.forEach { p ->
+        pestanasDeTema(tema).forEach { pieza ->
+            val p = pieza.pestana
+            val nombre = nombreDePestana(tema, pieza)
             val seleccionado = pestana == p
             val escalaTexto by animateFloatAsState(
                 if (seleccionado) 1.08f else 1.0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow), label = "escalaTexto"
@@ -95,12 +102,19 @@ private fun Pestanas(pestana: Pestana, onPestana: (Pestana) -> Unit, modifier: M
             )
             NavigationBarItem(
                 selected = seleccionado,
-                onClick = { if (seleccionado) EstadoUI.reseleccion++ else onPestana(p) },
+                onClick = {
+                    when {
+                        // Buscar no tiene pantalla propia: abre la búsqueda de Biblioteca
+                        p == null -> { EstadoUI.buscarPedido = true; onPestana(Pestana.BIBLIOTECA) }
+                        seleccionado -> EstadoUI.reseleccion++
+                        else -> onPestana(p)
+                    }
+                },
                 colors = NavigationBarItemDefaults.colors(
                     indicatorColor = when { !conFondo -> Color.Transparent; enMuelle -> c.primary; else -> c.onSurface.copy(alpha = 0.12f) }
                 ),
                 // Sin su nombre a la vista, TalkBack lo sigue diciendo
-                modifier = if (conEtiquetas) Modifier else Modifier.semantics { contentDescription = p.titulo },
+                modifier = if (conEtiquetas) Modifier else Modifier.semantics { contentDescription = nombre },
                 icon = {
                     when (p) {
                         Pestana.INICIO -> IconoInicioAnimado(seleccionado, colorIcono, colorPuerta = if (lleno) c.primary else c.secondaryContainer)
@@ -108,12 +122,13 @@ private fun Pestanas(pestana: Pestana, onPestana: (Pestana) -> Unit, modifier: M
                         Pestana.RADIO -> IconoRadioAnimado(seleccionado, colorIcono)
                         Pestana.SONIDO -> IconoSonidoAnimado(seleccionado, colorIcono)
                         Pestana.AJUSTES -> IconoAjustesAnimado(seleccionado, colorIcono)
+                        null -> Icon(painterResource(R.drawable.ic_search), null, Modifier.size(26.dp), tint = colorIcono)
                     }
                 },
                 label = if (!conEtiquetas) null else {
                     {
                         Text(
-                            p.titulo, color = colorTexto, fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium, maxLines = 1,
+                            nombre, color = colorTexto, fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false,
                             modifier = Modifier.graphicsLayer(scaleX = escalaTexto, scaleY = escalaTexto)
                         )
                     }
@@ -121,4 +136,14 @@ private fun Pestanas(pestana: Pestana, onPestana: (Pestana) -> Unit, modifier: M
             )
         }
     }
+}
+
+// El de una pestaña fuera de la barra: quieto, para una fila de Ajustes
+@DrawableRes
+internal fun iconoDePestana(p: Pestana): Int = when (p) {
+    Pestana.INICIO -> R.drawable.ic_sparkle
+    Pestana.BIBLIOTECA -> R.drawable.ic_album
+    Pestana.SONIDO -> R.drawable.ic_equalizer
+    Pestana.RADIO -> R.drawable.ic_cast
+    Pestana.AJUSTES -> R.drawable.ic_tune
 }

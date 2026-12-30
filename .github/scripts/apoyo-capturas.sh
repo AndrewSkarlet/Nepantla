@@ -30,6 +30,20 @@ adb push "$MUSICA/Mar de fondo" "$MUSICA/Tierra roja" /sdcard/Music/ > /dev/null
 adb shell content call --method scan_volume --uri content://media --arg external_primary > /dev/null
 adb shell settings put system screen_off_timeout 1800000
 
+# Pone un .neptema propio y lo escoge: nombre, archivo
+abrir_tema_propio() {
+  adb shell am force-stop "$PAQUETE"
+  local datos="/data/data/$PAQUETE/shared_prefs"
+  local dueno; dueno=$(adb shell stat -c %U "/data/data/$PAQUETE" | tr -d '\r')
+  python3 - "$1" "$2" > "$SALIDA/temas.xml" <<'PY'
+import json, sys
+from xml.sax.saxutils import escape
+print(f'<map><string name="elegido">{sys.argv[1].lower()}</string><string name="guardados">{escape(json.dumps([open(sys.argv[2]).read()]))}</string></map>')
+PY
+  adb push "$SALIDA/temas.xml" "$datos/nepantla_temas.xml" > /dev/null
+  adb shell "chown -R $dueno:$dueno $datos && restorecon -R $datos"
+  adb shell am start -W -n "$PAQUETE/.MainActivity" > /dev/null; sleep 10
+}
 abrir_con() { # tema, claro (true o false)
   adb shell am force-stop "$PAQUETE"
   local datos="/data/data/$PAQUETE/shared_prefs"

@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import androidx.annotation.OptIn
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -8,9 +9,16 @@ import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 // El "corazón" de Nepantla: el reproductor vive aquí, no en la pantalla.
 // Así la música sigue aunque cierres la app, y Android muestra
@@ -33,6 +41,7 @@ class PlaybackService : MediaSessionService() {
     private var cargadorPortadas: CargadorPortadas? = null
     private var reproductor: ReproductorNepantla? = null
     private var guardado: GuardadoCola? = null
+    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     // Por dónde va el audiolibro
     private var apuntador: ApuntadorDeLibros? = null
     // La radio, con su propia notificación. Solo mientras está puesta
@@ -50,6 +59,7 @@ class PlaybackService : MediaSessionService() {
         }
         RegistroErrores.instalar(this)
         AjustesAudio.iniciar(this)
+        PreferenciasVisuales.iniciar(this) // el tema también dice qué botones lleva la notificación
         MotorNepantla.iniciar(this)
         Sonoridad.iniciar(this) // base de datos del análisis de ReplayGain
         MemoriaAdaptativo.iniciar(this) // preamp adaptativo del EQ recordado por canción
@@ -89,6 +99,7 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener { override fun onIsPlayingChanged(isPlaying: Boolean) = Vibracion.suenaMusica(isPlaying) })
         player.addListener(VigiaTemporizador(remoto = null))
         player.addListener(AvisoAlWidget)
+        seguirElTema()
         Temporizador.pausarMusica = { mediaSession?.player?.let { if (it.playWhenReady) it.pause() } }
         restaurarCola(player)
     }
@@ -101,7 +112,7 @@ class PlaybackService : MediaSessionService() {
 
     // Quien cambia lo que se ve en el widget: el reproductor de este teléfono, o el que refleja a otro
     private object AvisoAlWidget : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) { vivo?.avisarAlWidget() }
+        override fun onEvents(player: Player, events: Player.Events) { vivo?.avisarAlWidget(); vivo?.ponerBotones() }
     }
 
     private fun avisarAlWidget() {
@@ -121,6 +132,20 @@ class PlaybackService : MediaSessionService() {
                 sonandoOCargando(p.isPlaying, p.playWhenReady, p.playbackState)
             )
         )
+    }
+
+    // Los botones que pide el tema (NotificacionDeTema.kt). Media3 no avisa a nadie si son los mismos que ya tiene
+    @OptIn(UnstableApi::class)
+    private fun ponerBotones() {
+        val sesion = mediaSession ?: return
+        val nuevos = botonesDeAviso(TemasUsuario.elegido, sesion.player, Colecciones.de(this).favoritos, remoto != null)
+        if (nuevos != sesion.mediaButtonPreferences) sesion.setMediaButtonPreferences(nuevos)
+    }
+
+    // Otro tema, o una favorita marcada desde la app
+    private fun seguirElTema() {
+        val colecciones = Colecciones.de(this)
+        alcance.launch { snapshotFlow { TemasUsuario.elegido?.notificacion to colecciones.favoritos }.collect { ponerBotones() } }
     }
 
     @OptIn(UnstableApi::class)
@@ -169,6 +194,24 @@ class PlaybackService : MediaSessionService() {
     // Llamadas de la sesión de Media3
     @OptIn(UnstableApi::class)
     private inner class LlamadasSesion : MediaSession.Callback {
+        // La notificación y la app pueden usar los botones del tema; a los demás, lo de siempre
+        override fun onConnectAsync(session: MediaSession, controller: MediaSession.ControllerInfo): ListenableFuture<MediaSession.ConnectionResult> {
+            if (!session.isMediaNotificationController(controller) && controller.packageName != packageName) return super.onConnectAsync(session, controller)
+            val base = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build()
+            val comandos = base.availableSessionCommands.buildUpon().apply { COMANDOS_DE_AVISO.forEach { add(it) } }.build()
+            return Futures.immediateFuture(MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).setAvailableSessionCommands(comandos).build())
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: android.os.Bundle
+        ): ListenableFuture<SessionResult> {
+            val boton = botonDeComando(customCommand) ?: return super.onCustomCommand(session, controller, customCommand, args)
+            hacerDesdeAviso(boton, session.player, Colecciones.de(this@PlaybackService), remoto != null)
+            // Con la app cerrada nadie más avisa que cambió
+            ponerBotones()
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
         // «Play» con la cola vacía: la cola guardada (la misma lectura que la restauración). Se
         // aplica aquí si aún no se aplicó y se devuelve tal cual está en el reproductor; la sesión la
         // vuelve a mandar y el reproductor reconoce que es la misma (no la rehace ni la baraja).
@@ -213,6 +256,7 @@ class PlaybackService : MediaSessionService() {
         if (toca !== propio) propio.pause()
         sesion.player = toca
         avisarAlWidget()
+        ponerBotones()
     }
 
     companion object {
@@ -265,6 +309,7 @@ class PlaybackService : MediaSessionService() {
         // El widget se queda en la pantalla de inicio: que no diga que sigue sonando
         WidgetEnUso.publicar(this, WidgetEnUso.leer(this).copy(sonando = false))
         // Lo último de la cola, antes de soltar el reproductor
+        alcance.cancel()
         guardado?.cerrar()
         guardado = null
         apuntador?.cerrar()

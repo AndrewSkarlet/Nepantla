@@ -7,6 +7,8 @@ import kotlin.math.pow
 // Un .neptema es texto con la forma del CSS: partes de la app y sus propiedades. Aquí va lo que no toca Android (con pruebas en
 // TemaPropioTest): leerlo, escribirlo y sacar de él colores que se puedan leer. El formato, en docs/FORMATO_NEPTEMA.md.
 //
+// Cómo se acomodan las pantallas, en AcomodoTema.kt.
+//
 // El archivo puede venir de cualquiera: solo se aceptan colores, números y nombres de una lista. No hay enlaces, imágenes ni código,
 // y lo que no se conoce se salta y se avisa. La fuente va aparte (FuenteTema.kt).
 
@@ -16,6 +18,8 @@ const val VERSION_TEMA = 1
 internal const val MAXIMO_TEMA = 64_000
 private const val MAXIMO_NOMBRE_TEMA = 40
 private const val MAXIMO_COLORES_DEGRADADO = 4
+// Los de abajo son de una palabra o dos: con más, no caben cinco
+private const val MAXIMO_NOMBRE_PESTANA = 14
 
 // Lo que se escoge de una lista. `clave` es lo que se escribe; el primero de cada una es el de Nepantla Expresive
 interface OpcionTema { val clave: String; val titulo: String }
@@ -48,9 +52,14 @@ enum class FilasAlbumTema(override val clave: String, override val titulo: Strin
 data class ReproductorTema(
     val barra: BarraTema? = null, val indicador: IndicadorTema? = null, val grosor: Int? = null, val colorBarra: TintaTema? = null,
     val controles: ControlesTema? = null, val boton: BotonTema? = null, val colorBoton: TintaTema? = null, val aleatorio: AleatorioTema? = null,
-    val portada: PortadaTema? = null, val pausa: PausaTema? = null, val fondo: FondoReproductorTema? = null, val titulo: TituloTema? = null, val insignia: Boolean? = null
+    val portada: PortadaTema? = null, val pausa: PausaTema? = null, val fondo: FondoReproductorTema? = null, val titulo: TituloTema? = null, val insignia: Boolean? = null,
+    // Las piezas de arriba y las de abajo de la portada (AcomodoTema.kt). `margen`: a los lados; `esquinas`: las de la portada en tarjeta
+    val encabezado: List<PiezaPuesta<PiezaReproductor>>? = null, val acomodo: Renglones<PiezaReproductor>? = null, val margen: Int? = null, val esquinas: Int? = null
 )
-data class MiniTema(val estilo: EstiloMiniTema? = null, val esquinas: Int? = null, val barra: BarraMiniTema? = null, val botones: ControlesTema? = null)
+data class MiniTema(
+    val estilo: EstiloMiniTema? = null, val esquinas: Int? = null, val barra: BarraMiniTema? = null, val botones: ControlesTema? = null,
+    val piezas: List<PiezaMini>? = null, val portada: Int? = null, val fondo: FondoMiniTema? = null
+)
 // La pantalla de un álbum, y la de una lista
 data class AlbumTema(
     val portada: Int? = null, val esquinas: Int? = null, val fondo: FondoReproductorTema? = null, val titulo: TituloAlbumTema? = null,
@@ -59,7 +68,11 @@ data class AlbumTema(
     // Sin la portada difuminada detrás: la lista va directo sobre el fondo, sin su panel
     val plano: Boolean get() = (fondo ?: FondoReproductorTema.PORTADA) != FondoReproductorTema.PORTADA
 }
-data class NavegacionTema(val estilo: EstiloNavegacionTema? = null, val etiquetas: Boolean? = null, val indicador: Boolean? = null, val color: TintaTema? = null)
+data class NavegacionTema(
+    val estilo: EstiloNavegacionTema? = null, val etiquetas: Boolean? = null, val indicador: Boolean? = null, val color: TintaTema? = null,
+    // Cuáles y en qué orden, y cómo se llaman las que cambian de nombre
+    val pestanas: List<PiezaNavegacion>? = null, val nombres: Map<PiezaNavegacion, String> = emptyMap()
+)
 
 // El de la pantalla de inicio del teléfono. Lo que falta sale del resto del tema (aspectoDeWidget): uno que no dice nada también tiene el suyo.
 // `noche` y `dia`: sus propios colores, solo acento, fondo, tarjetas (los botones sin acento) y texto
@@ -85,6 +98,7 @@ data class TemaPropio(
     val letra: LetraTema? = null, val tamano: Int? = null, val esquinas: Int? = null, val velo: Int? = null, val desenfoque: Int? = null,
     val reproductor: ReproductorTema = ReproductorTema(), val mini: MiniTema = MiniTema(), val navegacion: NavegacionTema = NavegacionTema(),
     val album: AlbumTema = AlbumTema(), val modo: ModoDeTema? = null, val widget: WidgetTema = WidgetTema(),
+    val inicio: InicioTema = InicioTema(), val biblioteca: BibliotecaTema = BibliotecaTema(), val notificacion: NotificacionTema = NotificacionTema(),
     // La huella de su archivo (FuenteTema.kt)
     val fuente: String? = null
 ) {
@@ -117,11 +131,29 @@ data class TemaPropio(
             bloque(
                 "reproductor", "barra" to r.barra?.clave, "indicador" to r.indicador?.clave, "grosor" to r.grosor?.toString(), "color-barra" to r.colorBarra?.clave,
                 "controles" to r.controles?.clave, "boton" to r.boton?.clave, "color-boton" to r.colorBoton?.clave, "aleatorio" to r.aleatorio?.clave,
-                "portada" to r.portada?.clave, "pausa" to r.pausa?.clave, "fondo" to r.fondo?.clave, "titulo" to r.titulo?.clave, "insignia" to siNo(r.insignia)
+                "portada" to r.portada?.clave, "pausa" to r.pausa?.clave, "fondo" to r.fondo?.clave, "titulo" to r.titulo?.clave, "insignia" to siNo(r.insignia),
+                "margen" to r.margen?.toString(), "esquinas" to r.esquinas?.toString(),
+                "encabezado" to r.encabezado?.let { (if (it.isEmpty()) emptyList() else listOf(it)).enTexto() }, "acomodo" to r.acomodo?.enTexto()
             )
         }
-        bloque("mini", "estilo" to mini.estilo?.clave, "esquinas" to mini.esquinas?.toString(), "barra" to mini.barra?.clave, "botones" to mini.botones?.clave)
-        bloque("navegacion", "estilo" to navegacion.estilo?.clave, "etiquetas" to siNo(navegacion.etiquetas), "indicador" to siNo(navegacion.indicador), "color" to navegacion.color?.clave)
+        bloque("mini", "estilo" to mini.estilo?.clave, "esquinas" to mini.esquinas?.toString(), "barra" to mini.barra?.clave, "botones" to mini.botones?.clave,
+            "piezas" to mini.piezas?.piezasEnTexto(), "portada" to mini.portada?.toString(), "fondo" to mini.fondo?.clave)
+        bloque("navegacion", "estilo" to navegacion.estilo?.clave, "etiquetas" to siNo(navegacion.etiquetas), "indicador" to siNo(navegacion.indicador), "color" to navegacion.color?.clave,
+            "pestanas" to navegacion.pestanas?.piezasEnTexto(),
+            *navegacion.nombres.map { (p, n) -> "nombre-${p.clave}" to "\"${limpiarNombreTema(n)}\"" }.toTypedArray())
+        inicio.let { i ->
+            bloque(
+                "inicio", "encabezado" to i.encabezado?.piezasEnTexto(), "secciones" to i.secciones?.piezasEnTexto(), "saludo" to i.saludo?.clave,
+                "titulos" to i.titulos?.clave, "portadas" to i.portadas?.toString(), "mezclas" to i.mezclas?.clave
+            )
+        }
+        biblioteca.let { b ->
+            bloque(
+                "biblioteca", "secciones" to b.secciones?.clave, "filas" to b.filas?.clave, "portada" to b.portada?.toString(),
+                "esquinas-portada" to b.esquinasPortada?.toString(), "boton" to siNo(b.boton)
+            )
+        }
+        bloque("notificacion", "botones" to notificacion.botones?.piezasEnTexto(), "tinte" to notificacion.tinte?.let { "$it%" })
         album.let { a ->
             bloque(
                 "album", "portada" to a.portada?.let { "$it%" }, "esquinas" to a.esquinas?.toString(), "fondo" to a.fondo?.clave, "titulo" to a.titulo?.clave,
@@ -180,6 +212,7 @@ fun leerTema(texto: String): LecturaTema {
     var t = TemaPropio(limpiarNombreTema(datos["nombre"].orEmpty()).ifEmpty { "Tema sin nombre" }, limpiarNombreTema(datos["autor"].orEmpty()))
     val saltado = LinkedHashSet<String>()
     for ((parte, valores) in bloques) for ((propiedad, valor) in valores) {
+        val saltar = { que: String -> limpiarNombreTema("$parte › $propiedad › $que").let(saltado::add); Unit }
         val nuevo: TemaPropio? = when (parte) {
             "tema" -> when (propiedad) {
                 "version", "nombre", "autor" -> t
@@ -201,10 +234,17 @@ fun leerTema(texto: String): LecturaTema {
                 "desenfoque" -> numero(valor, DESENFOQUES_TEMA)?.let { t.copy(desenfoque = it) }
                 else -> null
             }
-            "reproductor" -> conReproductor(t.reproductor, propiedad, valor)?.let { t.copy(reproductor = it) }
-            "mini" -> conMini(t.mini, propiedad, valor)?.let { t.copy(mini = it) }
-            "navegacion" -> conNavegacion(t.navegacion, propiedad, valor)?.let { t.copy(navegacion = it) }
+            "reproductor" -> conReproductor(t.reproductor, propiedad, valor, saltar)?.let { t.copy(reproductor = it) }
+            "mini" -> conMini(t.mini, propiedad, valor, saltar)?.let { t.copy(mini = it) }
+            "navegacion" -> conNavegacion(t.navegacion, propiedad, valor, saltar)?.let { t.copy(navegacion = it) }
             "album" -> conAlbum(t.album, propiedad, valor)?.let { t.copy(album = it) }
+            "inicio" -> conInicio(t.inicio, propiedad, valor, saltar)?.let { t.copy(inicio = it) }
+            "biblioteca" -> conBiblioteca(t.biblioteca, propiedad, valor)?.let { t.copy(biblioteca = it) }
+            "notificacion" -> when (propiedad) {
+                "botones" -> leerPiezas<BotonDeAviso>(valor, saltar)?.let { t.copy(notificacion = t.notificacion.copy(botones = it)) }
+                "tinte" -> numero(valor, TINTES_TEMA)?.let { t.copy(notificacion = t.notificacion.copy(tinte = it)) }
+                else -> null
+            }
             "widget" -> conWidget(t.widget, propiedad, valor)?.let { t.copy(widget = it) }
             "widget-noche" -> if (propiedad in COLORES_WIDGET) conColor(t.widget.noche, propiedad, valor)?.let { t.copy(widget = t.widget.copy(noche = it)) } else null
             "widget-dia" -> if (propiedad in COLORES_WIDGET) conColor(t.widget.dia, propiedad, valor)?.let { t.copy(widget = t.widget.copy(dia = it)) } else null
@@ -225,12 +265,12 @@ val ESQUINAS_PORTADA_ALBUM_TEMA = 0..48
 val ESQUINAS_WIDGET_TEMA = 0..40
 private val COLORES_WIDGET = setOf("acento", "fondo", "tarjetas", "texto")
 
-private fun sinAcentos(t: String) = java.text.Normalizer.normalize(t.trim().lowercase(), java.text.Normalizer.Form.NFD).filter { it.category != CharCategory.NON_SPACING_MARK }
+internal fun sinAcentos(t: String) = java.text.Normalizer.normalize(t.trim().lowercase(), java.text.Normalizer.Form.NFD).filter { it.category != CharCategory.NON_SPACING_MARK }
 
 private inline fun <reified E> opcion(v: String): E? where E : Enum<E>, E : OpcionTema = sinAcentos(v).let { c -> enumValues<E>().firstOrNull { it.clave == c } }
 private fun siNo(v: String): Boolean? = when (sinAcentos(v)) { "si" -> true; "no" -> false; else -> null }
 
-private fun conReproductor(r: ReproductorTema, propiedad: String, v: String): ReproductorTema? = when (propiedad) {
+private fun conReproductor(r: ReproductorTema, propiedad: String, v: String, saltar: (String) -> Unit): ReproductorTema? = when (propiedad) {
     "barra" -> opcion<BarraTema>(v)?.let { r.copy(barra = it) }
     "indicador" -> opcion<IndicadorTema>(v)?.let { r.copy(indicador = it) }
     "grosor" -> numero(v, GROSORES_TEMA)?.let { r.copy(grosor = it) }
@@ -244,22 +284,51 @@ private fun conReproductor(r: ReproductorTema, propiedad: String, v: String): Re
     "fondo" -> opcion<FondoReproductorTema>(v)?.let { r.copy(fondo = it) }
     "titulo" -> opcion<TituloTema>(v)?.let { r.copy(titulo = it) }
     "insignia" -> siNo(v)?.let { r.copy(insignia = it) }
+    "margen" -> numero(v, MARGENES_TEMA)?.let { r.copy(margen = it) }
+    "esquinas" -> numero(v, ESQUINAS_PORTADA_TEMA)?.let { r.copy(esquinas = it) }
+    "encabezado" -> leerRenglones<PiezaReproductor>(v.replace(',', ' '), saltar)?.let { r.copy(encabezado = it.flatten()) }
+    "acomodo" -> leerRenglones<PiezaReproductor>(v, saltar)?.let { r.copy(acomodo = it) }
     else -> null
 }
 
-private fun conMini(m: MiniTema, propiedad: String, v: String): MiniTema? = when (propiedad) {
+private fun conMini(m: MiniTema, propiedad: String, v: String, saltar: (String) -> Unit): MiniTema? = when (propiedad) {
     "estilo" -> opcion<EstiloMiniTema>(v)?.let { m.copy(estilo = it) }
     "esquinas" -> numero(v, ESQUINAS_TEMA)?.let { m.copy(esquinas = it) }
     "barra" -> opcion<BarraMiniTema>(v)?.let { m.copy(barra = it) }
     "botones" -> opcion<ControlesTema>(v)?.let { m.copy(botones = it) }
+    "piezas" -> leerPiezas<PiezaMini>(v, saltar)?.takeIf { it.isNotEmpty() }?.let { m.copy(piezas = it) }
+    "portada" -> numero(v, PORTADAS_MINI_TEMA)?.let { m.copy(portada = it) }
+    "fondo" -> opcion<FondoMiniTema>(v)?.let { m.copy(fondo = it) }
     else -> null
 }
 
-private fun conNavegacion(n: NavegacionTema, propiedad: String, v: String): NavegacionTema? = when (propiedad) {
+private fun conNavegacion(n: NavegacionTema, propiedad: String, v: String, saltar: (String) -> Unit): NavegacionTema? = when (propiedad) {
     "estilo" -> opcion<EstiloNavegacionTema>(v)?.let { n.copy(estilo = it) }
     "etiquetas" -> siNo(v)?.let { n.copy(etiquetas = it) }
     "indicador" -> siNo(v)?.let { n.copy(indicador = it) }
     "color" -> opcion<TintaTema>(v)?.let { n.copy(color = it) }
+    "pestanas" -> leerPiezas<PiezaNavegacion>(v, saltar)?.takeIf { it.isNotEmpty() }?.let { n.copy(pestanas = it) }
+    else -> PiezaNavegacion.entries.firstOrNull { propiedad == "nombre-${it.clave}" }?.let { p ->
+        limpiarNombreTema(v).take(MAXIMO_NOMBRE_PESTANA).trim().ifEmpty { null }?.let { n.copy(nombres = n.nombres + (p to it)) }
+    }
+}
+
+private fun conInicio(i: InicioTema, propiedad: String, v: String, saltar: (String) -> Unit): InicioTema? = when (propiedad) {
+    "encabezado" -> leerPiezas<PiezaEncabezado>(v, saltar)?.let { i.copy(encabezado = it) }
+    "secciones" -> leerPiezas<SeccionDeInicio>(v, saltar)?.takeIf { it.isNotEmpty() }?.let { i.copy(secciones = it) }
+    "saludo" -> opcion<SaludoTema>(v)?.let { i.copy(saludo = it) }
+    "titulos" -> opcion<TitulosInicioTema>(v)?.let { i.copy(titulos = it) }
+    "portadas" -> numero(v, PORTADAS_INICIO_TEMA)?.let { i.copy(portadas = it) }
+    "mezclas" -> opcion<MezclasTema>(v)?.let { i.copy(mezclas = it) }
+    else -> null
+}
+
+private fun conBiblioteca(b: BibliotecaTema, propiedad: String, v: String): BibliotecaTema? = when (propiedad) {
+    "secciones" -> opcion<SeccionesTema>(v)?.let { b.copy(secciones = it) }
+    "filas" -> opcion<FilasAlbumTema>(v)?.let { b.copy(filas = it) }
+    "portada" -> numero(v, PORTADAS_FILA_TEMA)?.let { b.copy(portada = it) }
+    "esquinas-portada" -> numero(v, ESQUINAS_TEMA)?.let { b.copy(esquinasPortada = it) }
+    "boton" -> siNo(v)?.let { b.copy(boton = it) }
     else -> null
 }
 
@@ -519,10 +588,19 @@ val VARIANTES: List<TemaPropio> by lazy {
            reproductor {
              barra: linea; indicador: punto; grosor: 4; color-barra: texto;
              controles: sueltos; boton: circulo; color-boton: texto; aleatorio: junto;
-             portada: tarjeta; fondo: degradado; titulo: izquierda; insignia: no
+             portada: tarjeta; fondo: degradado; titulo: izquierda; insignia: no; margen: 24; esquinas: 8;
+             encabezado: cerrar contexto mas;
+             acomodo: titulos(24) favorita, barra, transcurrido espacio duracion,
+               aleatorio anterior reproducir(72) siguiente repetir, salida letra espacio compartir fila
            }
-           mini { estilo: flotante; esquinas: 8; barra: abajo; botones: sueltos }
-           navegacion { indicador: no; color: texto }
+           mini { estilo: flotante; esquinas: 8; barra: abajo; botones: sueltos; piezas: portada textos salida favorita reproducir; portada: 40; fondo: portada }
+           navegacion { indicador: no; color: texto; pestanas: inicio buscar biblioteca ajustes; nombre-biblioteca: "Tu biblioteca" }
+           inicio {
+             encabezado: perfil saludo juntos; titulos: grandes; portadas: 148; mezclas: tarjetas;
+             secciones: encabezado accesos hechas vuelve nuevas mezclas audiolibros
+           }
+           biblioteca { secciones: fichas; filas: lisas; portada: 48; esquinas-portada: 4; boton: no }
+           notificacion { botones: aleatorio anterior reproducir siguiente favorita }
            album { portada: 62%; esquinas: 4; fondo: degradado; titulo: izquierda; botones: circulo; filas: lisas; numeros: no; duracion: no }""",
         """tema { version: 1; nombre: "NepantlaBuz"; autor: "Nepantla" }
            color { acento: #4AA3FF }
@@ -533,10 +611,19 @@ val VARIANTES: List<TemaPropio> by lazy {
            reproductor {
              barra: linea; indicador: punto; grosor: 2; color-barra: texto;
              controles: sueltos; boton: circulo; color-boton: texto; aleatorio: junto;
-             portada: tarjeta; fondo: liso; titulo: centro; insignia: no
+             portada: tarjeta; fondo: liso; titulo: centro; insignia: no; margen: 28; esquinas: 4;
+             encabezado: cerrar contexto mas;
+             acomodo: titulos(24), calidad, barra, transcurrido espacio duracion,
+               aleatorio anterior reproducir(70) siguiente repetir, favorita agregar letra salida fila
            }
-           mini { estilo: pegado; esquinas: 0; barra: arriba; botones: sueltos }
-           navegacion { indicador: no; color: texto }
+           mini { estilo: pegado; esquinas: 0; barra: arriba; botones: sueltos; piezas: portada textos salida favorita agregar reproducir; portada: 44; fondo: liso }
+           navegacion { indicador: no; color: texto; pestanas: inicio radio biblioteca buscar ajustes; nombre-inicio: "Descubrir"; nombre-biblioteca: "Mi música" }
+           inicio {
+             encabezado: saludo juntos perfil; saludo: nombre; titulos: grandes; portadas: 156; mezclas: tarjetas;
+             secciones: encabezado nuevas hechas vuelve mezclas audiolibros
+           }
+           biblioteca { secciones: texto; filas: lineas; portada: 48; esquinas-portada: 2; boton: no }
+           notificacion { botones: favorita anterior reproducir siguiente }
            album { portada: 66%; esquinas: 4; fondo: liso; botones: lleno; filas: lineas }""",
         """tema { version: 1; nombre: "NepantlaMusic"; autor: "Nepantla" }
            color { acento: #FF4E6B }
@@ -547,10 +634,19 @@ val VARIANTES: List<TemaPropio> by lazy {
            reproductor {
              barra: linea; indicador: ninguno; grosor: 8; color-barra: texto;
              controles: sueltos; boton: solo; color-boton: texto; aleatorio: abajo;
-             portada: tarjeta; pausa: encoge; fondo: portada; titulo: izquierda; insignia: no
+             portada: tarjeta; pausa: encoge; fondo: portada; titulo: izquierda; insignia: no; margen: 28; esquinas: 12;
+             encabezado: espacio cerrar espacio;
+             acomodo: titulos(22) favorita(44) mas(44), barra, transcurrido calidad restante,
+               anterior(72) reproducir(84) siguiente(72), volumen, aleatorio letra salida fila repetir
            }
-           mini { estilo: flotante; esquinas: 28; barra: oculta; botones: sueltos }
-           navegacion { estilo: flotante; indicador: no }
+           mini { estilo: flotante; esquinas: 28; barra: oculta; botones: sueltos; piezas: portada textos reproducir siguiente; portada: 44 }
+           navegacion { estilo: flotante; indicador: no; pestanas: inicio radio biblioteca ajustes buscar }
+           inicio {
+             encabezado: saludo juntos perfil; saludo: nombre; titulos: grandes; portadas: 164; mezclas: tarjetas;
+             secciones: encabezado mezclas vuelve nuevas hechas audiolibros
+           }
+           biblioteca { secciones: texto; filas: lineas; portada: 48; esquinas-portada: 6; boton: no }
+           notificacion { botones: anterior reproducir siguiente favorita }
            album { portada: 74%; esquinas: 12; fondo: liso; botones: par; filas: lineas; duracion: no }"""
     ).mapNotNull(::temaIncluido)
 }

@@ -8,6 +8,7 @@ Para empezar un trabajo nuevo, lee esto. El detalle está en los enlaces y las r
 |---|---|---|---|
 | Nepantla en `main` (punto de retorno) | app 0.31.0, motor 0.43.0, interfaz 0.36.0 | `main` `8a88d0e` | Probada por Andrew el 29 dic: «salió bien» |
 | Nepantla en curso | app 0.35.0, motor 0.46.2, interfaz 0.38.3 | `adrcldev/project-thread-kvkaoo`, sin PR ni merge | Añade BitPerfect y USB directo. La 0.35.0 lleva el aviso al pausar, Depuración sin las pruebas del DAC y ocho arreglos. Sin probar en teléfono, como la 0.34.1 |
+| Motor de temas | app 0.36.0, motor 0.46.2, interfaz 0.39.0 | `adrcldev/project-thread-uw26wk`, sale de la rama de arriba; sin PR ni merge | Lleva todo lo de la 0.35.0 y los temas que arman las pantallas. Sin probar en teléfono |
 | Codecs | 0.2.0 | `main`; Nepantla fija `459c7ff` | Ver [ESTADO-codecs](ESTADO-codecs.md) |
 | Cuiclatl (BPM, tonalidad, golpes) | 0.5.0 | `main`; Nepantla fija `6571fee` | Falta medir con más música |
 | Sonda (pruebas en teléfono) | 0.7.1 | `adrcldev/project-thread-5p36dq`, por delante de su `main` | «Otra app justo después de soltar», probada con los EarPods y el Echo-BP |
@@ -41,6 +42,7 @@ Qué número sube con cada cambio: [ESTADO-versiones](ESTADO-versiones.md).
 
 ## Qué le toca a Andrew
 
+- Probar los temas de la 0.36.0 y decir qué tanto se parecen las tres variantes a sus servicios: [«Un tema arma las pantallas»](ESTADO-temas.md).
 - Probar la 0.35.0: con el Echo-BP y el sonido del teléfono encendido, apagar «Soltar el DAC al pausar», bloquear y desbloquear con avisos.
 - Oír los ocho arreglos: una llamada con el fundido en «Largo», pausar mientras se adelanta, el compresor en Fuerte, la reverberación al adelantar y un visualizador al empezar una canción.
 - Probar los EarPods en la app: que suenen, pausar, seguir y salir sin reconectar.
