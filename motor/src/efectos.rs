@@ -1,4 +1,4 @@
-//! Efectos de sonido (0.42.0): compresor, sonido más abierto, reverberación, mono y balance.
+//! Efectos de sonido (0.42.0): compresor, sonido más abierto, reverberación, mono, balance y volumen extra (0.44.0).
 //!
 //! Van después del ecualizador, de la mezcla del crossfade y del crossfeed, y antes del limitador: si alguno sube el volumen, ahí se
 //! cuidan los picos. Primero se empareja, luego se le da espacio, y el balance va al final para que lo respete también la
@@ -8,6 +8,9 @@
 //! sobre la diferencia de los canales, y una red de ocho retardos que se alimentan entre sí (la de Jot) para la sala.
 
 const RAMPA_MS: f64 = 30.0;
+/// Lo más que sube el volumen extra, en décimas de dB, y lo que tarda en llegar ahí: nunca de golpe
+pub const EXTRA_MAXIMO: u8 = 60;
+const RAMPA_EXTRA_MS: f64 = 1_000.0;
 /// Bajo esto se pone en cero (sin números subnormales en silencio)
 const UMBRAL_DESNORMAL: f64 = 1e-30;
 /// Debajo de aquí los lados no se abren: los graves se quedan al centro
@@ -27,6 +30,8 @@ pub struct Ajuste {
     pub sala: Sala,
     /// Cuánta reverberación: de 0 a 100
     pub reverberacion: u8,
+    /// Volumen extra, en décimas de dB: de 0 a `EXTRA_MAXIMO`. Los picos los cuida el limitador
+    pub extra: u8,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,12 +60,14 @@ impl Compresor {
     /// dB que se suman a lo que suena a `nivel`. Lo que ya va a `NIVEL_DE_SIEMPRE` se queda igual: así, encenderlo no cambia el
     /// volumen general, solo acerca lo bajo y lo fuerte
     fn ganancia_db(self, nivel: f64) -> f64 {
-        self.curva().map_or(0.0, |(desde, razon)| (NIVEL_DE_SIEMPRE - nivel.max(desde)) * (1.0 - 1.0 / razon))
+        self.curva().map_or(0.0, |(desde, razon)| ((NIVEL_DE_SIEMPRE - nivel.max(desde)) * (1.0 - 1.0 / razon)).min(SUBE_MAXIMO_DB))
     }
 }
 
 /// Lo que suele medir la música de hoy (dBFS, RMS)
 const NIVEL_DE_SIEMPRE: f64 = -14.0;
+/// Lo más que sube lo bajito, en dB: lo que ya subía Medio. En Fuerte llegaba a 18, y con él subía el siseo de la grabación
+const SUBE_MAXIMO_DB: f64 = 12.0;
 /// Más bajo que esto es silencio o ruido de fondo: la ganancia se queda donde iba, y no lo levanta
 const NIVEL_DE_SILENCIO: f64 = -65.0;
 
@@ -93,7 +100,7 @@ impl Ajuste {
     /// Todo en un número, para que la sesión lo lea de una vez
     pub fn empacar(self) -> u64 {
         self.balance as u8 as u64 | (self.mono as u64) << 8 | (self.compresor as u64) << 16 | (self.ancho as u64) << 24
-            | (self.sala as u64) << 32 | (self.reverberacion as u64) << 40
+            | (self.sala as u64) << 32 | (self.reverberacion as u64) << 40 | (self.extra as u64) << 48
     }
 
     /// Lo que se pase de su límite se recorta, y un número desconocido es apagado
@@ -106,15 +113,18 @@ impl Ajuste {
             ancho: b(24).min(100) as u8,
             sala: Sala::desde(b(32)),
             reverberacion: b(40).min(100) as u8,
+            extra: b(48).min(EXTRA_MAXIMO as u64) as u8,
         }
     }
 
     /// ¿Hace algo?
     pub fn neutro(self) -> bool {
-        self.balance == 0 && !self.mono && self.compresor == Compresor::Apagado && self.ancho == 0 && self.humedad() == 0.0
+        self.balance == 0 && !self.mono && self.compresor == Compresor::Apagado && self.ancho == 0 && self.humedad() == 0.0 && self.extra == 0
     }
 
     fn humedad(self) -> f64 { if self.sala == Sala::Apagada { 0.0 } else { self.reverberacion as f64 / 100.0 * SALA_MAXIMA } }
+
+    fn extra(self) -> f64 { 10f64.powf(self.extra as f64 / 200.0) }
 
     /// Lo que queda de cada canal
     fn lados(self) -> [f64; 2] {
@@ -138,6 +148,7 @@ impl Ajuste {
             b if b < 0 => v.push(format!("balance {} % a la izquierda", -(b as i32))),
             b => v.push(format!("balance {b} % a la derecha")),
         }
+        if self.extra > 0 { v.push(format!("volumen extra +{:.1} dB", self.extra as f64 / 10.0)); }
         Some(v.join(", "))
     }
 }
@@ -171,6 +182,8 @@ pub struct Efectos {
     humedad: Suave,
     mono: Suave,
     lados: [Suave; 2],
+    /// None = todavía no pasa nada por aquí: lo primero que suena ya lleva el suyo, y solo lo que cambie después va con rampa
+    extra: Option<Suave>,
 }
 
 impl Efectos {
@@ -186,22 +199,24 @@ impl Efectos {
             humedad: Suave::nuevo(0.0, SALA_MAXIMA, fs),
             mono: Suave::nuevo(0.0, 1.0, fs),
             lados: [Suave::nuevo(1.0, 1.0, fs), Suave::nuevo(1.0, 1.0, fs)],
+            extra: None,
         }
     }
 
     /// ¿Cambia el audio con ese ajuste? También mientras se termina de apagar
     pub fn altera(&self, a: Ajuste) -> bool {
         !a.neutro() || self.nivelador.db != 0.0 || self.ancho.v != 0.0 || self.humedad.v != 0.0 || self.mono.v != 0.0
-            || self.lados.iter().any(|l| l.v != 1.0)
+            || self.lados.iter().any(|l| l.v != 1.0) || self.extra.as_ref().is_some_and(|x| x.v != 1.0)
     }
 
-    /// Tras una búsqueda: lo de antes ya no sigue, y no hace falta rampa
-    pub fn reiniciar(&mut self, a: Ajuste) {
+    /// Tras una búsqueda: lo de antes ya no sigue, y no hace falta rampa. `sonando`: la sala conserva su eco, que se va apagando mientras entra el nuevo, como en
+    /// una de verdad. Vacía tardaba en llenarse, y al adelantar el eco empezaba más corto. En pausa se vacía: al seguir se oiría el de otro momento
+    pub fn reiniciar(&mut self, a: Ajuste, sonando: bool) {
         // El compresor sí recuerda su ganancia: la canción es la misma, y desde cero se oiría subir
         self.nivelador.olvidar(a.compresor);
         self.grave = 0.0;
         self.ancho.v = a.ancho as f64 / 100.0;
-        self.sala = None;
+        if !sonando || a.humedad() == 0.0 || self.sala.as_ref().is_some_and(|s| s.cual != a.sala) { self.sala = None; }
         self.humedad.v = a.humedad();
         self.mono.v = a.mono as u8 as f64;
         for (l, meta) in self.lados.iter_mut().zip(a.lados()) { l.v = meta; }
@@ -212,6 +227,8 @@ impl Efectos {
 
     /// Estéreo entrelazado, en el lugar. false = no se tocó
     pub fn procesar(&mut self, a: Ajuste, datos: &mut [f64]) -> bool {
+        let (extra, fs) = (a.extra(), self.fs);
+        self.extra.get_or_insert_with(|| Suave::nuevo(extra, RAMPA_MS / RAMPA_EXTRA_MS, fs));
         if !self.altera(a) { return false; }
         if a.compresor != Compresor::Apagado || self.nivelador.db != 0.0 { self.nivelador.procesar(a.compresor, datos); }
         if a.ancho > 0 || self.ancho.v != 0.0 { self.abrir(a.ancho as f64 / 100.0, datos); }
@@ -223,13 +240,18 @@ impl Efectos {
                 for k in 0..2 { f[k] *= self.lados[k].hacia(lados[k]); }
             }
         }
+        if let Some(g) = self.extra.as_mut().filter(|g| g.v != 1.0 || extra != 1.0) {
+            for f in datos.chunks_exact_mut(2) { let g = g.hacia(extra); f[0] *= g; f[1] *= g; }
+        }
         true
     }
 
     /// A cada canal se le suma más de lo que lo distingue del otro. Lo del centro (la voz, el bajo) no cambia
     fn abrir(&mut self, meta: f64, datos: &mut [f64]) {
         for f in datos.chunks_exact_mut(2) {
+            // Una muestra dañada (NaN o infinita) no abre nada, ni se queda en los graves de las que siguen
             let lado = 0.5 * (f[0] - f[1]);
+            let lado = if lado.is_finite() { lado } else { 0.0 };
             self.grave += self.alfa * (lado - self.grave);
             let x = self.ancho.hacia(meta) * (lado - self.grave);
             if x != 0.0 {
@@ -443,7 +465,7 @@ mod pruebas {
     fn db(x: f64) -> f64 { 20.0 * x.log10() }
     fn salto(d: &[f64]) -> f64 { (0..2).flat_map(|k| d.windows(3).skip(k).step_by(2).map(|w| (w[2] - w[0]).abs())).fold(0.0, f64::max) }
 
-    fn todo() -> Ajuste { Ajuste { balance: -30, mono: true, compresor: Compresor::Fuerte, ancho: 80, sala: Sala::Catedral, reverberacion: 90 } }
+    fn todo() -> Ajuste { Ajuste { balance: -30, mono: true, compresor: Compresor::Fuerte, ancho: 80, sala: Sala::Catedral, reverberacion: 90, extra: 60 } }
 
     #[test]
     fn el_ajuste_va_y_vuelve_en_un_numero() {
@@ -451,6 +473,7 @@ mod pruebas {
             assert_eq!(Ajuste::desempacar(a.empacar()), a);
         }
         let raro = Ajuste::desempacar(u64::MAX);
+        assert_eq!(raro.extra, EXTRA_MAXIMO);
         assert_eq!((raro.ancho, raro.reverberacion, raro.compresor, raro.sala), (100, 100, Compresor::Apagado, Sala::Apagada));
         assert_eq!(Ajuste::desempacar(0x80).balance, -100, "−128 no se pasa");
         // Una sala sin cantidad, o cantidad sin sala, no es nada
@@ -485,12 +508,31 @@ mod pruebas {
         }
     }
 
+    /// Encendido a media canción sube poco a poco, hasta el doble con 6 dB; al apagarlo vuelve a ser la original
+    #[test]
+    fn el_volumen_extra_no_sube_de_golpe() {
+        let original = tono(-20.0, 100.0, 200_000, 1.0);
+        let a = Ajuste { extra: 60, ..Default::default() };
+        let (mut e, mut d) = (Efectos::nuevo(FS), original.clone());
+        for (k, t) in d.chunks_mut(2_000).enumerate() { e.procesar(if (50..150).contains(&k) { a } else { Ajuste::default() }, t); }
+        assert_eq!(d[..100_000], original[..100_000]);
+        let sube = |desde: usize| db(rms(&d[desde..desde + 9_600], 0)) - db(rms(&original[desde..desde + 9_600], 0));
+        assert!(sube(100_000) < 1.0 && (2.0..5.0).contains(&sube(140_000)) && (sube(250_000) - 6.0).abs() < 0.01, "{} {} {}", sube(100_000), sube(140_000), sube(250_000));
+        assert!(salto(&d) < salto(&original) * 2.1);
+        assert_eq!(d[398_000..], original[398_000..]);
+        // La primera canción ya entra con el suyo
+        let mut d = original.clone();
+        Efectos::nuevo(FS).procesar(a, &mut d);
+        assert!((d[101] / original[101] - 10f64.powf(0.3)).abs() < 1e-9);
+        assert_eq!(a.describir().unwrap(), "volumen extra +6.0 dB");
+    }
+
     #[test]
     fn mono_y_balance() {
         let mut d = tono(-20.0, 440.0, 48_000, 0.0);
         let mut e = Efectos::nuevo(FS);
         let mono = Ajuste { mono: true, ..Default::default() };
-        e.reiniciar(mono);
+        e.reiniciar(mono, true);
         e.procesar(mono, &mut d);
         assert!(d.chunks_exact(2).all(|f| f[0] == f[1]), "los dos lados, idénticos");
         assert!((db(rms(&d, 0)) + 26.0).abs() < 0.1, "la mitad de lo que había en uno solo");
@@ -500,7 +542,7 @@ mod pruebas {
             let mut d = original.clone();
             let a = Ajuste { balance, ..Default::default() };
             let mut e = Efectos::nuevo(FS);
-            e.reiniciar(a);
+            e.reiniciar(a, true);
             e.procesar(a, &mut d);
             for (s, o) in d.chunks_exact(2).zip(original.chunks_exact(2)) { assert_eq!((s[0], s[1]), (o[0] * izq, o[1] * der)); }
         }
@@ -512,7 +554,7 @@ mod pruebas {
         let mut d = tono(-20.0, 440.0, 48_000, 0.0);
         let a = Ajuste { mono: true, balance: 100, ..Default::default() };
         let mut e = Efectos::nuevo(FS);
-        e.reiniciar(a);
+        e.reiniciar(a, true);
         e.procesar(a, &mut d);
         assert!(rms(&d, 0) == 0.0 && db(rms(&d, 1)) > -27.0);
     }
@@ -554,7 +596,7 @@ mod pruebas {
             let original = tono(-20.0, hz, 48_000, -1.0);
             let mut d = original.clone();
             let mut e = Efectos::nuevo(FS);
-            e.reiniciar(a);
+            e.reiniciar(a, true);
             e.procesar(a, &mut d);
             let sube = db(rms(&d[24_000..], 0)) - db(rms(&original[24_000..], 0));
             assert!((minimo..maximo).contains(&sube), "{hz} Hz: {sube}");
@@ -602,6 +644,54 @@ mod pruebas {
         e.procesar(a, &mut d);
         assert!(d[100_000..].iter().all(|x| x.is_finite() && x.abs() < 10.0));
         assert!(rms(&d[100_000..], 0) > 0.01);
+    }
+
+    /// En Fuerte, lo muy bajito subía 18 dB y con él el siseo
+    #[test]
+    fn el_compresor_no_levanta_el_siseo() {
+        for c in [Compresor::Suave, Compresor::Medio, Compresor::Fuerte] {
+            for nivel in [-64.0, -50.0, -38.0, -30.0] { assert!(c.ganancia_db(nivel) <= 12.0 + 1e-9, "{c:?} a {nivel}: {}", c.ganancia_db(nivel)); }
+        }
+        let mut d = tono(-55.0, 1_000.0, 144_000, 1.0);
+        Efectos::nuevo(FS).procesar(Ajuste { compresor: Compresor::Fuerte, ..Default::default() }, &mut d);
+        assert!((db(rms(&d[192_000..], 0)) + 43.0).abs() < 0.2);
+    }
+
+    /// «Sonido más abierto»: una muestra dañada solo se daña a sí misma. Antes, los graves de lo que seguía en ese trozo salían dañados también
+    #[test]
+    fn una_muestra_danada_no_rompe_las_que_siguen() {
+        let a = Ajuste { ancho: 100, ..Default::default() };
+        for malo in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let (mut sano, mut d) = (ruido(2_000), ruido(2_000));
+            d[1_000] = malo;
+            for v in [&mut sano, &mut d] { let mut e = Efectos::nuevo(FS); e.reiniciar(a, true); e.procesar(a, v); }
+            assert!(d.iter().enumerate().all(|(i, x)| i == 1_000 || x.is_finite()), "{malo}");
+            assert!(d[1_200..].iter().zip(&sano[1_200..]).all(|(x, y)| (x - y).abs() < 0.02), "{malo}: y suenan casi igual que sin ella");
+        }
+    }
+
+    /// Andrew, 29 dic 2026: al adelantar, el eco arrancaba más corto. Buscando con la música sonando, la sala sigue llena
+    #[test]
+    fn al_adelantar_el_eco_no_empieza_vacio() {
+        let a = Ajuste { sala: Sala::Catedral, reverberacion: 100, ..Default::default() };
+        // Cuánto eco hay en los primeros 50 ms de lo que sigue
+        let eco = |sonando: Option<bool>| {
+            let mut e = Efectos::nuevo(FS);
+            e.reiniciar(a, true);
+            e.procesar(a, &mut ruido(FS as usize * 4));
+            if let Some(s) = sonando { e.reiniciar(a, s); }
+            let (seca, mut d) = (ruido(2_400), ruido(2_400));
+            e.procesar(a, &mut d);
+            rms(&d.iter().zip(&seca).map(|(x, y)| x - y).collect::<Vec<_>>(), 0)
+        };
+        let (sigue, busca, en_pausa) = (eco(None), eco(Some(true)), eco(Some(false)));
+        assert!((db(busca) - db(sigue)).abs() < 0.5, "{busca} contra {sigue}");
+        assert!(db(en_pausa) < db(sigue) - 6.0, "en pausa no queda eco de antes: {en_pausa}");
+        // Otra sala, o ninguna: no se conserva
+        let mut e = Efectos::nuevo(FS);
+        e.procesar(a, &mut ruido(1_000));
+        e.reiniciar(Ajuste { sala: Sala::Cuarto, ..a }, true);
+        assert!(e.sala.is_none());
     }
 
     /// Cuánto cuesta por segundo de música, con todo encendido: `cargo test --release --lib costo_de_los_efectos -- --ignored --nocapture`

@@ -6,6 +6,7 @@
 pub mod consulta;
 pub mod descriptores;
 pub mod exclusivo;
+pub mod retorno;
 #[cfg(target_os = "android")]
 pub mod usbfs;
 #[cfg(test)]

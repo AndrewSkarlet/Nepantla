@@ -31,13 +31,58 @@ class UsbDacTest {
         assertEquals("No contestó: Volumen 2 canal 1: EPIPE", despues.last())
     }
 
+    @Test fun `con una sola salida basta con tomar esa`() {
+        val una = salida(1, 16, "\"NO_DICE\"") + "," + salida(2, 24, "\"NO_DICE\"")
+        assertEquals(1, salidaUnica(dac("Uac1", una, "true")))
+        assertEquals("con dos se toma entero", null, salidaUnica(dac("Uac1", una + "," + una.replace("\"interfaz\":1", "\"interfaz\":2"), "true")))
+        assertEquals(null, salidaUnica(JSONObject("{}")))
+    }
+
+    // 1 = música, 5 = notificación, 13 = los toques de la pantalla
+    @Test fun `los toques de la pantalla no hacen esperar`() {
+        assertTrue(suenaEnAndroid(listOf(13, 1)))
+        assertTrue(suenaEnAndroid(listOf(5)))
+        assertTrue(!suenaEnAndroid(listOf(13)))
+        assertTrue(!suenaEnAndroid(emptyList()))
+    }
+
+    @Test fun `al pausar solo se avisa si la salida tarda en soltarse`() {
+        fun tarda(silencio: Boolean = true, soltar: Boolean = true, suelto: Boolean = false, perdido: Boolean = false) =
+            tardaEnSoltarse(JSONObject().put("con_silencio", silencio).put("soltar_al_pausar", soltar).put("suelto", suelto).put("perdido", perdido))
+        assertTrue(tarda())
+        assertTrue("suena sin el silencio", !tarda(silencio = false))
+        assertTrue("no se suelta al pausar", !tarda(soltar = false))
+        assertTrue("Android ya lo tiene", !tarda(suelto = true))
+        assertTrue("se desconectó", !tarda(perdido = true))
+        assertTrue("un motor que no lo dice", !tardaEnSoltarse(JSONObject("{}")))
+    }
+
+    @Test fun `en pausa se dice que esta suelto`() {
+        val e = """{"frecuencia":null,"bits":24,"bufer_ms":200,"suelto":%s,"solo_salida":true,"veces_suelto":3}"""
+        assertTrue(textoAhoraDac(JSONObject(e.format("true"))).let { it.startsWith("En pausa: ahora lo puede usar Android") && "se soltó 3 veces" in it })
+        assertTrue(textoAhoraDac(JSONObject(e.format("false"))).startsWith("Sin frecuencia puesta"))
+    }
+
+    @Test fun `el ritmo de un DAC asincrono se dice solo si se sigue`() {
+        val e = """{"frecuencia":48000,"bits":24,"retorno":%s}"""
+        assertTrue("sigue el ritmo del DAC (+23 partes por millón)" in textoAhoraDac(JSONObject(e.format("""{"ppm":23.4,"raros":0}"""))))
+        assertTrue("el DAC no dice su ritmo · 5 respuestas sin sentido" in textoAhoraDac(JSONObject(e.format("""{"ppm":null,"raros":5}"""))))
+        assertTrue("ritmo" !in textoAhoraDac(JSONObject(e.format("null"))))
+    }
+
+    @Test fun `lo guardado recuerda si se tomo entero`() {
+        val a = DacEnUso("x", 1, 2, 3, "[]", entero = false)
+        assertEquals(a, leerDacEnUso(a.aJson()))
+        assertEquals("de una versión anterior, siempre entero", true, leerDacEnUso(a.aJson().replace(",\"entero\":false", "").replace("\"entero\":false,", ""))!!.entero)
+    }
+
     @Test fun `primero la de control, y todas`() = assertEquals(listOf(2, 0, 1, 3), ordenDeToma(listOf(0, 1, 1, 3, 2, 2), 2))
 
     @Test fun `el volumen empieza bajo, y nunca pasa de 0 dB`() {
         assertEquals("el mismo en Core", -4_000, centesimasDe(VOLUMEN_INICIAL))
         assertTrue("VOLUMEN_INICIAL: i32 = -4_000" in java.io.File("../motor/src/usb/exclusivo.rs").readText())
-        assertEquals(listOf(Int.MIN_VALUE, -5_800, 0, 0), listOf(0, 1, PASOS_VOLUMEN, 99).map(::centesimasDe))
-        assertEquals(listOf("Mudo", "−40 dB", "0 dB, el máximo"), listOf(0, 10, 30).map(::textoVolumen))
+        assertEquals(listOf(Int.MIN_VALUE, -5_800, 0, 0), listOf(0, 1, PASOS_VOLUMEN, 99).map { centesimasDe(it) })
+        assertEquals(listOf("Mudo", "−40 dB", "100 (0 dB)"), listOf(0, 10, 30).map(::textoVolumen))
         assertEquals("apagado, no hay plan ni volumen que mover", null, UsbDac.plan())
         UsbDac.fijarVolumen(30); assertEquals(VOLUMEN_INICIAL, UsbDac.volumen)
     }
@@ -54,6 +99,26 @@ class UsbDacTest {
         assertEquals("sin 48 kHz, la primera", 44_100, planDelDac("X", FormatoDac(16, listOf(44_100))).mezcladorHz)
         assertEquals(null, formatoDe(JSONObject("""{"bits":24,"frecuencias":[]}""")))
         assertEquals(null, formatoDe(JSONObject("""{"error":{"mensaje":"no"}}""")))
+    }
+
+    // Motor 0.44.0: en BitPerfect, los bits del DAC en cada frecuencia, sin cambiarlos entre canciones (0.44.2); en BitperfectXMixed, la salida fija si la tiene
+    @Test fun `el plan de cada modo directo`() {
+        val f = formatoDe(JSONObject("""{"bits":24,"frecuencias":[44100,48000],"modos":[[24,44100],[24,48000],[16,44100],[16,96000]]}"""))!!
+        val mixed = planDelDac("KT", f)
+        assertTrue(mixed.modosDac.isEmpty() && "modos_dac" !in mixed.aJson() && "detener_si_no_cabe" !in mixed.aJson())
+        val bit = planDelDac("KT", f, bitPerfect = true, fija = 48_000)
+        assertEquals("16 bits solo donde no hay 24", "[[24,44100],[24,48000],[16,96000]]", JSONObject(bit.aJson()).getJSONArray("modos_dac").toString())
+        val directo = planDelDac("KT", f, bitPerfect = true, bitsDelArchivo = true)
+        assertEquals("con USB Exclusive Directo, los de cada canción", "[[24,44100],[24,48000],[16,44100],[16,96000]]", JSONObject(directo.aJson()).getJSONArray("modos_dac").toString())
+        assertTrue("solo en BitPerfect", planDelDac("KT", f, bitsDelArchivo = true).modosDac.isEmpty())
+        assertEquals("la fija es solo de BitperfectXMixed", listOf(44_100, 48_000), bit.frecuenciasDac)
+        val detener = planDelDac("KT", f, bitPerfect = true, seguir = false)
+        assertTrue(JSONObject(detener.aJson()).getBoolean("detener_si_no_cabe"))
+        assertTrue(!bit.mismaSalidaQue(mixed) && !bit.mismaSalidaQue(detener))
+        assertEquals(listOf(48_000), planDelDac("KT", f, fija = 48_000).frecuenciasDac)
+        assertEquals("el DAC no la tiene", f.frecuencias, planDelDac("KT", f, fija = 192_000).frecuenciasDac)
+        // Core viejo, sin `modos`: los de siempre
+        assertEquals(listOf(24 to 48_000), formatoDe(JSONObject("""{"bits":24,"frecuencias":[48000]}"""))!!.modos)
     }
 
     @Test fun `lo guardado del DAC solo vale para la misma conexion`() {

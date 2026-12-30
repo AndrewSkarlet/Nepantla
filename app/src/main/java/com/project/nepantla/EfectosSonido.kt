@@ -17,7 +17,7 @@ import kotlin.math.abs
 // ---------- Efectos de sonido (app 0.23.0) ----------
 //
 // Los hace Core (motor/src/efectos.rs). Fundido, balance y mono van en Sonido (Cambio de canción y Audífonos); el compresor, el sonido más abierto y la
-// reverberación, debajo del ecualizador. Con bit perfect no rige ninguno, y lo elegido se queda guardado.
+// reverberación, debajo del ecualizador. Con BitPerfect no rige ninguno, y lo elegido se queda guardado.
 
 // Cuánto tarda en bajar al pausar y en volver al seguir. De fábrica, corto (Andrew, 27 dic 2026)
 enum class FundidoPausa(val titulo: String, val ms: Int, val ayuda: String) {
@@ -58,13 +58,16 @@ data class EfectosSonido(
     // De 0 a 100
     val ancho: Int = 0,
     val sala: TipoSala = TipoSala.APAGADA,
-    val reverberacion: Int = REVERBERACION_DE_FABRICA
+    val reverberacion: Int = REVERBERACION_DE_FABRICA,
+    // En décimas de dB. Solo en BitperfectXMixed, y no se guarda: sale del volumen que lleve (VolumenDelDac.kt)
+    val extraDecimas: Int = 0
 ) {
     fun acotado() = copy(balance = balance.coerceIn(-100, 100), ancho = ancho.coerceIn(0, 100), reverberacion = reverberacion.coerceIn(0, 100))
 }
 
-// Con bit perfect no se toca nada, tampoco al pausar
-fun efectosVigentes(e: EfectosSonido, bitPerfect: Boolean): EfectosSonido = if (bitPerfect) EfectosSonido(fundidoPausa = FundidoPausa.APAGADO) else e
+// Con BitPerfect no se toca nada, tampoco al pausar
+fun efectosVigentes(e: EfectosSonido, bitPerfect: Boolean, extraDecimas: Int = 0): EfectosSonido =
+    if (bitPerfect) EfectosSonido(fundidoPausa = FundidoPausa.APAGADO) else e.copy(extraDecimas = extraDecimas)
 
 fun textoBalance(balance: Int): String = when {
     balance == 0 -> "Al centro"
@@ -75,7 +78,7 @@ fun textoBalance(balance: Int): String = when {
 // De 5 en 5, y cerca del centro se queda en el centro: a mano es difícil atinarle al 0
 fun pasoDeBalance(valor: Float): Int = if (abs(valor) < 8f) 0 else Math.round(valor / 5f) * 5
 
-private const val SIN_EFECTOS = "No se usa mientras esté encendido bit perfect."
+private const val SIN_EFECTOS = "No se usa mientras esté encendido BitPerfect."
 
 private fun ayudaConBitPerfect(ayuda: String) = if (AjustesAudio.bitPerfect) "$SIN_EFECTOS $ayuda" else ayuda
 
@@ -146,7 +149,7 @@ fun EfectosDelEcualizador() {
 }
 
 @Composable
-private fun ControlDeSonido(titulo: String, valor: String, posicion: Float, rango: ClosedFloatingPointRange<Float>, pasos: Int = 19, onCambio: (Float) -> Unit) {
+internal fun ControlDeSonido(titulo: String, valor: String, posicion: Float, rango: ClosedFloatingPointRange<Float>, pasos: Int = 19, onCambio: (Float) -> Unit) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)

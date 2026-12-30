@@ -75,12 +75,19 @@ pub struct Compartido {
     pub posicion_frames: AtomicU64,
     /// Largo de los fundidos de una búsqueda en frames de salida (lo fija la sesión al abrir)
     pub fundido_frames: AtomicU32,
+    /// Al tirar el búfer, por dónde va lo que se apaga y cuánto es, en frames (0 = sin empezar). Solo los toca el callback
+    descarte_hechos: AtomicU32,
+    descarte_total: AtomicU32,
     /// Frames que faltan del fundido de entrada tras una búsqueda (solo lo baja el callback)
     pub rampa_entrada: AtomicU32,
     /// 0.42.0: fundido al pausar y al reanudar, en frames de salida (0 = de golpe). Lo fija la sesión
     pub fundido_pausa_frames: AtomicU32,
     /// Pausar sin fundido: se desconectaron los audífonos, y lo que siga saldría por la bocina
     pub pausa_de_golpe: AtomicBool,
+    /// Pausar con un fundido de `PAUSA_BREVE_MS` como mucho: entra una llamada u otra app, y el de «Largo» seguiría sonando encima
+    pub pausa_breve: AtomicBool,
+    /// Lo más que dura el fundido con `pausa_breve`, en frames de salida. Lo fija la sesión junto con el otro
+    pub breve_frames: AtomicU32,
     /// Cuánto del fundido va apagado: 0 = a su volumen, todo = callado. Solo lo toca el callback
     pausa_apagado: AtomicU32,
     /// Lo último que entregó el callback fue música (y no silencio): solo entonces hay algo que apagar poco a poco
@@ -121,9 +128,13 @@ impl Compartido {
             descartar: AtomicBool::new(false),
             posicion_frames: AtomicU64::new(0),
             fundido_frames: AtomicU32::new(0),
+            descarte_hechos: AtomicU32::new(0),
+            descarte_total: AtomicU32::new(0),
             rampa_entrada: AtomicU32::new(0),
             fundido_pausa_frames: AtomicU32::new(0),
             pausa_de_golpe: AtomicBool::new(false),
+            pausa_breve: AtomicBool::new(false),
+            breve_frames: AtomicU32::new(0),
             pausa_apagado: AtomicU32::new(0),
             sonaba: AtomicBool::new(false),
             corte_en: AtomicU64::new(0),
@@ -227,20 +238,35 @@ pub(crate) unsafe fn llenar_crudo(audio: *mut u8, n: usize, formato: i32, fuente
     }
 }
 
+impl Compartido {
+    /// En pausa, y ya se acabó su fundido: lo que salga es silencio hasta reanudar. Si se estaba tirando el búfer, falta que termine
+    pub(crate) fn callado_por_pausa(&self, exacta: bool) -> bool {
+        self.pausa.load(Relaxed) && self.descarte_total.load(Relaxed) == 0 && (exacta || self.pausa_apagado.load(Relaxed) >= self.fundido_pausa_frames.load(Relaxed))
+    }
+}
+
+/// De 1 a 0, sin esquinas al empezar ni al acabar
+#[inline]
+fn apagar(van: usize, total: usize) -> f64 { let x = 1.0 - van as f64 / total.max(1) as f64; x * x * (3.0 - 2.0 * x) }
+
 /// Corazón del callback (estéreo entrelazado). Seguro para tiempo real.
 /// `destino.len() / 2` es el tamaño REAL de esta llamada (puede variar).
 pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &Compartido) {
     let m = &c.metricas;
     let solicitados = (destino.len() / 2) as u64;
     let pausa = c.pausa.load(Relaxed);
+    // BitPerfect: ningún fundido. Donde hace falta cortar, se corta en lo más callado
+    let exacta = consumidor.exacta();
     // El fundido de la pausa: `apagado` va de 0 a `largo` al pausar, y de vuelta al reanudar. Mientras baja se sigue sonando
-    let largo = c.fundido_pausa_frames.load(Relaxed);
+    let largo = if exacta { 0 } else { c.fundido_pausa_frames.load(Relaxed) };
     let apagado = if pausa && (!c.sonaba.load(Relaxed) || c.pausa_de_golpe.load(Relaxed)) { largo } else { c.pausa_apagado.load(Relaxed).min(largo) };
     c.pausa_apagado.store(apagado, Relaxed);
+    // Cuánto del fundido se avanza con cada frame. Con prisa va a saltos, y así un cambio de idea a medio camino sigue desde el mismo volumen
+    let paso = if pausa && c.pausa_breve.load(Relaxed) { c.fundido_pausa_frames.load(Relaxed).div_ceil(c.breve_frames.load(Relaxed).max(1)).max(1) } else { 1 };
     let callado = pausa && apagado == largo;
     let de_pausa = |i: usize| {
         let i = i as u32 + 1;
-        let a = if pausa { apagado.saturating_add(i).min(largo) } else { apagado.saturating_sub(i) };
+        let a = if pausa { apagado.saturating_add(i.saturating_mul(paso)).min(largo) } else { apagado.saturating_sub(i) };
         if a == 0 { 1.0 } else { let x = (largo - a) as f64 / largo as f64; x * x * (3.0 - 2.0 * x) }
     };
     if c.descartar.load(Relaxed) {
@@ -249,11 +275,29 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
         // posición y se tira. Después, silencio hasta que la sesión vuelva a llenarlo.
         let mut fundidos = 0;
         if !callado && c.listo.load(Relaxed) {
-            let n = (c.fundido_frames.load(Relaxed) as usize)
-                .min(consumidor.occupied_len() / 2)
-                .min(destino.len() / 2);
-            fundidos = consumidor.entregar(&mut destino[..n * 2], |i| (1.0 - (i + 1) as f64 / n as f64) * de_pausa(i)) / 2;
+            let hay = consumidor.occupied_len() / 2;
+            let (hechos, mut total) = (c.descarte_hechos.load(Relaxed) as usize, c.descarte_total.load(Relaxed) as usize);
+            if total == 0 {
+                total = (c.fundido_frames.load(Relaxed) as usize).min(hay);
+                if exacta && total > 0 { total = consumidor.mas_callado(total) + 1; }
+            }
+            let n = total.saturating_sub(hechos).min(hay).min(destino.len() / 2);
+            fundidos = consumidor.entregar(&mut destino[..n * 2], |i| if exacta { 1.0 } else { apagar(hechos + i + 1, total) * de_pausa(i) }) / 2;
+            // El de la pausa también avanza: si no, el siguiente callback lo empezaría otra vez, y el volumen subiría de golpe
+            c.pausa_apagado.store(if pausa { apagado.saturating_add((n as u32).saturating_mul(paso)).min(largo) } else { apagado.saturating_sub(n as u32) }, Relaxed);
+            // No cabe en este callback: sigue en el que viene. Antes se apretaba en uno solo, y en USB son 5 ms
+            if n > 0 && hechos + n < total {
+                c.descarte_hechos.store((hechos + n) as u32, Relaxed);
+                c.descarte_total.store(total as u32, Relaxed);
+                destino[fundidos * 2..].fill(T::SILENCIO);
+                m.registrar_callback(solicitados, fundidos as u64);
+                c.posicion_frames.fetch_add(fundidos as u64, Relaxed);
+                c.entregado(consumidor.leidas(), false);
+                return;
+            }
         }
+        c.descarte_hechos.store(0, Relaxed);
+        c.descarte_total.store(0, Relaxed);
         destino[fundidos * 2..].fill(T::SILENCIO);
         let tirados = consumidor.saltar(consumidor.occupied_len() & !1);
         // Lo que se iba a saltar ya lo contó la sesión (frames_rehechos)
@@ -279,12 +323,22 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
         return;
     }
     // El fundido de la pausa se acaba a la mitad de este callback: de ahí en adelante, silencio sin gastar música
-    let (destino, callar) = destino.split_at_mut(if pausa { destino.len().min((largo - apagado) as usize * 2) } else { destino.len() });
+    let (destino, callar) = destino.split_at_mut(if pausa { destino.len().min((largo - apagado).div_ceil(paso) as usize * 2) } else { destino.len() });
     callar.fill(T::SILENCIO);
     let oidos = (destino.len() / 2) as u32;
-    c.pausa_apagado.store(if pausa { apagado + oidos } else { apagado.saturating_sub(oidos) }, Relaxed);
+    c.pausa_apagado.store(if pausa { apagado.saturating_add(oidos.saturating_mul(paso)).min(largo) } else { apagado.saturating_sub(oidos) }, Relaxed);
     // Fundido de entrada tras una búsqueda: los primeros frames de este callback
-    let rampa = c.rampa_entrada.load(Relaxed) as usize;
+    let mut rampa = c.rampa_entrada.load(Relaxed) as usize;
+    if exacta && rampa > 0 {
+        // Lo que se salta cuenta como oído: la posición sigue siendo la del archivo
+        let saltados = consumidor.mas_callado(rampa);
+        consumidor.saltar(saltados * 2);
+        c.posicion_frames.fetch_add(saltados as u64, Relaxed);
+        m.frames_descartados_busqueda.fetch_add(saltados as u64, Relaxed);
+        c.entregado(consumidor.leidas(), true);
+        c.rampa_entrada.store(0, Relaxed);
+        rampa = 0;
+    }
     let total = (c.fundido_frames.load(Relaxed) as usize).max(rampa);
     let entrada = |i: usize| de_pausa(i) * if i < rampa { (total - rampa + i + 1) as f64 / total as f64 } else { 1.0 };
     // 0.23.0: hasta el corte suena lo que había; ahí se salta lo que se rehízo, si la versión nueva ya
@@ -329,6 +383,39 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
     m.registrar_callback(solicitados, (leidos / 2) as u64);
     c.posicion_frames.fetch_add((leidos / 2) as u64, Relaxed);
     c.entregado(consumidor.leidas(), false);
+}
+
+/// Lo último que suena al parar a media canción, para que no se corte de golpe. Si va exacta no se cambia ni una muestra: sigue hasta lo más callado que haya cerca, y
+/// ahí calla. Si no, se apaga en ese rato
+pub(crate) struct Despedida { hechos: usize, total: usize, exacta: bool }
+
+impl Despedida {
+    /// `suena`: false = no estaba saliendo música
+    pub(crate) fn nueva(lector: &Lector, c: &Compartido, suena: bool, frames: usize) -> Self {
+        let suena = suena && c.sonaba.load(Relaxed) && c.listo.load(Relaxed) && !c.pausa.load(Relaxed) && !c.descartar.load(Relaxed);
+        let (frames, exacta) = (if suena { frames.min(lector.occupied_len() / 2) } else { 0 }, lector.exacta());
+        Self { hechos: 0, total: if exacta && frames > 0 { lector.mas_callado(frames) + 1 } else { frames }, exacta }
+    }
+
+    /// # Safety
+    /// Como `llenar_crudo`
+    pub(crate) unsafe fn llenar_crudo(&mut self, audio: *mut u8, n: usize, formato: i32, lector: &mut Lector) {
+        // SAFETY: lo garantiza quien llama
+        match formato {
+            codigos::FORMATO_I16 => self.llenar(std::slice::from_raw_parts_mut(audio as *mut i16, n), lector),
+            codigos::FORMATO_I24 => self.llenar(std::slice::from_raw_parts_mut(audio as *mut I24Empacado, n), lector),
+            codigos::FORMATO_FLOTANTE => self.llenar(std::slice::from_raw_parts_mut(audio as *mut F32Crudo, n), lector),
+            _ => self.llenar(std::slice::from_raw_parts_mut(audio as *mut i32, n), lector),
+        }
+    }
+
+    fn llenar<T: MuestraSalida>(&mut self, destino: &mut [T], lector: &mut Lector) {
+        let n = (self.total - self.hechos).min(destino.len() / 2);
+        let (hechos, total, exacta) = (self.hechos, self.total, self.exacta);
+        let leidas = lector.entregar(&mut destino[..n * 2], |i| if exacta { 1.0 } else { apagar(hechos + i + 1, total) });
+        destino[leidas..].fill(T::SILENCIO);
+        self.hechos += n;
+    }
 }
 
 /// Petición de salida
@@ -934,6 +1021,29 @@ mod pruebas {
         let izq: Vec<i32> = d.iter().step_by(2).copied().collect();
         assert_eq!(izq, vec![750_000, 875_000, 1_000_000, 1_000_000, 1_000_000]);
         assert_eq!(comp.rampa_entrada.load(Relaxed), 0);
+    }
+
+    /// Se pausa mientras se adelanta: los dos fundidos bajan a la vez, en varios callbacks, y entre uno y otro no hay un salto hacia arriba
+    #[test]
+    fn pausar_mientras_se_busca_no_sube_el_volumen() {
+        let (mut p, mut c, comp) = preparar(4_096);
+        comp.listo.store(true, Relaxed);
+        comp.fundido_frames.store(400, Relaxed);
+        comp.fundido_pausa_frames.store(200, Relaxed);
+        p.push_slice(&[1_000_000; 2_000]);
+        let mut d = [0i32; 100];
+        llenar(&mut d, &mut c, &comp);
+        comp.descartar.store(true, Relaxed);
+        let mut todo = vec![];
+        for k in 0..10 {
+            // La pausa llega con la búsqueda empezada
+            if k == 1 { comp.pausa.store(true, Relaxed); }
+            llenar(&mut d, &mut c, &comp);
+            todo.extend(d.iter().step_by(2).copied());
+        }
+        assert!(todo.windows(2).all(|x| x[1] <= x[0]), "{todo:?}");
+        assert!(todo[0] > 990_000 && todo[250..].iter().all(|x| *x == 0), "la pausa dura lo suyo: {todo:?}");
+        assert!(!comp.descartar.load(Relaxed) && comp.callado_por_pausa(false));
     }
 
     /// En pausa no hay fundido: se tira todo y la posición no avanza

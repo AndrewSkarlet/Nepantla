@@ -121,7 +121,7 @@ fn en_pausa_y_apagado_no_hay_cuadro() {
     let a = tono(HZ, 1.0, 1_000.0, 0.5, 0.5);
     v.escrito(&a, 0);
     v.entregado(5_000, false);
-    assert!(v.interior().analizador.is_none() && v.en_espera().is_empty() && v.reloj.entregadas() == 0);
+    assert!(v.cuentas().is_none() && v.en_espera().is_empty() && v.reloj.entregadas() == 0);
     assert_eq!(v.ahora(), None);
 
     v.activar(true);
@@ -152,4 +152,29 @@ fn costo_de_los_visualizadores() {
         let n = cuadros(std::hint::black_box(&a), hz).len();
         println!("{hz} Hz: {:.1} ms por minuto de música, {n} cuadros", t.elapsed().as_secs_f64() * 1_000.0);
     }
+}
+
+/// Al empezar una canción la sesión escribe de una vez todo el búfer: la pantalla no espera a que se terminen las cuentas
+#[test]
+fn la_pantalla_no_espera_a_las_cuentas() {
+    let v = std::sync::Arc::new(Visual::nuevo());
+    v.activar(true);
+    v.abrir(HZ, None);
+    let datos = tono(HZ, 60.0, 440.0, 0.5, 0.5);
+    let (sesion, termino) = (v.clone(), std::sync::Arc::new(AtomicBool::new(false)));
+    let fin = termino.clone();
+    let hilo = std::thread::spawn(move || { let t = std::time::Instant::now(); sesion.escrito(&datos, 0); fin.store(true, Relaxed); t.elapsed() });
+    let mut peor = std::time::Duration::ZERO;
+    while !termino.load(Relaxed) {
+        let t = std::time::Instant::now();
+        v.ahora();
+        peor = peor.max(t.elapsed());
+        std::thread::sleep(std::time::Duration::from_micros(200));
+    }
+    let todo = hilo.join().unwrap();
+    assert!(peor < todo / 3, "la pantalla esperó {peor:?} de {todo:?}");
+    assert!(!v.en_espera().is_empty());
+    // Al cerrarlo no queda nada
+    v.activar(false);
+    assert!(v.en_espera().is_empty() && v.cuentas().is_none());
 }

@@ -4,6 +4,59 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.35.1
+
+- Con Continua o Bucle, «anterior» en la primera canción de la fila pasa al álbum anterior.
+- En mezclado e infinito, la fila lleva 8 canciones por venir y las 8 anteriores. Lo que agregas tú no se esconde.
+
+## 0.35.0
+
+- Con una llamada o cuando otra app toma el audio, la música se calla enseguida.
+- Al pausar: ni un pedacito viejo al volver en BitperfectXMixed, ni un salto de volumen si se estaba adelantando.
+- El compresor en Fuerte sube menos el siseo, y la reverberación ya no empieza vacía al adelantar.
+- Los visualizadores no se traban al empezar, y los archivos dañados afectan menos a «Sonido más abierto» y al DSD comprimido.
+- Nepantla Depuración › DAC USB queda solo con «USB Exclusive Directo».
+- Al pausar con unos audífonos USB que tardan en soltarse, como los EarPods, un aviso dice que esperes unos segundos antes de abrir otra app.
+
+## 0.34.1
+
+- Bloquear y desbloquear el teléfono, o recibir avisos, ya no apaga BitPerfect ni BitperfectXMixed.
+- Con «Soltar el DAC al pausar» apagado, los sonidos del teléfono ya no deberían cortar la música.
+
+## 0.34.0
+
+- Al volver de otra app, directo al DAC, la música espera a que Android termine con él: retomarlo antes la interrumpía.
+- Soltar el DAC al pausar se puede apagar.
+- EarPods en teléfonos que los usan como USB Audio 3: se toma solo su salida, a 48 kHz, y ya no hay que reconectarlos al salir.
+- Si Android interrumpe la música, ya no se pierden unos milisegundos, y Depuración anota cuándo se suelta y se retoma el DAC.
+
+## 0.33.0
+
+- BitPerfect y BitperfectXMixed sueltan el DAC al pausar, para que otras apps suenen por él, y lo toman otra vez al seguir.
+- Si el DAC no deja mover su volumen, BitPerfect sale siempre al máximo; la primera vez avisa y espera respuesta.
+- Si Android interrumpe la música que va directo al DAC, se repite lo que faltó.
+- Experimentos en Nepantla Depuración, apagados: «USB Exclusive Directo» (cada canción con sus propios bits) y seguir el ritmo de los DAC asíncronos.
+
+## 0.32.2
+
+- Directo al DAC, el sonido se apaga más suave al saltar y al adelantar.
+- BitPerfect ya no cambia los bits del DAC entre canciones: las de 16 van dentro de 24, con las mismas muestras.
+
+## 0.32.1
+
+- Directo al DAC, saltar de canción o cambiar de frecuencia ya no corta el sonido de golpe.
+- Un envío que el DAC no acepta ya no se toma por una desconexión: se prepara otra vez y la música sigue.
+- Depuración dice por qué una canción va por BitperfectXMixed, quién baja el volumen y por qué se perdió el DAC.
+
+## 0.32.0
+
+- BitPerfect manda cada canción con los bits y la frecuencia de su archivo, sin suavizar nada, y dice cuánto se comprobó de lo entregado al DAC.
+- Si el DAC no acepta una canción, esa va por BitperfectXMixed con aviso, o la música se detiene, como elijas.
+- BitperfectXMixed puede llevar una misma frecuencia de salida para todas las canciones.
+- Directo al DAC, el volumen máximo se puede subir de 100 a 120.
+- Subir y bajar el volumen del DAC ya no lo deja más bajo.
+- La burbuja del reproductor dice solo BitPerfect o BitperfectXMixed, en su color.
+
 ## 0.31.0
 
 - Radio: suenan las estaciones HLS, hay estaciones de música de México y de Japón, y se buscan por nombre, también en un directorio de internet con aviso.

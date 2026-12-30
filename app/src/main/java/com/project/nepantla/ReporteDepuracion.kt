@@ -95,7 +95,7 @@ object ReporteDepuracion {
             .put("fundido_pausa_ms", efectos.fundidoPausa.ms).put("balance", efectos.balance).put("mono", efectos.mono).put("compresor", efectos.compresor.name)
             .put("sonido_abierto", efectos.ancho).put("sala", efectos.sala.name).put("reverberacion", efectos.reverberacion)
             .put("velocidad", tempo.velocidad.toDouble()).put("semitonos", tempo.semitonos.toDouble())
-            .put("ahorro", ahorro).put("bit_perfect", bitPerfect).put("vibrar", Vibracion.encendida)
+            .put("ahorro", ahorro).put("bit_perfect", bitPerfect).put("tope_volumen", topeVolumen).put("vibrar", Vibracion.encendida)
             .put("vibrar_fuente", Vibracion.fuente.name).put("vibrar_intensidad", Vibracion.intensidad).put("vibrar_detalle", Vibracion.detalle)
             .put("visualizadores", Extensiones.visualizadores.joinToString(",") { it.clave })
     }

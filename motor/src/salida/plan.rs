@@ -83,6 +83,13 @@ pub struct PlanSalida {
     /// 0.35.0 (USB exclusivo): las que acepta el DAC. Cada pista va en la suya o, si no la tiene, en la que menos pierde. Ganan sobre las demás
     #[serde(default)]
     pub frecuencias_dac: Vec<u32>,
+    /// 0.44.0 (BitPerfect): todo lo que acepta el DAC, en (bits, Hz). Con él, cada canción va con su frecuencia y sus bits, y nada cambia las muestras: ni
+    /// fundidos al buscar ni al entrar. Vacío = BitperfectXMixed, siempre en los bits de `bits_16` o `bits_24`
+    #[serde(default)]
+    pub modos_dac: Vec<(u8, u32)>,
+    /// 0.44.0 (BitPerfect): si el DAC no acepta la canción, no suena y se dice. Si no, se convierte lo que haga falta
+    #[serde(default)]
+    pub detener_si_no_cabe: bool,
 }
 
 /// La del DAC para una pista a `hz`: la misma; si no, un múltiplo suyo (la conversión más limpia); si no, la siguiente más alta, que conserva todo
@@ -106,6 +113,8 @@ impl PlanSalida {
     /// pista), la fija, o la del mezclador. Puede quedar fuera de 8 000–768 000 Hz (una fija o una
     /// pista imposibles): la sesión la comprueba antes de reservar el búfer (frecuencia_soportada)
     pub fn destino_para(&self, frecuencia: u32, mezclador_sesion: Option<u32>) -> u32 {
+        // En BitPerfect vale también la que el DAC solo tiene con menos bits: puede ser justo la de esta canción
+        if self.modos_dac.iter().any(|m| m.1 == frecuencia) { return frecuencia; }
         if let Some(f) = la_del_dac(frecuencia, &self.frecuencias_dac).filter(|_| frecuencia > 0) {
             f
         } else if self.frecuencia_pista && frecuencia > 0 {
@@ -138,6 +147,23 @@ impl PlanSalida {
             }
             // Float, DSD y lo que llega de un códec con pérdida (f32)
             _ => FORMATO_FLOTANTE,
+        }
+    }
+
+    /// BitPerfect
+    pub fn intacta(&self) -> bool { !self.modos_dac.is_empty() }
+
+    /// El formato para una pista que sale a `destino` Hz. En BitPerfect, los bits de la canción o los que sigan, que la llevan exacta; si no se sabe o se
+    /// tiene que convertir, los más que tenga el DAC ahí
+    pub fn formato_en(&self, formato_muestra: Option<&str>, frecuencia: u32, destino: u32) -> i32 {
+        if !self.intacta() { return self.formato_para(formato_muestra); }
+        let suyos = formato_muestra.filter(|f| destino == frecuencia && (f.starts_with("ENTERO_") || f.starts_with("SIN_SIGNO_"))).and_then(|f| f.rsplit('_').next()?.parse::<u8>().ok());
+        let hay = || self.modos_dac.iter().filter(|m| m.1 == destino).map(|m| m.0);
+        match suyos.and_then(|b| hay().filter(|x| *x >= b).min()).or_else(|| hay().max()) {
+            Some(16) => FORMATO_I16,
+            Some(24) => FORMATO_I24,
+            Some(_) => FORMATO_I32,
+            None => self.formato(),
         }
     }
 
@@ -179,6 +205,23 @@ mod pruebas {
 
     fn mezclador(hz: Option<u32>) -> PlanSalida {
         PlanSalida { mezclador_hz: hz, ..Default::default() }
+    }
+
+    /// BitPerfect: la frecuencia y los bits de la canción; si no están, los que la llevan exacta
+    #[test]
+    fn bitperfect_va_en_los_bits_de_la_cancion() {
+        let p = PlanSalida { frecuencias_dac: vec![48_000, 96_000], modos_dac: vec![(24, 48_000), (24, 96_000), (16, 44_100), (16, 48_000)], bits_24: true, ..mezclador(Some(48_000)) };
+        let va = |f: Option<&str>, hz: u32| { let d = p.destino_para(hz, None); (p.formato_en(f, hz, d), d) };
+        assert_eq!(va(Some("ENTERO_16"), 44_100), (FORMATO_I16, 44_100));
+        assert_eq!(va(Some("ENTERO_16"), 48_000), (FORMATO_I16, 48_000));
+        assert_eq!(va(Some("SIN_SIGNO_8"), 48_000), (FORMATO_I16, 48_000));
+        assert_eq!(va(Some("ENTERO_24"), 48_000), (FORMATO_I24, 48_000));
+        assert_eq!(va(Some("ENTERO_16"), 96_000), (FORMATO_I24, 96_000), "no hay de 16: en 24 también va exacta");
+        assert_eq!(va(Some("ENTERO_32"), 96_000), (FORMATO_I24, 96_000), "los más que tenga");
+        assert_eq!(va(None, 48_000), (FORMATO_I24, 48_000), "con pérdida");
+        assert_eq!(va(Some("ENTERO_16"), 192_000), (FORMATO_I24, 96_000), "convertida");
+        let mixed = PlanSalida { modos_dac: vec![], ..p.clone() };
+        assert_eq!((mixed.formato_en(Some("ENTERO_16"), 48_000, 48_000), mixed.destino_para(44_100, None)), (FORMATO_I24, 48_000), "BitperfectXMixed, como siempre");
     }
 
     #[test]

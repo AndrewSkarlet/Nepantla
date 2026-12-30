@@ -23,12 +23,29 @@ struct Marca {
 /// Cambios que caben sin leer. Solo hay uno al encender o apagar el EQ, al mezclar o al cambiar de pista
 const MARCAS: usize = 128;
 
+/// Lo que debe salir en un tramo, resumido en un número: `hasta` es la muestra donde acaba. Sale de lo que se leyó del archivo, antes de que Core le haga
+/// nada, y se compara con los bytes que se le dan al USB (`Comprobador`)
+#[derive(Clone, Copy)]
+struct Tramo {
+    hasta: u64,
+    suma: u64,
+}
+
+/// Muestras de cada tramo. Todos empiezan en un múltiplo suyo
+pub const TRAMO: u64 = 1_024;
+
+/// Cambia con cualquier muestra distinta, y también si cambian de orden
+#[inline]
+fn sumar(suma: u64, muestra: i32) -> u64 { (suma.rotate_left(5) ^ muestra as u32 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) }
+
 /// `frecuencia`: la de la salida (de ella sale el noise shaping)
 pub fn crear(muestras: usize, frecuencia: u32) -> (Escritor, Lector) {
     let (audio_p, audio_c) = HeapRb::<f64>::new(muestras).split();
     let (marcas_p, marcas_c) = HeapRb::<Marca>::new(MARCAS).split();
-    (Escritor { audio: audio_p, marcas: marcas_p, escritas: 0, dither: false },
-     Lector { audio: audio_c, marcas: marcas_c, leidas: 0, dither: false, ruido: Ruido::nuevo(frecuencia), volumen: 1.0, volumen_a: 1.0, volumen_paso: 1.0 / (frecuencia as f64 * 0.1) })
+    let (tramos_p, tramos_c) = HeapRb::<Tramo>::new(muestras / TRAMO as usize + 2).split();
+    (Escritor { audio: audio_p, marcas: marcas_p, escritas: 0, dither: false, tramos: tramos_p, suma: 0, sumadas: 0 },
+     Lector { audio: audio_c, marcas: marcas_c, leidas: 0, dither: false, ruido: Ruido::nuevo(frecuencia), volumen: 1.0, volumen_a: 1.0, volumen_paso: 1.0 / (frecuencia as f64 * 0.1),
+         intacta: false, entrando: false, corrida: Corrida::Nada, comprobador: Comprobador { tramos: tramos_c, en: 0, suma: 0, sumadas: 0 } })
 }
 
 /// Lado de la sesión
@@ -37,6 +54,10 @@ pub struct Escritor {
     marcas: HeapProd<Marca>,
     escritas: u64,
     dither: bool,
+    tramos: HeapProd<Tramo>,
+    /// El tramo que se está escribiendo: su suma, y cuántas muestras suyas la tienen
+    suma: u64,
+    sumadas: u64,
 }
 
 impl Escritor {
@@ -46,15 +67,80 @@ impl Escritor {
     pub fn escritas(&self) -> u64 { self.escritas }
 
     /// Escribe lo que quepa; devuelve cuántas muestras. `dither`: lo llevan si la salida baja de bits
-    pub fn escribir(&mut self, datos: &[f64], dither: bool) -> usize {
+    pub fn escribir(&mut self, datos: &[f64], dither: bool) -> usize { self.escribir_con(datos, dither, None) }
+
+    /// `originales`: esas mismas muestras como venían en el archivo, en entero de 32 bits, para comprobar lo que salga
+    pub fn escribir_con(&mut self, datos: &[f64], dither: bool, originales: Option<&[i32]>) -> usize {
         // La marca va antes que el audio: quien ve la muestra ya puede ver su marca. Si no cupiera, se
         // vuelve a intentar con lo siguiente que se escriba
         if dither != self.dither && !datos.is_empty() && self.marcas.try_push(Marca { en: self.escritas, dither }).is_ok() {
             self.dither = dither;
         }
-        let n = self.audio.push_slice(datos);
+        // El sitio libre solo puede crecer: cabrán justo estas. Su tramo va antes que ellas, por lo mismo que la marca
+        let n = datos.len().min(self.audio.vacant_len());
+        self.anotar(n, originales.filter(|o| o.len() == datos.len()));
+        let n = self.audio.push_slice(&datos[..n]);
         self.escritas += n as u64;
         n
+    }
+}
+
+impl Escritor {
+    fn anotar(&mut self, n: usize, originales: Option<&[i32]>) {
+        for k in 0..n {
+            if let Some(o) = originales { (self.suma, self.sumadas) = (sumar(self.suma, o[k]), self.sumadas + 1); } else if self.sumadas == 0 {
+                // Sin originales no hay nada que sumar: se salta al final del tramo
+                return;
+            }
+            let hasta = self.escritas + k as u64 + 1;
+            if hasta.is_multiple_of(TRAMO) {
+                // Uno que no se pudo sumar entero no se comprueba
+                if self.sumadas == TRAMO { let _ = self.tramos.try_push(Tramo { hasta, suma: self.suma }); }
+                (self.suma, self.sumadas) = (0, 0);
+            }
+        }
+    }
+}
+
+/// Lo que entregó el último callback, para saber qué muestras son los bytes que salen
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Corrida {
+    Nada,
+    /// Seguidas, desde el principio del destino: la primera (contando todas las escritas) y cuántas
+    Una(u64, usize),
+    /// Con un salto en medio, o a otro volumen a propósito: no se comprueba
+    Varias,
+}
+
+/// Compara lo que se le da al USB con lo que se leyó del archivo
+struct Comprobador {
+    tramos: HeapCons<Tramo>,
+    /// La muestra que toca, la suma de su tramo y cuántas lleva seguidas
+    en: u64,
+    suma: u64,
+    sumadas: u64,
+}
+
+impl Comprobador {
+    /// (iguales, distintas): solo de tramos enteros
+    fn pasar(&mut self, desde: u64, muestras: impl Iterator<Item = i32>) -> (u64, u64) {
+        // Hubo un salto: el tramo que iba se queda sin comprobar
+        if desde != self.en { (self.en, self.suma, self.sumadas) = (desde, 0, 0); }
+        let (mut iguales, mut distintas) = (0, 0);
+        for m in muestras {
+            self.suma = sumar(self.suma, m);
+            self.sumadas += 1;
+            self.en += 1;
+            if self.en.is_multiple_of(TRAMO) {
+                while self.tramos.try_peek().is_some_and(|t| t.hasta < self.en) { self.tramos.skip(1); }
+                if let Some(t) = self.tramos.try_peek().copied().filter(|t| t.hasta == self.en) {
+                    self.tramos.skip(1);
+                    if self.sumadas == TRAMO { if t.suma == self.suma { iguales += TRAMO } else { distintas += TRAMO } }
+                }
+                (self.suma, self.sumadas) = (0, 0);
+            }
+        }
+        (iguales, distintas)
     }
 }
 
@@ -70,16 +156,55 @@ pub struct Lector {
     volumen_a: f64,
     /// Lo más que se mueve por muestra: de un extremo al otro en 50 ms
     volumen_paso: f64,
+    /// BitPerfect: nada cambia las muestras, tampoco al entrar, al buscar o al pausar
+    intacta: bool,
+    /// Lo que sigue entra desde el silencio
+    entrando: bool,
+    corrida: Corrida,
+    comprobador: Comprobador,
 }
 
 impl Lector {
+    pub fn fijar_intacta(&mut self, si: bool) { self.intacta = si; }
+    /// ¿Sale sin tocar? Si Nepantla tiene que bajar el volumen, no: entonces entra y sale poco a poco, como siempre
+    pub fn exacta(&self) -> bool { self.intacta && self.volumen == 1.0 && self.volumen_a == 1.0 }
+
+    /// Dónde cortar sin cambiar muestras y que se note lo menos posible, en los próximos `frames`: el pedacito que se mueve menos y, ahí, su frame más callado. Solo el
+    /// frame más callado no basta: un grave fuerte también pasa por cero, y cortado ahí se oye
+    pub fn mas_callado(&self, frames: usize) -> usize {
+        const PEDAZO: usize = 32;
+        let frames = frames.min(self.audio.occupied_len() / 2);
+        let nivel = |i: usize| self.mirar(i * 2).abs().max(self.mirar(i * 2 + 1).abs());
+        let mayor = |a: usize| (a..(a + PEDAZO).min(frames)).map(nivel).fold(0.0, f64::max);
+        let Some((_, a)) = (0..frames).step_by(PEDAZO).map(|a| (mayor(a), a)).min_by(|x, y| x.0.total_cmp(&y.0)) else { return 0 };
+        (a..(a + PEDAZO).min(frames)).min_by(|x, y| nivel(*x).total_cmp(&nivel(*y))).unwrap_or(0)
+    }
+
+    /// Antes de cada callback que se vaya a comprobar
+    pub fn olvidar_corrida(&mut self) { self.corrida = Corrida::Nada; }
+
+    /// Los bytes que se le van a dar al USB, con `ancho` por muestra: (iguales a las del archivo, distintas)
+    pub fn comprobar(&mut self, bytes: &[u8], ancho: usize) -> (u64, u64) {
+        let Corrida::Una(desde, n) = self.corrida else { return (0, 0) };
+        self.comprobador.pasar(desde, bytes.chunks_exact(ancho).take(n).map(|b| {
+            // Lo que no llega a 32 bits va arriba
+            let mut x = [0u8; 4];
+            x[4 - ancho..].copy_from_slice(b);
+            i32::from_le_bytes(x)
+        }))
+    }
+
     pub fn occupied_len(&self) -> usize { self.audio.occupied_len() }
     /// Todas las que se han leído o saltado
     pub fn leidas(&self) -> u64 { self.leidas }
 
-    pub fn fijar_volumen(&mut self, v: f64) { self.volumen_a = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }; }
+    pub fn fijar_volumen(&mut self, v: f64) { self.volumen_a = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+        // En BitPerfect, si no hay que bajar nada, entra tal cual
+        if self.entrando && self.intacta && self.volumen_a == 1.0 { self.volumen = 1.0; }
+        self.entrando = false;
+    }
     /// Lo que sigue entra desde el silencio
-    pub fn callar(&mut self) { self.volumen = 0.0; }
+    pub fn callar(&mut self) { (self.volumen, self.entrando) = (0.0, true); }
 
     #[inline]
     fn con_volumen(&mut self, g: f64) -> f64 {
@@ -115,12 +240,15 @@ impl Lector {
     pub fn entregar<T: MuestraSalida>(&mut self, destino: &mut [T], ganancia: impl Fn(usize) -> f64) -> usize {
         let mut tramo = [0f64; 256];
         let mut hechas = 0;
+        let desde = self.leidas;
+        let mut tocada = false;
         while hechas < destino.len() {
             let n = (destino.len() - hechas).min(tramo.len());
             let leidas = self.audio.pop_slice(&mut tramo[..n]);
             for (k, v) in tramo[..leidas].iter().enumerate() {
                 self.al_dia();
                 let g = self.con_volumen(ganancia((hechas + k) / 2));
+                tocada |= g != 1.0;
                 destino[hechas + k] = if g == 1.0 { self.convertir(*v, hechas + k, false) } else { self.convertir(*v * g, hechas + k, true) };
                 self.leidas += 1;
             }
@@ -129,6 +257,7 @@ impl Lector {
                 break;
             }
         }
+        if hechas > 0 { self.corrida = if self.corrida == Corrida::Nada && !tocada { Corrida::Una(desde, hechas) } else { Corrida::Varias }; }
         hechas
     }
 
@@ -136,6 +265,7 @@ impl Lector {
     /// y sigue por allá: lo de en medio se tira. Tiene que haber `distancia + destino.len()` muestras
     pub fn cruzar<T: MuestraSalida>(&mut self, destino: &mut [T], distancia: usize, ganancia: impl Fn(usize) -> f64) {
         let frames = (destino.len() / 2).max(1) as f64;
+        self.corrida = Corrida::Varias;
         for (i, d) in destino.iter_mut().enumerate() {
             let (vieja, nueva) = (self.mirar(i), self.mirar(distancia + i));
             let g = (i / 2 + 1) as f64 / frames;

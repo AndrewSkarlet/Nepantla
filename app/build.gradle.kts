@@ -37,14 +37,14 @@ android {
         minSdk = 26
         targetSdk = 37
         // Qué número sube con cada cambio: docs/ESTADO-versiones.md. versionCode nunca baja, o Android no instala la APK encima
-        versionCode = 30
-        versionName = "0.31.0 Beta"
+        versionCode = 38
+        versionName = "0.35.1 Beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Commit de git con el que se compiló (va en los informes de diagnóstico)
         buildConfigField("String", "COMMIT_GIT", "\"$commitGit\"")
         // Versión de la interfaz (se sube a mano con cada entrega de cambios visuales)
-        buildConfigField("String", "VERSION_INTERFAZ", "\"0.36.0\"")
+        buildConfigField("String", "VERSION_INTERFAZ", "\"0.38.4\"")
     }
 
     signingConfigs {

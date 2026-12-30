@@ -87,6 +87,21 @@ class ModosRepeticionTest {
         assertEquals(listOf(2L, 3L, 1L), sigue(ModoRepeticion.BUCLE, OrigenFila.CANCIONES, null, 1L))
     }
 
+    private fun antes(modo: ModoRepeticion, origen: OrigenFila, album: String?, vararg fila: Long) =
+        continuacionHaciaAtras(modo, origen, album, fila.toSet(), orden).map { it.id }
+
+    // En la primera de la fila, «anterior» no hacía nada: no había álbum atrás
+    @Test fun `hacia atras va el album anterior, y anterior llega a su ultima cancion`() {
+        assertEquals(listOf(1L, 2L), antes(ModoRepeticion.CONTINUA, OrigenFila.ALBUM, b[0].identidadAlbum))
+        assertTrue("el primero de la biblioteca", antes(ModoRepeticion.CONTINUA, OrigenFila.ALBUM, a[0].identidadAlbum).isEmpty())
+        assertEquals("Bucle da la vuelta", listOf(3L), antes(ModoRepeticion.BUCLE, OrigenFila.ALBUM, a[0].identidadAlbum))
+        assertTrue("un álbum que no está en la biblioteca", antes(ModoRepeticion.BUCLE, OrigenFila.ALBUM, "id:99").isEmpty())
+        assertEquals("en Canciones, las de antes", listOf(2L, 3L), antes(ModoRepeticion.CONTINUA, OrigenFila.CANCIONES, null, 1L))
+        assertTrue(antes(ModoRepeticion.BUCLE, OrigenFila.CANCIONES, null, 1L, 2L, 3L).isEmpty())
+        assertTrue(antes(ModoRepeticion.CONTINUA, OrigenFila.PLAYLIST, b[0].identidadAlbum).isEmpty())
+        assertTrue(antes(ModoRepeticion.HASTA_EL_FINAL, OrigenFila.ALBUM, b[0].identidadAlbum).isEmpty())
+    }
+
     @Test fun `los demas modos no agregan nada`() {
         for (m in ModoRepeticion.entries - ModoRepeticion.CONTINUA - ModoRepeticion.BUCLE) assertTrue(sigue(m, OrigenFila.ALBUM, a[0].identidadAlbum).isEmpty())
         assertTrue(sigue(ModoRepeticion.CONTINUA, OrigenFila.PLAYLIST, a[0].identidadAlbum).isEmpty())

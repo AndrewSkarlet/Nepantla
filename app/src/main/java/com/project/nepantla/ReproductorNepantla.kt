@@ -46,7 +46,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // `item` cambia solo si se renombra o se borra su playlist de origen (#4D)
     // `lote`: con cuáles se agregó solo al seguir la fila (Continua, Bucle o ∞); 0 = lo puso la persona
     // `parecida`: lo agregó ∞
-    private class Elemento(var item: MediaItem, val lote: Int = 0, val parecida: Boolean = false, var duracionMs: Long = item.mediaMetadata.durationMs ?: C.TIME_UNSET) {
+    // `atras`: se agregó antes de la primera, para poder volver al álbum anterior
+    // `puesta`: la agregó la persona a la fila que sonaba; no se esconde (VentanaFila)
+    private class Elemento(var item: MediaItem, val lote: Int = 0, val parecida: Boolean = false, val atras: Boolean = false, var puesta: Boolean = false, var duracionMs: Long = item.mediaMetadata.durationMs ?: C.TIME_UNSET) {
         val uid = Any() // único por elemento (lo exige Media3)
         // Nepantla Red #6: la copia que se abrió de verdad, y si la del otro teléfono ya falló una vez
         var usada: android.net.Uri? = null
@@ -84,6 +86,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     }
 
     private val lista = mutableListOf<Elemento>()
+    // En mezclado e infinito, `lista` es solo lo que rodea a la que suena; lo demás espera aquí
+    private val ventana = VentanaFila<Elemento>()
     private var indice = 0
     private var playWhenReady = false
     private var preparado = false
@@ -100,6 +104,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // Continua, Bucle y ∞: la última de la fila para la que ya se pidió con qué seguir, y la última que se quedó sin nada
     private var continuacionPedida: Elemento? = null
     private var sinContinuacion: Elemento? = null
+    private var atrasPedida: Elemento? = null
     private var ordenBiblioteca: OrdenDeBiblioteca? = null
     private var lotes = 0
     // Aleatorio (0.14.0 #4a): Core baraja `lista` misma, porque el Timeline de SimpleBasePlayer
@@ -330,7 +335,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // cola que venían de ella la siguen (o dejan de venir de una playlist). Hilo principal.
     internal fun renombrarPlaylistEnCola(viejo: String, nuevo: String?) {
         var cambio = false
-        for (el in lista) {
+        for (el in ventana.completa(lista)) {
             if (el.item.playlistOrigen != viejo) continue
             el.item = conPlaylistOrigen(el.item, nuevo)
             cambio = true
@@ -364,6 +369,36 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val id = UrisCanciones.archivoDe(el.item.mediaId.toLongOrNull() ?: return)
         val uri = el.item.localConfiguration?.uri ?: return
         Sonoridad.pedirAnalisis(id, uri, el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM))
+    }
+
+    // BitPerfect encendido y esta canción se tuvo que convertir para el DAC: se dice una vez por canción
+    private var avisadaPorElDac = 0L
+    private fun avisarSiNoCabe() {
+        if (!AjustesAudio.bitPerfect || UsbDac.exclusivo == null || avisadaPorElDac == tokenActual) return
+        val c = RutaSalidaActual.cadena?.takeIf(::porElDac) ?: return
+        avisadaPorElDac = tokenActual
+        val texto = avisoPorElDac(c)
+        avisar(texto)
+        DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "DAC_NO_ACEPTA", texto, OrigenDiag.AUTOMATICO, pista = lista.getOrNull(indice)?.item?.mediaId)
+    }
+
+    // BitPerfect con «Seguir» apagado: la música se detiene en la que el DAC no acepta. Ni se salta ni se reintenta. true = era eso
+    private fun detenerSiNoCabe(e: org.json.JSONObject): Boolean {
+        val errores = e.optJSONArray("errores_pistas") ?: return false
+        val err = (0 until errores.length()).mapNotNull { errores.optJSONObject(it) }.lastOrNull { it.optString("codigo") == "DAC_NO_ACEPTA" } ?: return false
+        val token = err.optLong("token")
+        val el = tokens[token] ?: return false
+        sesionPropia = -1
+        siguientePedido = null
+        erroresAtendidos += token
+        lista.indexOf(el).takeIf { it >= 0 }?.let { if (it != indice) { indice = it; posicionMs = 0 } }
+        val texto = "${err.optString("mensaje")}. En BitPerfect se detiene aquí; para que siga, enciende «Seguir si el DAC no acepta una canción», en Sonido › Detalles técnicos"
+        DiagnosticoReproduccion.registrar("USB", NivelDiag.ADVERTENCIA, "DAC_NO_ACEPTA", texto, OrigenDiag.AUTOMATICO, pista = el.item.mediaId)
+        avisar(texto)
+        pausarInterno(Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        actualizarWakeLock()
+        invalidateState()
+        return true
     }
 
     private fun registrarPlan(plan: ReglaSalida.Plan) {
@@ -630,6 +665,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val nombreSalida = UsbDac.exclusivo ?: DetectorSalida.nombreEnCache()
         RutaSalidaActual.actualizar(e.optJSONObject("ruta_salida"), e.optJSONObject("ganancia"), nombreSalida, e.optJSONObject("cadena"))
         registrarDispositivo(nombreSalida)
+        avisarSiNoCabe()
         aprenderSalida(e)
         revisarGanancia(e.optJSONObject("ganancia"))
         revisarAdaptativo(e)
@@ -773,14 +809,30 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         alCambiarModo.forEach { it() }
     }
 
+    // Deja en la fila solo 8 por venir y 8 anteriores, o la devuelve entera si ya no va en mezclado ni infinito. true = cambió
+    private fun acomodarFila(): Boolean {
+        val antes = lista.size to indice
+        val primera = lista.firstOrNull(); val ultima = lista.lastOrNull()
+        val conVentana = aleatorio || sigueSinFin(infinita, modo) && ventana.completa(lista).any { it.parecida }
+        indice = if (conVentana) ventana.acomodar(lista, indice, bloqueadas, vuelve = repeticion == Player.REPEAT_MODE_ALL, seQueda = { it.puesta }, cuenta = { it !in fallidas })
+            else ventana.abrir(lista, indice)
+        return antes != lista.size to indice || primera !== lista.firstOrNull() || ultima !== lista.lastOrNull()
+    }
+
+    // Lo que cambia la fila entera la necesita entera. getState la vuelve a acomodar
+    private fun abrirFila() { indice = ventana.abrir(lista, indice) }
+
     private fun olvidarContinuacion() {
         continuacionPedida = null
         sinContinuacion = null
+        atrasPedida = null
         ordenBiblioteca = null
     }
 
     // Lo que se agregó solo y todavía no suena deja la fila al cambiar de modo
     private fun quitarContinuacionSobrante() {
+        abrirFila()
+        quitarAtrasSobrante()
         val actual = lista.getOrNull(indice) ?: return
         val sobran = lista.filterIndexed { i, e -> i > indice + bloqueadas && e.lote != 0 && e.lote != actual.lote }
         if (sobran.isEmpty()) return
@@ -789,13 +841,27 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         fallidas.removeAll(sobran.toSet())
     }
 
+    // Lo agregado antes de la primera, si no se ha vuelto a él. Sin esto, el aleatorio lo mezclaría con lo que sigue y
+    // «Repetir lista» lo tocaría
+    private fun quitarAtrasSobrante() {
+        val actual = lista.getOrNull(indice) ?: return
+        val sobran = lista.filterIndexed { i, e -> i < indice && e.atras && e.lote != actual.lote }
+        if (sobran.isEmpty()) return
+        atrasPedida = null
+        mezcla.alQuitar(sobran)
+        lista.removeAll(sobran.toSet())
+        fallidas.removeAll(sobran.toSet())
+        indice = lista.indexOf(actual).coerceAtLeast(0)
+    }
+
     // Las de un teléfono que se fue (Nepantla Red). La que suena se queda: puede estar ya descargada
     internal fun quitarDeLaFila(insistir: Boolean = true, cuales: (MediaItem) -> Boolean) {
         val actual = lista.getOrNull(indice) ?: return
         // Cuando deje de sonar, también se va (si no volvió antes)
         if (insistir && cuales(actual.item) && lista.size > 1) principal.postDelayed({ if (!liberado) quitarDeLaFila(cuales = cuales) }, 5_000)
-        val sobran = lista.filterIndexedTo(HashSet()) { i, e -> i != indice && cuales(e.item) }
+        val sobran = ventana.completa(lista).filterTo(HashSet()) { it !== actual && cuales(it.item) }
         if (sobran.isEmpty()) return
+        abrirFila()
         mezcla.alQuitar(sobran.toList())
         lista.removeAll(sobran)
         fallidas.removeAll(sobran)
@@ -809,7 +875,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private fun revisarContinuacion() {
         val ultimo = lista.lastOrNull() ?: return
         val origen = ultimo.item.origenFila
-        if (indice != lista.lastIndex || continuacionPedida === ultimo) return
+        // Entre parecidas no se espera a la última: siempre hay 8 por venir
+        val faltan = ultimo.parecida && ventana.ocultasDespues == 0 && lista.lastIndex - indice < CANCIONES_ALREDEDOR
+        if ((indice != lista.lastIndex && !faltan) || continuacionPedida === ultimo) return
         // Una vez con las parecidas se sigue con ellas, no con el álbum de la última
         val conBiblioteca = !ultimo.parecida && sigueConLaBiblioteca(modo, origen)
         val sinFin = sigueSinFin(infinita, modo)
@@ -817,9 +885,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         continuacionPedida = ultimo
         val conModo = modo
         val album = ultimo.item.mediaMetadata.extras?.getString(EXTRA_ALBUM)
-        val enLaFila = lista.filter { it.item.origenFila == OrigenFila.CANCIONES }.mapNotNullTo(HashSet()) { it.item.mediaId.toLongOrNull() }
+        val enLaFila = ventana.completa(lista).filter { it.item.origenFila == OrigenFila.CANCIONES }.mapNotNullTo(HashSet()) { it.item.mediaId.toLongOrNull() }
         val id = ultimo.item.mediaId.toLongOrNull()
-        val fila = lista.mapNotNull { it.item.mediaId.toLongOrNull() }
+        val fila = ventana.completa(lista).mapNotNull { it.item.mediaId.toLongOrNull() }
         val conocido = ordenBiblioteca
         ContinuacionCola.enSuHilo {
             val orden = if (conBiblioteca) conocido ?: ContinuacionCola.leerOrden(context) else conocido
@@ -828,7 +896,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             val items = sigue.map { mediaItemDe(it, ORIGEN_CANCIONES.takeIf { origen == OrigenFila.CANCIONES }) } + parecidas.map { mediaItemDe(it) }
             principal.post {
                 // La fila o el modo cambiaron mientras tanto
-                if (liberado || continuacionPedida !== ultimo || lista.lastOrNull() !== ultimo) return@post
+                if (liberado || continuacionPedida !== ultimo) return@post
+                // Se escondió al regresar: se vuelve a pedir cuando toque
+                if (lista.lastOrNull() !== ultimo) { continuacionPedida = null; return@post }
                 ordenBiblioteca = orden
                 if (items.isEmpty()) sinContinuacion = ultimo
                 else {
@@ -840,6 +910,39 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                     DiagnosticoReproduccion.registrar("COLA", NivelDiag.INFO, "FILA_CONTINUADA",
                         "${if (sigue.isEmpty()) "∞" else conModo.titulo}: se agregaron ${nuevos.size} canciones", OrigenDiag.AUTOMATICO)
                 }
+                invalidateState()
+                alCambiarCola()
+            }
+        }
+    }
+
+    // Continua y Bucle, con la primera de la fila sonando: el álbum anterior se agrega antes. Sin nada atrás, «anterior» no
+    // hacía nada, ni en la app ni en la notificación
+    private fun revisarAtras() {
+        val primero = lista.firstOrNull() ?: return
+        val origen = primero.item.origenFila
+        if (indice != 0 || ventana.ocultasAntes > 0 || atrasPedida === primero || primero.parecida || !sigueConLaBiblioteca(modo, origen)) return
+        atrasPedida = primero
+        val conModo = modo
+        val album = primero.item.mediaMetadata.extras?.getString(EXTRA_ALBUM)
+        val enLaFila = ventana.completa(lista).filter { it.item.origenFila == OrigenFila.CANCIONES }.mapNotNullTo(HashSet()) { it.item.mediaId.toLongOrNull() }
+        val conocido = ordenBiblioteca
+        ContinuacionCola.enSuHilo {
+            val orden = conocido ?: ContinuacionCola.leerOrden(context)
+            val items = continuacionHaciaAtras(conModo, origen, album, enLaFila, orden).map { mediaItemDe(it, ORIGEN_CANCIONES.takeIf { origen == OrigenFila.CANCIONES }) }
+            principal.post {
+                // La fila o el modo cambiaron mientras tanto
+                if (liberado || atrasPedida !== primero) return@post
+                if (lista.firstOrNull() !== primero || ventana.ocultasAntes > 0) { atrasPedida = null; return@post }
+                if (ordenBiblioteca == null) ordenBiblioteca = orden
+                if (items.isEmpty()) return@post
+                val lote = ++lotes
+                val nuevos = items.map { Elemento(it, lote, atras = true) }.let { if (aleatorio) it.shuffled() else it }
+                lista.addAll(0, nuevos)
+                indice += nuevos.size
+                mezcla.alAgregar(lista, 0, nuevos)
+                DiagnosticoReproduccion.registrar("COLA", NivelDiag.INFO, "FILA_CONTINUADA_ATRAS",
+                    "${conModo.titulo}: se agregaron ${nuevos.size} canciones antes de la primera", OrigenDiag.AUTOMATICO)
                 invalidateState()
                 alCambiarCola()
             }
@@ -872,7 +975,10 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // Pide al motor la pista que sigue (o cancela la pedida si la cola cambió)
     private fun revisarSiguiente() {
         if (sesionPropia < 0 || terminado || !preparado || lista.isEmpty() || saltoPendiente != 0L) return
+        // Una que falló deja su lugar a otra
+        if (acomodarFila()) invalidateState()
         revisarContinuacion()
+        revisarAtras()
         // Con «Una y parar», o si el temporizador acaba con esta, no se prepara ninguna: el motor termina con ella
         val esperado = if (modo == ModoRepeticion.UNA_Y_PARAR || terminaConElTemporizador()) null else siguienteSinFallar()?.let { lista[it] }?.takeUnless(::cambiaElTempo)
         val pedido = siguientePedido
@@ -1167,6 +1273,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // El DAC ya no estaba: no es culpa de la canción, y la siguiente fallaría igual
         if (UsbDac.siSePerdio()) { sesionPropia = -1; siguientePedido = null; return }
         DiagnosticoReproduccion.resumenSesionNepantla(e, "ERROR")
+        if (detenerSiNoCabe(e)) return
         val el = tokens[tokenActual] ?: lista.getOrNull(indice)
         val errores = e.optJSONArray("errores_pistas")
         val err = (0 until (errores?.length() ?: 0)).mapNotNull { errores?.optJSONObject(it) }
@@ -1499,7 +1606,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         motivoPlayWhenReady = motivo
         playWhenReady = false
         // Sin audífonos ni DAC, lo que faltara del fundido saldría por la bocina
-        MotorNepantla.pausar(true, deGolpe = motivo == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+        MotorNepantla.pausar(true, deGolpe = motivo == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY,
+            breve = motivo == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
         // Pérdida transitoria: el foco se conserva para que llegue el GAIN. Cualquier otra pausa
         // del sistema (permanente, audífonos) lo abandona.
         if (pausaPorFoco.abandonaAlPausar()) abandonarFoco()
@@ -1519,6 +1627,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     internal fun alCambiarUsb() {
         if (liberado) return
         AjustesAudio.aplicarCrossfeed()
+        // Cada modo tiene su tope. Al salir, el extra también se quita
+        UsbDac.fijarVolumen(UsbDac.volumen)
+        AjustesAudio.aplicarEfectos()
         reaplicarConfiguracion("USB_EXCLUSIVO")
         invalidateState()
     }
@@ -1590,7 +1701,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // Todo lo que va en getState, menos la fila y la posición
     private fun restoDeAhora(estado: Int): List<Any?> =
-        listOf(AjustesAudio.bitPerfect, indice, playWhenReady, pausaPorFoco.activa, motivoPlayWhenReady, estado, modo, aleatorio, AjustesAudio.tempo, UsbDac.exclusivo, UsbDac.volumen)
+        listOf(AjustesAudio.bitPerfect, indice, playWhenReady, pausaPorFoco.activa, motivoPlayWhenReady, estado, modo, aleatorio, AjustesAudio.tempo, UsbDac.exclusivo, UsbDac.volumen, UsbDac.pasosMaximos())
 
     // 0 = no avanza. Recién saltada con crossfade, tampoco hasta que se oye
     private fun avanceDeAhora(estado: Int) =
@@ -1600,6 +1711,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     override fun getState(): State {
         candado.revisar(lista, indice)
+        acomodarFila()
         val usb = UsbDac.exclusivo != null
         val comandos = Player.Commands.Builder().addAll(*comandosDelReproductor(AjustesAudio.bitPerfect))
             .apply { if (usb) addAll(Player.COMMAND_GET_DEVICE_VOLUME, Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS, Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS) }.build()
@@ -1622,7 +1734,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             .setPlayWhenReady(playWhenReady || pausaPorFoco.activa, if (pausaPorFoco.activa) Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST else motivoPlayWhenReady)
             .setPlaybackSuppressionReason(if (pausaPorFoco.activa) Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS else Player.PLAYBACK_SUPPRESSION_REASON_NONE)
             // En USB exclusivo Android ya no pone el volumen: así sus teclas y la barra mueven el del DAC
-            .setDeviceInfo(if (usb) DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(PASOS_VOLUMEN).build() else DeviceInfo.UNKNOWN)
+            .setDeviceInfo(if (usb) DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(UsbDac.pasosMaximos()).build() else DeviceInfo.UNKNOWN)
             .setDeviceVolume(if (usb) UsbDac.volumen else 0)
             .setPlaybackState(estado)
             .setRepeatMode(modo.media3)
@@ -1638,6 +1750,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // Filas para guardar: ids en el orden en que suena (URI solo en las propias) y, con aleatorio,
     // el lugar de cada una en el orden original. Hilo principal.
     internal fun filasCola(): List<FilaCola> {
+        val lista = ventana.completa(lista)
         val ordenOriginal = mezcla.ordenOriginal()?.let { original ->
             val lugar = java.util.IdentityHashMap<Elemento, Int>()
             lista.forEachIndexed { i, e -> lugar[e] = i }
@@ -1654,7 +1767,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // Estado para guardar (índice, id de la actual, posición, repetir, aleatorio). Hilo principal.
     internal fun estadoCola(): EstadoCola = EstadoCola(
         version = VERSION_COLA_GUARDADA,
-        indice = indice,
+        indice = indice + ventana.ocultasAntes,
         mediaIdActual = lista.getOrNull(indice)?.item?.mediaId?.toLongOrNull(),
         posicionMs = if (lista.isEmpty()) 0L else currentPosition.coerceAtLeast(0),
         repeticion = modo.codigo,
@@ -1675,6 +1788,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         infinita = r.infinita
         mezcla.restaurar(lista, r.ordenOriginal?.mapNotNull { elementos.getOrNull(it) })
         candado.cerrar(lista, indice, r.bloqueadas)
+        acomodarFila()
         aplicarSonidoDeLista()
         terminado = false
         invalidateState()
@@ -1710,6 +1824,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             olvidarContinuacion()
             val fijas = candado.bloqueadas(lista, indice)
             lista.clear()
+            ventana.olvidar()
             lista.addAll(mediaItems.map { Elemento(it) })
             indice = if (startIndex == C.INDEX_UNSET) 0 else startIndex.coerceIn(0, (lista.size - 1).coerceAtLeast(0))
             // Las bloqueadas siguen a la que se tocó
@@ -1724,7 +1839,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     }
 
     override fun handleAddMediaItems(index: Int, mediaItems: MutableList<MediaItem>): ListenableFuture<*> {
-        val nuevos = mediaItems.map { Elemento(it) }
+        val nuevos = mediaItems.map { Elemento(it, puesta = true) }
         val en = candado.lugarPara(lista, indice, index)
         lista.addAll(en, nuevos)
         if (en <= indice && lista.size > nuevos.size) indice += nuevos.size
@@ -1754,7 +1869,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (!todas && fromIndex <= indice + bloqueadas && toIndex > indice + 1 && bloqueadas > 0) return Futures.immediateVoidFuture()
         val actual = lista.getOrNull(indice)
         val quitaActual = indice in fromIndex until toIndex
-        mezcla.alQuitar(lista.subList(fromIndex, toIndex).toList())
+        mezcla.alQuitar(if (todas) ventana.completa(lista) else lista.subList(fromIndex, toIndex).toList())
+        if (todas) ventana.olvidar()
         repeat(toIndex - fromIndex) { lista.removeAt(fromIndex) }
         if (lista.isEmpty()) {
             cerrarSesion("COLA_VACIA"); indice = 0
@@ -1780,6 +1896,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         return MedidorHiloPrincipal.medir("reproducir_pausar") {
             if (!playWhenReady && (this.playWhenReady || pausaPorFoco.activa)) anotarParada("Pausa pedida desde ${PlaybackService.quienPide() ?: "la app"}")
+            val sonaba = this.playWhenReady
             this.playWhenReady = playWhenReady
             motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
             reconexion.ordenDelUsuario()
@@ -1800,6 +1917,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             } else {
                 // Con la radio puesta, la sesión es suya
                 if (!RadioNucleo.usaElMotor) MotorNepantla.pausar(true)
+                if (sonaba && UsbDac.tardaEnSoltarse()) avisar(ESPERA_AL_PAUSAR)
                 abandonarFoco() // pausa del usuario: ya no se necesita el foco
             }
             actualizarWakeLock()
@@ -1844,6 +1962,10 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> {
         // Encender baraja la cola (la actual primero); apagar vuelve al orden original. La canción
         // que suena es el mismo elemento: no se reinicia, solo cambia la siguiente.
+        abrirFila()
+        quitarAtrasSobrante()
+        // Quedan en cualquier lugar: esperar a la última puesta por la persona mostraría la fila casi entera
+        lista.forEach { it.puesta = false }
         indice = if (shuffleModeEnabled) mezcla.activar(lista, indice, bloqueadas) else mezcla.desactivar(lista, indice, bloqueadas)
         alCambiarCola()
         return Futures.immediateVoidFuture()

@@ -101,12 +101,17 @@ object ReglaSalida {
         // 0.34.6: por AudioTrack en vez de AAudio
         val audioTrack: Boolean = false,
         // 0.35.0 (USB exclusivo): las que acepta el DAC. Core escoge la de cada canción
-        val frecuenciasDac: List<Int> = emptyList()
+        val frecuenciasDac: List<Int> = emptyList(),
+        // 0.44.0 (BitPerfect): todo lo que acepta, en (bits, Hz). Vacío = BitperfectXMixed
+        val modosDac: List<Pair<Int, Int>> = emptyList(),
+        // BitPerfect: una canción que el DAC no acepta no suena, y se dice
+        val detenerSiNoCabe: Boolean = false
     ) {
         // ¿Misma salida? (el nombre y el motivo son solo informativos: no obligan a reabrir)
         fun mismaSalidaQue(o: Plan?) = o != null && mezcladorHz == o.mezcladorHz && dispositivoId == o.dispositivoId &&
             bits16 == o.bits16 && bits24 == o.bits24 && flotante == o.flotante && frecuenciaFija == o.frecuenciaFija &&
-            frecuenciaPista == o.frecuenciaPista && bitsPista == o.bitsPista && audioTrack == o.audioTrack && frecuenciasDac == o.frecuenciasDac
+            frecuenciaPista == o.frecuenciaPista && bitsPista == o.bitsPista && audioTrack == o.audioTrack && frecuenciasDac == o.frecuenciasDac &&
+            modosDac == o.modosDac && detenerSiNoCabe == o.detenerSiNoCabe
 
         // Formato en que Core entrega (texto para el diagnóstico y la interfaz)
         val formato: String get() = when {
@@ -129,6 +134,8 @@ object ReglaSalida {
             if (bitsPista) put("bits_pista", true)
             if (audioTrack) put("audiotrack", true)
             if (frecuenciasDac.isNotEmpty()) put("frecuencias_dac", org.json.JSONArray(frecuenciasDac))
+            if (modosDac.isNotEmpty()) put("modos_dac", org.json.JSONArray(modosDac.map { org.json.JSONArray(listOf(it.first, it.second)) }))
+            if (detenerSiNoCabe) put("detener_si_no_cabe", true)
         }.toString()
     }
 

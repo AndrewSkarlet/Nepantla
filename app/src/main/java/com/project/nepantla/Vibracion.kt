@@ -15,7 +15,7 @@ import androidx.compose.runtime.setValue
 // ---------- Vibrar con la música ----------
 //
 // Pedido de Andrew, 26 de diciembre de 2026. Core encuentra los golpes en una copia de lo que va a sonar y dice cuándo se
-// oyen (motor/src/vibracion.rs); aquí se vibra. Nada de esto toca el sonido, así que también vale con bit perfect.
+// oyen (motor/src/vibracion.rs); aquí se vibra. Nada de esto toca el sonido, así que también vale con BitPerfect.
 //
 // Apagado no hay hilo ni análisis. Encendido, el hilo vive solo mientras suena algo en este teléfono.
 

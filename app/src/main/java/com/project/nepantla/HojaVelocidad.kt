@@ -74,7 +74,7 @@ fun HojaVelocidadTono(idCancion: Long?, onCerrar: () -> Unit) {
         val bloqueado = AjustesAudio.bitPerfect
         if (bloqueado) {
             Text(
-                "Con bit perfect encendido la música sale sin tocar: no se aplican ni la velocidad ni el tono.",
+                "Con BitPerfect encendido la música sale sin tocar: no se aplican ni la velocidad ni el tono.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier

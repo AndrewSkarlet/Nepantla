@@ -449,7 +449,8 @@ fn convertir(s: &Sesion, p: &mut PistaConfigurada, m: &[f64], canales: usize, rg
 pub(super) fn misma_salida(s: &Sesion, a: &Abierto, frecuencia: u32, formato: i32) -> bool {
     let mezclador = match s.mezclador_sesion.load(Relaxed) { 0 => None, m => Some(m) };
     let f = a.info.frecuencia.unwrap_or(0);
-    ruta_prevista(s, f, mezclador).map_or(f, |(d, _)| d) == frecuencia && formato_para_pista(s, a.info.formato_muestra.as_deref()) == formato
+    let destino = ruta_prevista(s, f, mezclador).map_or(f, |(d, _)| d);
+    destino == frecuencia && formato_para_pista(s, a.info.formato_muestra.as_deref(), f, destino) == formato
 }
 
 /// Los frames de salida que dura una pista (None = el archivo no lo dice)
@@ -828,7 +829,8 @@ fn rehacer_desde(s: &Sesion, voces: &[Voz], n: u64, nivelador: &mut Nivelador, o
     }
     if desde < n {
         let o = s.oido();
-        oidos.reiniciar(o);
+        // Vacía: enseguida vuelve a oír lo mismo
+        oidos.reiniciar(o, false);
         // La reverberación tiene que oír más. Con tope, porque se hace antes de que toque sonar
         let fs = s.frecuencia_salida.load(Relaxed);
         let calentar = (fs * CALENTAR_LIMITADOR_MS / 1000).max((fs * Efectos::calentar_ms(o.efectos) / 1000).min(CALENTAR_MAX_FRAMES));

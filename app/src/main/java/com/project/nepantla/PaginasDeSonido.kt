@@ -130,9 +130,39 @@ internal fun PaginaTecnica() {
         "bits" -> HojaConTitulo("Bits del motor", onCerrar = { abierta = null }, completa = true) { BitsDelMotor(perfil, salida.formato); Listo { abierta = null } }
         "frecuencia" -> HojaConTitulo("Frecuencia de muestreo", onCerrar = { abierta = null }, completa = true) { FrecuenciaDelMotor(); Listo { abierta = null } }
         "remuestreador" -> HojaConTitulo("Remuestreador", "Ajusta la frecuencia a la de tu salida", onCerrar = { abierta = null }, completa = true) { Remuestreador(avanzado); Listo { abierta = null } }
+        "xmixed" -> HojaConTitulo("Salida de BitperfectXMixed", onCerrar = { abierta = null }) { FrecuenciaDeXMixed(); Listo { abierta = null } }
         "salida" -> HojaConTitulo("Salida de Android", onCerrar = { abierta = null }) { SalidaDelMotor(); Listo { abierta = null } }
     }
     if (avanzado) { FilasDelMotor(); MargenAntesDeSaturar() }
+    SeccionDeFilas("Directo al DAC USB") {
+        fila("tope-volumen") {
+            val conDac = UsbDac.exclusivo != null
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                if (sinVolumenDeSobra(conDac, AjustesAudio.bitPerfect, UsbDac.maximoDb)) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Volumen máximo", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    ValorEnPastilla("100")
+                } else ControlDeSonido("Volumen máximo", "${AjustesAudio.topeVolumen}", AjustesAudio.topeVolumen.toFloat(), TOPE_DE_FABRICA.toFloat()..TOPE_MAXIMO.toFloat(), pasos = (TOPE_MAXIMO - TOPE_DE_FABRICA) / PUNTOS_POR_PASO - 1) {
+                    AjustesAudio.cambiarTopeVolumen(Math.round(it))
+                }
+                Text(ayudaDelTope(conDac, AjustesAudio.bitPerfect, UsbDac.maximoDb), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        fila("seguir-si-no-cabe") {
+            FilaInterruptor(
+                "Seguir si el DAC no acepta una canción", "En BitPerfect, si no tiene su frecuencia o sus bits, solo esa canción pasa a BitperfectXMixed y la app te avisa. Apagado, la música se detiene ahí",
+                AjustesAudio.seguirSiNoCabe, icono = R.drawable.ic_usb
+            ) { AjustesAudio.cambiarSeguirSiNoCabe(it) }
+        }
+        fila("soltar-al-pausar") {
+            FilaInterruptor(
+                "Soltar el DAC al pausar", "En pausa, otras apps suenan por él. Si acaban de sonar, al volver Nepantla espera unos segundos a que Android termine. Apagado, el DAC se queda con Nepantla, la música vuelve enseguida y los sonidos del teléfono no la cortan",
+                AjustesAudio.soltarAlPausar, icono = R.drawable.ic_usb
+            ) { AjustesAudio.cambiarSoltarAlPausar(it) }
+        }
+        fila("frecuencia-xmixed") {
+            FilaAjuste("Salida de BitperfectXMixed", onClick = { abierta = "xmixed" }) { ValorYFlecha(AjustesAudio.frecuenciaXMixed?.let(::textoKhz) ?: "La de cada canción") }
+        }
+    }
     SeccionDeFilas("Al abrir Nepantla") {
         fila("recordar-directo") {
             FilaInterruptor(
@@ -324,6 +354,25 @@ private fun FrecuenciaDelMotor() {
 }
 
 @Composable
+private fun FrecuenciaDeXMixed() {
+    val fija = AjustesAudio.frecuenciaXMixed
+    val delDac = UsbDac.frecuencias()
+    // Sin el DAC tomado no se sabe cuáles tiene: las de siempre. La elegida se queda aunque este DAC no la tenga
+    val opciones = listOf<Int?>(null) + (delDac.ifEmpty { FRECUENCIAS_DAC_COMUNES } + listOfNotNull(fija)).distinct().sorted()
+    ParteDeHoja(
+        null,
+        when {
+            fija == null -> "Cada canción sale a la suya, si el DAC la tiene."
+            delDac.isNotEmpty() && fija !in delDac -> "Tu DAC no tiene ${textoKhz(fija)}: cada canción sale a la suya."
+            else -> "Nepantla convierte todas a ${textoKhz(fija)}. Así no hay cortes al cambiar de frecuencia."
+        } + " Los bits son siempre los más que acepte el DAC" + (UsbDac.resumenFormato()?.let { ": el tuyo, ${it.substringBefore(",")}." } ?: ".")
+    ) {
+        GrupoOpciones(opciones.map { Opcion(it?.let(::textoKhz) ?: "La de cada canción") }, opciones.indexOf(fija)) { AjustesAudio.cambiarFrecuenciaXMixed(opciones[it]) }
+    }
+}
+private val FRECUENCIAS_DAC_COMUNES = listOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000)
+
+@Composable
 private fun SalidaDelMotor() = ParteDeHoja(null, AjustesAudio.backendSalida.detalle) {
     GrupoOpciones(BackendSalida.entries.map { Opcion(it.titulo, it.disponible) }, AjustesAudio.backendSalida.ordinal) {
         BackendSalida.entries.getOrNull(it)?.let(AjustesAudio::cambiarBackendSalida)
@@ -340,7 +389,7 @@ private fun CambioDeCancion() {
     NotaDeSeccion(
         when {
             segundos == 0 -> "Pasa a la siguiente sin silencios."
-            AjustesAudio.bitPerfect -> "No se mezclan mientras esté encendido bit perfect."
+            AjustesAudio.bitPerfect -> "No se mezclan mientras esté encendido BitPerfect."
             else -> "El final de una canción se mezcla con el inicio de la otra."
         } + avisoDeLista(AjustesAudio.sonidoDeLista.crossfadeS != null)
     )
@@ -382,7 +431,7 @@ internal fun DuracionDeMezcla(
 private fun avisoDeLista(tieneSuyo: Boolean): String =
     AjustesAudio.listaQueSuena?.takeIf { tieneSuyo && !AjustesAudio.bitPerfect }?.let { " Ahora suena la lista «${tituloDeLista(it)}», que usa el suyo." }.orEmpty()
 
-private const val SIN_VOLUMEN_PAREJO = "No se usa mientras esté encendido bit perfect."
+private const val SIN_VOLUMEN_PAREJO = "No se usa mientras esté encendido BitPerfect."
 
 @Composable
 private fun VolumenParejo() = TarjetaFuncion(

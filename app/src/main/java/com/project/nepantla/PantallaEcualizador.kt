@@ -222,7 +222,7 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
             val manda by produceState<EqDePista?>(null, pista, guardados, salida) { value = pista?.let { p -> AlmacenEq.enHilo { AlmacenEq.eqSinPrueba(context, p) } } }
             notaDeNivel(destino, manda)?.let { Nota(it) }
-            if (AjustesAudio.bitPerfect) Nota("Con bit perfect encendido el ecualizador no suena. Lo que cambies se guarda para cuando lo apagues.", color = MaterialTheme.colorScheme.error)
+            if (AjustesAudio.bitPerfect) Nota("Con BitPerfect encendido el ecualizador no suena. Lo que cambies se guarda para cuando lo apagues.", color = MaterialTheme.colorScheme.error)
             if (!perfil.activo) Nota("Está apagado: enciéndelo arriba para ajustarlo.")
             error?.let { Nota(it, color = MaterialTheme.colorScheme.error) }
         }

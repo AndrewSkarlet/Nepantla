@@ -181,7 +181,7 @@ pub fn leer(bytes: &[u8]) -> Result<Dac, String> {
         resto = &resto[largo..];
         match d[1] {
             2 => {
-                // Solo la primera: es la que Android activa
+                // Solo la primera: es la que Android suele activar. La otra, en `basica`
                 configuraciones += 1;
                 if configuraciones > 1 { break; }
                 configuracion = d.get(5).copied().unwrap_or(1);
@@ -211,8 +211,48 @@ pub fn leer(bytes: &[u8]) -> Result<Dac, String> {
     }
     let clase = clase.ok_or("No tiene audio")?;
     let graba = alternos.iter().any(|a| a.extremos.iter().any(|(e, uso)| e.direccion & 0x80 != 0 && *uso != 1 && a.extremos.iter().all(|(o, _)| o.direccion & 0x80 != 0)));
-    let salidas = alternos.into_iter().filter_map(|a| salida(a, &mapa, clase)).collect();
+    // Los de USB Audio 3 son otros, y leídos como los del 1 dirían cualquier cosa
+    let salidas = if clase == Clase::Uac3 { Vec::new() } else { alternos.into_iter().filter_map(|a| salida(a, &mapa, clase)).collect() };
     Ok(Dac { fabricante, producto, usb, clase, configuracion, interfaz_control, salidas, graba, selectores: mapa.selectores })
+}
+
+/// Un DAC puede traer varias configuraciones, y Android elegir otra que la primera. Solo se sabe usar la «básica» de USB Audio 3 (BADD): no describe sus
+/// formatos porque la norma los fija, siempre a 48 kHz, y los bits salen del tamaño del paquete. None = es otra cosa.
+/// Medido con unos EarPods en un Motorola: 8000 paquetes sin error así, tomando solo la salida (Sonda, 30 dic 2026)
+pub fn basica(bytes: &[u8], cual: u8) -> Option<Dac> {
+    let (usb, fabricante, producto) = (u16_en(bytes, 2)?, u16_en(bytes, 8)?, u16_en(bytes, 10)?);
+    let mut resto = bytes.get(bytes[0] as usize..)?;
+    let (mut esta, mut perfil, mut control, mut audio, mut graba) = (false, false, None, None, false);
+    let mut salidas = Vec::new();
+    while resto.len() >= 2 {
+        let largo = resto[0] as usize;
+        if largo < 2 || largo > resto.len() { break; }
+        let d = &resto[..largo];
+        resto = &resto[largo..];
+        if d[1] == 2 { esta = d.get(5) == Some(&cual); continue; }
+        if !esta { continue; }
+        match d[1] {
+            // El grupo de interfaces dice el perfil: audífonos, bocina, diadema…
+            11 if largo >= 8 && d[4] == 1 => perfil = (0x20..=0x26).contains(&d[5]) && d[6] == 0x30,
+            4 if largo >= 9 => {
+                audio = (d[5] == 1 && d[6] == 2 && d[7] == 0x30).then_some((d[2], d[3]));
+                if (d[5], d[6], d[7]) == (1, 1, 0x30) { control = Some(d[2]); }
+            }
+            5 if largo >= 7 && d[3] & 3 == 1 => {
+                let Some((interfaz, alterno)) = audio else { continue };
+                if d[2] & 0x80 != 0 { graba |= d[3] >> 4 & 3 != 1; continue; }
+                let max_bytes = u16_en(d, 4)? as u32 & 0x7FF;
+                let sincronia = match d[3] >> 2 & 3 { 1 => Sincronia::Asincrono, 2 => Sincronia::Adaptativo, 3 => Sincronia::Sincrono, _ => Sincronia::Ninguna };
+                // 48 muestras estéreo por milisegundo; el que lleva su propio ritmo deja sitio para una más
+                let bytes_por_muestra = match max_bytes { 192 | 196 => 2, 288 | 294 => 3, _ => continue };
+                salidas.push(Salida { interfaz, alterno, canales: 2, bits: bytes_por_muestra * 8, bytes_por_muestra, formato: Formato::Pcm, frecuencias: Frecuencias::Lista(vec![48_000]),
+                    extremo: Extremo { direccion: d[2], sincronia, max_bytes, intervalo: d[6] }, retorno: None, volumen: Vec::new() });
+            }
+            _ => {}
+        }
+    }
+    let interfaz_control = control.filter(|_| perfil && !salidas.is_empty())?;
+    Some(Dac { fabricante, producto, usb, clase: Clase::Uac3, configuracion: cual, interfaz_control, salidas, graba, selectores: BTreeMap::new() })
 }
 
 /// AS_GENERAL (1) y FORMAT_TYPE (2) de una interfaz de audio
@@ -250,9 +290,9 @@ fn salida(a: Alterno, mapa: &Mapa, clase: Clase) -> Option<Salida> {
 /// Las que se le buscan a cada DAC: las de la música que hay. Lo de otra frecuencia lo convierte Core
 pub const FRECUENCIAS: [u32; 10] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000, 705_600, 768_000];
 
-/// Una frecuencia del DAC, y por cuál de sus salidas (su lugar en `Dac::salidas`)
+/// Una frecuencia del DAC, en cuántos bits, y por cuál de sus salidas (su lugar en `Dac::salidas`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct Modo { pub hz: u32, pub salida: usize }
+pub struct Modo { pub hz: u32, pub bits: u8, pub salida: usize }
 
 /// 16, 24 o 32: los bits en que Core le entrega la música a esa salida. None = no se sabe mandar así
 pub fn entrega(s: &Salida) -> Option<u8> {
@@ -273,15 +313,28 @@ fn acepta(s: &Salida, c: Option<&Consulta>, hz: u32) -> Option<bool> {
 /// Las frecuencias que se le pueden mandar, de menor a mayor, y en cuántos bits. Todas con los mismos bits y el mismo volumen: así, al cambiar de
 /// canción solo cambia la frecuencia. Ganan los bits con más frecuencias y, si empatan, los mayores; 16, solo si no hay más
 pub fn modos(d: &Dac, c: Option<&Consulta>) -> (u8, Vec<Modo>) {
-    if d.clase == Clase::Uac3 { return (0, Vec::new()); }
     let de = |bits: u8| -> Vec<Modo> {
         let Some(primera) = d.salidas.iter().find(|s| entrega(s) == Some(bits) && FRECUENCIAS.iter().any(|f| acepta(s, c, *f) == Some(true))) else { return Vec::new() };
         FRECUENCIAS.iter().filter_map(|&hz| {
-            d.salidas.iter().position(|s| entrega(s) == Some(bits) && s.interfaz == primera.interfaz && s.volumen == primera.volumen && acepta(s, c, hz) == Some(true)).map(|salida| Modo { hz, salida })
+            d.salidas.iter().position(|s| entrega(s) == Some(bits) && s.interfaz == primera.interfaz && s.volumen == primera.volumen && acepta(s, c, hz) == Some(true)).map(|salida| Modo { hz, bits, salida })
         }).collect()
     };
     let (de_24, de_32) = (de(24), de(32));
     if de_32.len() >= de_24.len() && !de_32.is_empty() { (32, de_32) } else if !de_24.is_empty() { (24, de_24) } else { (16, de(16)) }
+}
+
+/// Todas las formas de mandarle música, en 16, 24 y 32 bits: para BitPerfect, que le da a cada canción los suyos. Por la misma interfaz y con el mismo
+/// volumen que las de `modos`, que van primero
+pub fn todos_los_modos(d: &Dac, c: Option<&Consulta>) -> (u8, Vec<Modo>) {
+    let (bits, mut todos) = modos(d, c);
+    let Some(primera) = todos.first().and_then(|m| d.salidas.get(m.salida)) else { return (bits, todos) };
+    for otros in [16, 24, 32].into_iter().filter(|b| *b != bits) {
+        todos.extend(FRECUENCIAS.iter().filter_map(|&hz| {
+            d.salidas.iter().position(|s| entrega(s) == Some(otros) && s.interfaz == primera.interfaz && s.volumen == primera.volumen && acepta(s, c, hz) == Some(true))
+                .map(|salida| Modo { hz, bits: otros, salida })
+        }));
+    }
+    (bits, todos)
 }
 
 /// ¿Sirve para el modo exclusivo? Si no, por qué

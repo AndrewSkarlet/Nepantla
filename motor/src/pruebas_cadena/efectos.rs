@@ -8,7 +8,7 @@ fn con(s: Arc<Sesion>, a: Ajuste) -> Arc<Sesion> {
     s
 }
 
-fn todo() -> Ajuste { Ajuste { balance: 40, mono: false, compresor: Compresor::Medio, ancho: 60, sala: Sala::Sala, reverberacion: 40 } }
+fn todo() -> Ajuste { Ajuste { balance: 40, mono: false, compresor: Compresor::Medio, ancho: 60, sala: Sala::Sala, reverberacion: 40, extra: 60 } }
 
 fn tono(frames: u32, hz: f64) -> Vec<u8> {
     let mut v = wav(48_000, frames, 0, None);
@@ -138,6 +138,28 @@ fn a_medio_fundido_y_de_golpe() {
     pausar(&s, true);
     std::thread::sleep(Duration::from_millis(60));
     assert!(consumidos(&reg) <= antes + 960, "como mucho, el callback que ya iba");
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    h.join().unwrap();
+}
+
+/// Entra una llamada con el fundido en «Largo»: se calla en 30 ms y sin chasquido. Al volver, entra poco a poco como siempre
+#[test]
+fn una_llamada_no_espera_al_fundido_largo() {
+    let s = sin_remuestreo();
+    s.fijar_fundido_pausa(800);
+    let (reg, h) = arrancar(&s, fuente(1, tono(480_000, 100.0), "wav"), Some(48_000));
+    esperar(|| s.compartido.posicion_frames.load(Relaxed) > 24_000, "que suene");
+    let antes = consumidos(&reg);
+    s.compartido.pausa_breve.store(true, Relaxed);
+    pausar(&s, true);
+    std::thread::sleep(Duration::from_millis(150));
+    let callo = consumidos(&reg);
+    assert!(callo <= antes + 1_440 + 1_920, "{} frames después de la pausa", callo - antes);
+    s.compartido.pausa_breve.store(false, Relaxed);
+    pausar(&s, false);
+    esperar(|| consumidos(&reg) > callo + 60_000, "a su volumen");
+    assert!(mayor_salto(&reg.lock().unwrap()[0].consumido) < 0.02, "sin chasquidos: {}", mayor_salto(&reg.lock().unwrap()[0].consumido));
     s.parar.store(true, Relaxed);
     s.despertar();
     h.join().unwrap();

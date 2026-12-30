@@ -252,12 +252,31 @@ object AjustesAudio {
         private set
     var crossfadeRespetaAlbumes by mutableStateOf(true)
         private set
-    // ----- Bit perfect (BitPerfect.kt) -----
+    // ----- BitPerfect (BitPerfect.kt) -----
     // Encendido, nada cambia las muestras: ni ecualizador, ni volumen parejo, ni crossfade, crossfeed, efectos, velocidad o tono. Los ajustes
     // no se tocan, solo no rigen: al apagarlo vuelven como estaban. Empieza apagado, salvo con `recordarDirecto`
     var bitPerfect by mutableStateOf(false)
         private set
-    // Volver al abrir a Bit perfect o BitperfectXMixed (pedido por Andrew, 26 dic 2026). Apagado de fábrica
+    // Una canción que el DAC no acepta sigue sonando, convertida (Andrew, 29 dic 2026: así de fábrica). Apagado, se detiene y lo dice
+    var seguirSiNoCabe by mutableStateOf(true)
+        private set
+    fun cambiarSeguirSiNoCabe(valor: Boolean) {
+        if (valor == seguirSiNoCabe) return
+        seguirSiNoCabe = valor
+        prefs?.edit()?.putBoolean(CLAVE_SEGUIR_SI_NO_CABE, valor)?.apply()
+        UsbDac.alCambiarAjuste(deBitPerfect = true)
+    }
+    // BitperfectXMixed: todas las canciones a la misma frecuencia. null = cada una a la suya. Si el DAC no la tiene, no rige
+    var frecuenciaXMixed by mutableStateOf<Int?>(null)
+        private set
+    fun cambiarFrecuenciaXMixed(hz: Int?) {
+        if (hz == frecuenciaXMixed) return
+        frecuenciaXMixed = hz
+        prefs?.edit()?.putInt(CLAVE_FRECUENCIA_XMIXED, hz ?: 0)?.apply()
+        UsbDac.alCambiarAjuste(deBitPerfect = false)
+    }
+
+    // Volver al abrir a BitPerfect o BitperfectXMixed (pedido por Andrew, 26 dic 2026). Apagado de fábrica
     var recordarDirecto by mutableStateOf(false)
         private set
     fun cambiarRecordarDirecto(valor: Boolean) {
@@ -265,10 +284,24 @@ object AjustesAudio {
         prefs?.edit()?.putBoolean(CLAVE_DIRECTO_RECORDAR, valor)?.apply()
     }
 
+    // Devolverle el DAC a Android al pausar. Encendido de fábrica; Andrew pidió que se pueda apagar (30 dic 2026)
+    var soltarAlPausar by mutableStateOf(true)
+        private set
+    fun cambiarSoltarAlPausar(valor: Boolean) {
+        soltarAlPausar = valor
+        prefs?.edit()?.putBoolean(CLAVE_DIRECTO_SOLTAR, valor)?.apply()
+        UsbDac.aplicarSoltarAlPausar()
+    }
+
     // El que dejó encendido quien usa la app; null = ninguno. Que se vaya el DAC o se cierre la app no lo cambia
     var directoElegido: ModoDirecto?
         get() = ModoDirecto.entries.firstOrNull { it.name == prefs?.getString(CLAVE_DIRECTO_MODO, null) }
         set(valor) { prefs?.edit()?.putString(CLAVE_DIRECTO_MODO, valor?.name)?.apply() }
+
+    // Los DAC, por fabricante y modelo, en que se aceptó que BitPerfect salga al máximo porque no dejan mover su volumen
+    var dacsAlMaximo: Set<String>
+        get() = prefs?.getStringSet(CLAVE_DIRECTO_AL_MAXIMO, null)?.toSet().orEmpty()
+        set(valor) { prefs?.edit()?.putStringSet(CLAVE_DIRECTO_AL_MAXIMO, valor)?.apply() }
 
     // Se marca antes de volver a él y se quita después: si sigue marcado, volver cerró la app, y no se repite. Con commit, para que quede aunque se cierre
     var directoSinTerminar: Boolean
@@ -361,7 +394,19 @@ object AjustesAudio {
         aplicarEfectos()
     }
 
-    fun aplicarEfectos() = MotorNepantla.efectos(efectosVigentes(efectos, bitPerfect))
+    fun aplicarEfectos() = MotorNepantla.efectos(efectosVigentes(efectos, bitPerfect, UsbDac.extraDeNepantla()))
+
+    // Directo al DAC: hasta dónde llega la barra de volumen (VolumenDelDac.kt)
+    var topeVolumen by mutableStateOf(TOPE_DE_FABRICA)
+        private set
+    fun cambiarTopeVolumen(tope: Int) {
+        val v = acotarTope(tope)
+        if (v == topeVolumen) return
+        topeVolumen = v
+        prefs?.edit()?.putInt(CLAVE_TOPE_VOLUMEN, v)?.apply()
+        // Si iba más arriba, baja al tope nuevo
+        ReproductorEnUso.fijarVolumenDelDac()
+    }
 
     // ----- Velocidad y tono (0.23.0): la hoja del reproductor (HojaVelocidadTono) -----
     var tempoPedido by mutableStateOf(AjusteTempo())
@@ -500,6 +545,10 @@ object AjustesAudio {
         cambiarEfectos(efectos.copy(fundidoPausa = FundidoPausa.CORTO, balance = 0, mono = false))
         cambiarPildoraMuestraRuta(false)
         cambiarRecordarDirecto(false)
+        cambiarSoltarAlPausar(true)
+        cambiarSeguirSiNoCabe(true)
+        cambiarFrecuenciaXMixed(null)
+        cambiarTopeVolumen(TOPE_DE_FABRICA)
     }
 
     // Avanzado → Simple: si no se tocó el remuestreo, el automático; si se tocó, sigue lo elegido
@@ -630,6 +679,10 @@ object AjustesAudio {
         limitadorSuave = p.getBoolean("limitador_suave", true)
         ahorro = p.getBoolean(CLAVE_AHORRO, false)
         recordarDirecto = p.getBoolean(CLAVE_DIRECTO_RECORDAR, false)
+        soltarAlPausar = p.getBoolean(CLAVE_DIRECTO_SOLTAR, true)
+        topeVolumen = acotarTope(p.getInt(CLAVE_TOPE_VOLUMEN, TOPE_DE_FABRICA))
+        seguirSiNoCabe = p.getBoolean(CLAVE_SEGUIR_SI_NO_CABE, true)
+        frecuenciaXMixed = p.getInt(CLAVE_FRECUENCIA_XMIXED, 0).takeIf { it > 0 }
         Audifonos.iniciar(context)
         crossfeed = NivelCrossfeed.desdeClave(p.getString(CLAVE_CROSSFEED, null))
         efectos = EfectosSonido(
@@ -655,7 +708,12 @@ object AjustesAudio {
     private const val CLAVE_MARGEN = "margen_remuestreo"
     const val CLAVE_AHORRO = "ahorro_modesto"
     const val CLAVE_DIRECTO_RECORDAR = "directo_recordar"
+    const val CLAVE_DIRECTO_SOLTAR = "directo_soltar_al_pausar"
+    const val CLAVE_SEGUIR_SI_NO_CABE = "bitperfect_seguir"
+    const val CLAVE_FRECUENCIA_XMIXED = "xmixed_frecuencia"
+    const val CLAVE_TOPE_VOLUMEN = "directo_tope_volumen"
     const val CLAVE_DIRECTO_MODO = "directo_modo"
+    const val CLAVE_DIRECTO_AL_MAXIMO = "directo_al_maximo"
     const val CLAVE_DIRECTO_SIN_TERMINAR = "directo_sin_terminar"
     const val CLAVE_CROSSFEED = "crossfeed"
     const val CLAVE_FUNDIDO_PAUSA = "fundido_pausa"
@@ -689,21 +747,26 @@ object AjustesAudio {
     fun textoPildora(info: InfoAudio): String {
         val ruta = RutaSalidaActual
         val salida = if (pildoraMuestraRuta) ruta.texto ?: ruta.dispositivo else ruta.dispositivo
-        return textoPildora(info, modoDirecto(ruta.cadena, UsbDac.exclusivo != null, bitPerfect), salida, ruta.replayGain)
+        return textoPildora(info, modoDirecto(ruta.cadena, UsbDac.exclusivo != null, bitPerfect)?.titulo, salida, ruta.replayGain)
     }
+
+    // El color de la píldora. null = el de siempre
+    fun modoEnPildora(): ModoDeSalida? = modoDirecto(RutaSalidaActual.cadena, UsbDac.exclusivo != null, bitPerfect)
 }
 
-// Cómo va directo al DAC. Lo dice Core de la canción que suena, no el botón: con bit perfect encendido, una que no llega intacta no lleva el nombre. null = ninguno
-fun modoDirecto(cadena: CadenaCore?, exclusivo: Boolean, bitPerfect: Boolean): String? = when {
+// Cómo va directo al DAC. Lo dice Core de la canción que suena, no el botón: con BitPerfect encendido, una que no
+// llega intacta va por BitperfectXMixed: a esa solo la procesó Nepantla. null = no se sabe, o no va directo
+fun modoDirecto(cadena: CadenaCore?, exclusivo: Boolean, bitPerfect: Boolean): ModoDeSalida? = when {
     !exclusivo || cadena == null || cadena.backend != BACKEND_USB -> null
-    !bitPerfect -> "BitperfectXMixed"
-    cadena.cambios?.isEmpty() == true -> "BitPerfect"
-    else -> null
+    !bitPerfect -> ModoDeSalida.XMIXED
+    cadena.cambios == null || "ANDROID" in cadena.cambios -> null
+    cadena.cambios.isEmpty() -> ModoDeSalida.BITPERFECT
+    else -> ModoDeSalida.XMIXED
 }
 
-// Como la pidió Andrew (26 dic 2026): por dónde sale y los números del archivo, sin su formato. Directo al DAC, solo el modo y la calidad
+// Como la pidió Andrew: por dónde sale y los números del archivo, sin su formato (26 dic 2026). Directo al DAC, solo el nombre del modo (29 dic 2026)
 fun textoPildora(info: InfoAudio, modo: String?, salida: String?, replayGain: Boolean): String =
-    (if (modo != null) unirPildora(modo, info.detalle, false) else unirPildora(salida.orEmpty(), info.detalle, replayGain))
+    (modo ?: unirPildora(salida.orEmpty(), info.detalle, replayGain))
         // Sin nada que decir quedaría vacía
         .ifEmpty { info.formato }
 

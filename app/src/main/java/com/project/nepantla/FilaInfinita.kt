@@ -8,8 +8,9 @@ import kotlin.random.Random
 
 // ---------- ∞: al acabarse la fila, seguir con canciones parecidas (0.30.0 #2) ----------
 //
-// Al sonar la última de la fila se agregan CANCIONES_SIN_FIN parecidas a ella; con la última de esas, otras. Las
-// agrega ReproductorNepantla, como a las de Continua: entran sin cortes y se ven en «A continuación».
+// Al sonar la última de la fila se agregan CANCIONES_SIN_FIN parecidas a ella; entre esas se piden otras al quedar
+// menos de 8 por venir (VentanaFila). Las agrega ReproductorNepantla, como a las de Continua: entran sin cortes y se ven en
+// «A continuación».
 //
 // Es aparte del modo de repetición, y solo actúa si la fila se acaba: con «Hasta el final», y con «Continua» cuando ya
 // no queda biblioteca con qué seguir (o la fila es una playlist).

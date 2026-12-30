@@ -26,13 +26,8 @@ import kotlin.system.exitProcess
 // pide un permiso que tiene adb y no una app: lo da Shizuku, si la persona lo instaló, lo inició y dejó que Nepantla lo use. Sin él, se
 // reconecta el cable, como siempre.
 
-enum class EstadoShizuku(val texto: String) {
-    APAGADO("Con Shizuku iniciado, Nepantla puede avisarle a Android y no hay que tocar el cable. Sin él, se reconecta el DAC"),
-    SIN_PERMISO("Shizuku está iniciado. Toca para dejar que Nepantla lo use"),
-    NEGADO("No le diste permiso a Nepantla. Puedes dárselo dentro de Shizuku"),
-    VIEJO("Tu Shizuku es muy viejo: actualízalo"),
-    LISTO("Listo: al apagar el modo exclusivo, Nepantla le avisa a Android. La bocina se enciende un momento, con todo en pausa")
-}
+// NEGADO: solo se puede dar dentro de Shizuku. VIEJO: es de antes de que las apps pudieran pedirlo
+enum class EstadoShizuku { APAGADO, SIN_PERMISO, NEGADO, VIEJO, LISTO }
 
 object AvisoDac {
     var estado by mutableStateOf(EstadoShizuku.APAGADO)
@@ -66,8 +61,6 @@ object AvisoDac {
 
     // Se le pregunta a Shizuku: pudo cerrarse o perder el permiso sin que se abriera la pantalla
     fun listo(): Boolean = leer() == EstadoShizuku.LISTO
-
-    fun pedirPermiso() { runCatching { Shizuku.requestPermission(0) } }
 
     // null = Android volvió a ver el DAC. Que suene no se puede saber desde aquí. Tarda: fuera del hilo principal
     fun avisar(app: Context, nombre: String, ruta: String): String? {

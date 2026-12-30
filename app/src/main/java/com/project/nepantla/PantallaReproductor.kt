@@ -571,7 +571,7 @@ fun PantallaReproductor(
                 TextoTiempoTranscurrido(estado) { arrastreProgreso }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     info?.let {
-                        PildoraFormato(AjustesAudio.textoPildora(it), grabando = Depuracion.grabacion && DiagnosticoReproduccion.grabando) {
+                        PildoraFormato(AjustesAudio.textoPildora(it), AjustesAudio.modoEnPildora(), grabando = Depuracion.grabacion && DiagnosticoReproduccion.grabando) {
                             diagnosticoAbierto = true
                         }
                     }
@@ -978,7 +978,7 @@ fun InsigniaCalidad(categoria: CategoriaCalidad, modifier: Modifier = Modifier) 
 }
 
 @Composable
-private fun PildoraFormato(texto: String, grabando: Boolean = false, onClick: () -> Unit = {}) {
+private fun PildoraFormato(texto: String, modo: ModoDeSalida?, grabando: Boolean = false, onClick: () -> Unit = {}) {
     val oscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -986,10 +986,14 @@ private fun PildoraFormato(texto: String, grabando: Boolean = false, onClick: ()
             .clip(CircleShape)
             // Toque: abre la cadena de audio
             .clickable(onClickLabel = "Cadena de audio", onClick = onClick)
-            .background(
-                if (oscuro) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                CircleShape
+            // Directo al DAC, el color de su modo: dorado, o el RGB de BitperfectXMixed
+            .then(
+                if (modo != null) Modifier.fondoDeModo(modo, CircleShape)
+                else Modifier.background(
+                    if (oscuro) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+                    else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                    CircleShape
+                )
             )
             .padding(horizontal = 14.dp, vertical = 7.dp)
     ) {
@@ -998,13 +1002,13 @@ private fun PildoraFormato(texto: String, grabando: Boolean = false, onClick: ()
         else Icon(
             painterResource(R.drawable.ic_waveform),
             contentDescription = null,
-            tint = if (oscuro) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            tint = modo?.tinta() ?: if (oscuro) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(16.dp)
         )
         Spacer(Modifier.width(8.dp))
         Text(
             texto,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = modo?.tinta() ?: MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

@@ -166,7 +166,7 @@ object MotorNepantla {
 
     // Lo que rige (EfectosSonido.kt). Como el crossfeed: se oye cuando se acaba lo que ya estaba en el búfer. El fundido, desde la siguiente pausa
     fun efectos(e: EfectosSonido) {
-        if (disponible) runCatching { nativeEfectos(e.balance, e.mono, e.compresor.ordinal, e.ancho, e.sala.ordinal, e.reverberacion, e.fundidoPausa.ms) }
+        if (disponible) runCatching { nativeEfectos(e.balance, e.mono, e.compresor.ordinal, e.ancho, e.sala.ordinal, e.reverberacion, e.extraDecimas, e.fundidoPausa.ms) }
     }
 
     // Vibrar con la música (Vibracion.kt). Encendido, Core busca los golpes; el sonido no cambia.
@@ -292,7 +292,8 @@ object MotorNepantla {
     fun pantallaEcualizador(abierta: Boolean) { if (disponible) runCatching { nativePantallaEcualizador(abierta) } }
 
     // Con el fundido que se haya elegido. `deGolpe`: se fueron los audífonos, y lo que falte de fundido saldría por la bocina
-    fun pausar(pausa: Boolean, deGolpe: Boolean = false) { if (disponible) runCatching { nativePausar(pausa, deGolpe) } }
+    // `breve`: lo pausó una llamada u otra app, y el fundido largo seguiría sobre el timbre
+    fun pausar(pausa: Boolean, deGolpe: Boolean = false, breve: Boolean = false) { if (disponible) runCatching { nativePausar(pausa, deGolpe, breve) } }
     fun detener() { if (disponible) runCatching { nativeDetener() } }
     // false = no se pudo (el decodificador ya va en la pista siguiente)
     fun buscar(ms: Long): Boolean = disponible && runCatching { nativeBuscar(ms) }.getOrDefault(false)
@@ -384,18 +385,26 @@ object MotorNepantla {
 
     // USB exclusivo (UsbDac.kt). Entrar y salir hablan con el DAC: fuera del hilo principal
     // `guardado`: RegistroDac.originales, si la app se cerró sin salir; "" si no
-    fun usbEntrar(descriptores: ByteArray, fd: Int, guardado: String): JSONObject? = if (!disponible) null else runCatching { JSONObject(nativeUsbEntrar(descriptores, fd, guardado)) }.getOrNull()
+    // `soloSalida`: no se tomó la interfaz de control. Core suelta y retoma la de salida según suene o no
+    fun usbEntrar(descriptores: ByteArray, fd: Int, guardado: String, soloSalida: Boolean): JSONObject? =
+        if (!disponible) null else runCatching { JSONObject(nativeUsbEntrar(descriptores, fd, guardado, soloSalida)) }.getOrNull()
     // Cómo quedó el reloj del DAC; null si no se sabe
     fun usbSalir(): String? = if (!disponible) null else runCatching { nativeUsbSalir() }.getOrNull()?.ifEmpty { null }
     // null = bien; si no, por qué no
-    fun usbReiniciar(fd: Int): String? = if (!disponible) "El motor no está disponible" else runCatching { nativeUsbReiniciar(fd) }.getOrElse { it.javaClass.simpleName }.ifEmpty { null }
     fun usbVolumen(centesimas: Int) { if (disponible) runCatching { nativeUsbVolumen(centesimas) } }
+    // Prueba: seguir el ritmo de los DAC asíncronos
+    fun usbSeguirRetorno(si: Boolean) { if (disponible) runCatching { nativeUsbSeguirRetorno(si) } }
+    // Otra app suena por Android: Core espera a que termine antes de retomar el DAC
+    fun usbAndroidSuena(si: Boolean) { if (disponible) runCatching { nativeUsbAndroidSuena(si) } }
+    fun usbSoltarAlPausar(si: Boolean) { if (disponible) runCatching { nativeUsbSoltarAlPausar(si) } }
     fun usbEstado(): JSONObject? = if (!disponible) null else runCatching { nativeUsbEstado().takeIf { it.isNotEmpty() }?.let(::JSONObject) }.getOrNull()
 
-    @Keep private external fun nativeUsbEntrar(descriptores: ByteArray, fd: Int, guardado: String): String
+    @Keep private external fun nativeUsbEntrar(descriptores: ByteArray, fd: Int, guardado: String, soloSalida: Boolean): String
     @Keep private external fun nativeUsbSalir(): String
-    @Keep private external fun nativeUsbReiniciar(fd: Int): String
     @Keep private external fun nativeUsbVolumen(centesimas: Int)
+    @Keep private external fun nativeUsbSeguirRetorno(si: Boolean)
+    @Keep private external fun nativeUsbAndroidSuena(si: Boolean)
+    @Keep private external fun nativeUsbSoltarAlPausar(si: Boolean)
     @Keep private external fun nativeUsbEstado(): String
     @Keep private external fun nativeUsbLeer(descriptores: ByteArray, fd: Int): String
     @Keep private external fun nativeMetadatos(fd: Int, extension: String): String
@@ -412,7 +421,7 @@ object MotorNepantla {
     @Keep private external fun nativeCancelarSiguiente(): Boolean
     @Keep private external fun nativeCrossfade(ms: Int, lineal: Boolean)
     @Keep private external fun nativeCrossfeed(nivel: Int)
-    @Keep private external fun nativeEfectos(balance: Int, mono: Boolean, compresor: Int, ancho: Int, sala: Int, reverberacion: Int, fundidoPausaMs: Int)
+    @Keep private external fun nativeEfectos(balance: Int, mono: Boolean, compresor: Int, ancho: Int, sala: Int, reverberacion: Int, extraDecimas: Int, fundidoPausaMs: Int)
     @Keep private external fun nativeVibracion(si: Boolean, fuente: Int, detalle: Int)
     @Keep private external fun nativeSiguienteGolpe(adelantoMs: Int): Int
     @Keep private external fun nativeVisual(si: Boolean)
@@ -425,7 +434,7 @@ object MotorNepantla {
     @Keep private external fun nativePantallaEcualizador(abierta: Boolean)
     @Keep private external fun nativeRespuestaEcualizador(perfil: String, frecuencia: Int, puntos: Int): String
     @Keep private external fun nativeFijarEcualizadorPista(token: Long, perfil: String, hash: String): String
-    @Keep private external fun nativePausar(pausa: Boolean, deGolpe: Boolean)
+    @Keep private external fun nativePausar(pausa: Boolean, deGolpe: Boolean, breve: Boolean)
     @Keep private external fun nativeDetener()
     @Keep private external fun nativeBuscar(ms: Long): Boolean
     @Keep private external fun nativeBuscarEn(token: Long, ms: Long): Boolean

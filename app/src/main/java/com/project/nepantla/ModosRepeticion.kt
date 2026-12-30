@@ -85,6 +85,17 @@ fun continuacion(modo: ModoRepeticion, origen: OrigenFila, album: String?, enLaF
     return pistasEnOrden(sigue.pistas, esVinilo(sigue.nombre, sigue.pistas))
 }
 
+// Lo mismo hacia atrás: qué va antes de la primera de la fila, para que «anterior» no se quede ahí. Vacío: es el principio
+// de la biblioteca. En Canciones, Bucle no da la vuelta: con la primera sonando se agregarían todas otra vez
+fun continuacionHaciaAtras(modo: ModoRepeticion, origen: OrigenFila, album: String?, enLaFila: Set<Long>, orden: OrdenDeBiblioteca): List<Cancion> {
+    if (!sigueConLaBiblioteca(modo, origen)) return emptyList()
+    if (origen == OrigenFila.CANCIONES) return orden.canciones.take(orden.canciones.indexOfFirst { it.id in enLaFila }.coerceAtLeast(0))
+    val i = orden.albumes.indexOfFirst { it.clave == album }
+    if (i < 0) return emptyList()
+    val antes = orden.albumes.getOrNull(i - 1) ?: if (modo == ModoRepeticion.BUCLE) orden.albumes.last() else return emptyList()
+    return pistasEnOrden(antes.pistas, esVinilo(antes.nombre, antes.pistas))
+}
+
 // Lee el orden de la biblioteca, también con la app cerrada (el servicio solo). En su propio hilo
 object ContinuacionCola {
     private val hilo = Executors.newSingleThreadExecutor { r -> Thread(r, "nepantla-continua") }
