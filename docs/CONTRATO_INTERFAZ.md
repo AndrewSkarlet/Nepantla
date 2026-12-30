@@ -1505,7 +1505,13 @@ Media3 solo conoce tres; `ModoRepeticion` (`ModosRepeticion.kt`) tiene seis. El 
 - **Una y parar**: no se prepara la siguiente; al terminar queda en pausa en ella, en 0:00.
 - **Continua y Bucle**: al empezar la última de la fila se agrega el siguiente álbum (o las siguientes de Canciones, si la fila salió de ahí:
   `ORIGEN_CANCIONES`), en el orden elegido en Biblioteca, que queda fijo mientras dura la fila. Al cambiar de modo se quita lo agregado que
-  aún no suena. En una playlist son Hasta el final y Repetir lista.
+  aún no suena. Con la primera de la fila sonando, el álbum anterior (o las canciones de antes) se agrega antes de ella, y `currentMediaItemIndex`
+  crece: así «anterior» no se queda ahí (0.35.1). Continua no pasa del primero de la biblioteca; Bucle va al último. Si no se volvió a él, se quita al
+  cambiar de modo o al tocar el aleatorio. En una playlist son Hasta el final y Repetir lista.
+- **Mezclado e infinito** (0.35.1, pedido por Andrew; `VentanaFila.kt`): la fila que ve Media3 lleva 8 por venir y 8 anteriores, y se corre con cada
+  canción: un índice guardado deja de valer. Las demás esperan aparte, en su orden; se guardan con la cola y vuelven al apagar el aleatorio. Lo que
+  agrega la persona y lo del candado no se esconde. ∞ empieza al sonar la primera tanda de parecidas: un álbum en orden se ve entero hasta ahí. Guardar
+  la fila como lista guarda lo que se ve.
 
 ## Depuración
 
