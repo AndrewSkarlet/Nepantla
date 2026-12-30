@@ -4,11 +4,11 @@ Al **30 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda c
 
 | # | Bloque | Estado |
 |---|---|---|
-| 1 | Leer el DAC: formatos, volumen y si sirve, en Nepantla Depuración | Hecho. Probado por Andrew con los EarPods y el KT (25 dic 2026) |
+| 1 | Leer el DAC: formatos, volumen y si sirve | Hecho. Ya no tiene botón: se lee al tomarlo. Probado por Andrew con los EarPods y el KT (25 dic 2026) |
 | 2 | Sonar: prototipo a 24 bits y 48 kHz, siempre apagado al abrir la app | Suena en el Motorola con los EarPods, visto por adb (24 dic): a su velocidad, sin cortes al reproducir y al saltar, y las teclas mueven el volumen. Con la pantalla apagada 20 s siguió a su paso, pero no se leyeron los cortes. **Falta que Andrew lo escuche**, y el KT y el G8 |
 | 3 | Desconexión y salida | Hecho, sin probar en un teléfono. Si se va el DAC, pausa y no pasa a la bocina; al salir pide reconectarlo, y ni la música, ni la radio, ni PlaylistDJ suenan hasta entonces |
 | 4 | Más formatos, y el registro de formato, búfer y cortes | Hecho, probado solo con un DAC simulado. Cada canción va en su frecuencia, a 16, 24 o 32 bits |
-| 5 | DAC que llevan su propio reloj (asíncronos): leer su retorno | Versión sencilla en Depuración, apagada (motor 0.45.0). Probada solo con un DAC simulado: Andrew no tiene uno asíncrono |
+| 5 | DAC que llevan su propio reloj (asíncronos): leer su retorno | Versión sencilla en el motor, apagada y sin interruptor (motor 0.45.0). Probada solo con un DAC simulado: Andrew no tiene uno asíncrono |
 
 Después: AudioTrack, DoP y UPnP/DLNA, cada uno con su plan.
 
@@ -245,6 +245,16 @@ Pedidos por Andrew. Los dos se apagan al cerrar la app, y ninguno se ha probado 
   - Comprobado con un DAC simulado: tres horas con relojes de −300 a +100 partes por millón sin pasar de 1 ms de más o de menos, con basura entre medias; y los paquetes de los demás DAC salen iguales que antes.
   - **Sin comprobar**: un DAC de verdad, y la parte que le pide el retorno a Linux (`usbfs.rs`), que solo se compiló. Los formatos son los conocidos (10.14 y 16.16); la norma no se pudo abrir.
 
+### Lo que se quitó de Depuración (app 0.35.0, interfaz 0.38.3; 30 dic 2026)
+
+Pedido por Andrew: eran cosas de la fase de implementación. En «DAC USB» queda solo «USB Exclusive Directo».
+
+- Leer el DAC y su ficha, «Directo al DAC», «Ahora» y los botones de volumen. Lo que decían sigue en «Exportar reporte», desde que se toma el DAC.
+- «Reiniciar el DAC al salir (prueba)». `usbfs::reiniciar` y su función JNI quedan en el motor sin que nadie las llame: se quitan cuando el motor cambie.
+- «Seguir el ritmo del DAC»: solo el interruptor. El manejo de los asíncronos sigue en el motor, apagado, y `MotorNepantla.usbSeguirRetorno` lo enciende.
+- «Devolver el DAC sin reconectarlo (prueba)»: la fila que pedía el permiso de Shizuku. Si Nepantla ya lo tiene, el aviso a Android sigue funcionando al salir; quien no lo tenga tendría que darlo dentro de Shizuku (supuesto, sin
+  probar). Solo importa en un teléfono MediaTek con un DAC que se tenga que tomar entero: los tres de Andrew no lo necesitan.
+
 ## Cómo suena (bloque 2)
 
 - `motor/src/usb/exclusivo.rs`: entrar, mandar el audio y el volumen. `usbfs.rs`: hablar con Linux. `UsbDac.kt`: el permiso, tomar el DAC y soltarlo.
@@ -272,19 +282,13 @@ Pedidos por Andrew. Los dos se apagan al cerrar la app, y ninguno se ha probado 
 
 ## Cómo probar los bloques 2 a 4
 
-**Sin los audífonos puestos la primera vez.** Ajustes › Nepantla Depuración › DAC USB:
+**Sin los audífonos puestos la primera vez.**
 
 1. Encender «BitperfectXMixed» (Ajustes › Audio y salida) y dar play. Acercarse poco a poco: debe oírse bajo.
 2. Subir y bajar con las teclas y con la barra. Pausar, saltar, cambiar de canción, y apagar la pantalla unos minutos: sin cortes ni ruidos.
-3. Poner seguidas una de 44.1 kHz, otra de 48 y, en el KT, una de 96: la fila «Ahora» dice la de cada una, suenan a su velocidad y el volumen no salta.
+3. Poner seguidas una de 44.1 kHz, otra de 48 y, en el KT, una de 96: suenan a su velocidad y el volumen no salta.
 4. Desconectar el DAC con la música sonando: pausa, y nada sale por la bocina.
 5. Apagar el modo y dar play sin reconectar. En el G8 debe sonar limpio y con su volumen, en Nepantla y en otra app. En el Motorola no suena, y dice por qué: ahí, reconectar.
-   Con Shizuku iniciado y con permiso (fila «Devolver el DAC sin reconectarlo»), en el Motorola debe sonar en unos segundos sin tocar el cable.
+   Con Shizuku iniciado y con permiso, en el Motorola debe sonar en unos segundos sin tocar el cable.
 6. Al final, «Exportar reporte».
 
-## Cómo probar el bloque 1
-
-En Ajustes › Nepantla Depuración › DAC USB, con el KT y con los EarPods, en los dos teléfonos:
-
-1. «Leer el DAC», y dar el permiso. Sale qué es y sus formatos. La música no se corta.
-2. «Exportar reporte» lleva todo.

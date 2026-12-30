@@ -7,7 +7,7 @@ Para empezar un trabajo nuevo, lee esto. El detalle está en los enlaces y las r
 | Parte | Versión | Dónde | Estado |
 |---|---|---|---|
 | Nepantla en `main` (punto de retorno) | app 0.31.0, motor 0.43.0, interfaz 0.36.0 | `main` `8a88d0e` | Probada por Andrew el 29 dic: «salió bien» |
-| Nepantla en curso | app 0.35.0, motor 0.46.1, interfaz 0.38.2 | `adrcldev/project-thread-kvkaoo`, sin PR ni merge | Añade BitPerfect y USB directo. La última APK es la 0.34.1, sin probar en teléfono. La 0.35.0 (aviso al pausar) no tiene APK: se junta con lo que siga |
+| Nepantla en curso | app 0.35.0, motor 0.46.1, interfaz 0.38.3 | `adrcldev/project-thread-kvkaoo`, sin PR ni merge | Añade BitPerfect y USB directo. La última APK es la 0.34.1, sin probar en teléfono. La 0.35.0 (aviso al pausar, y Depuración sin las pruebas del DAC) no tiene APK: se junta con lo que siga |
 | Codecs | 0.2.0 | `main`; Nepantla fija `459c7ff` | Ver [ESTADO-codecs](ESTADO-codecs.md) |
 | Cuiclatl (BPM, tonalidad, golpes) | 0.5.0 | `main`; Nepantla fija `6571fee` | Falta medir con más música |
 | Sonda (pruebas en teléfono) | 0.7.1 | `adrcldev/project-thread-5p36dq`, por delante de su `main` | «Otra app justo después de soltar», probada con los EarPods y el Echo-BP |

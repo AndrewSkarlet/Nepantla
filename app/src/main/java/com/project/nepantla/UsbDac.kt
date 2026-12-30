@@ -34,7 +34,7 @@ import kotlin.coroutines.resume
 // ---------- DAC USB ----------
 //
 // Qué es el DAC conectado y qué acepta, y el modo exclusivo: Nepantla le manda la música directo. Lo hace Core (motor/src/usb);
-// aquí, lo de Android: el permiso, tomarlo y soltarlo. En Nepantla Depuración.
+// aquí, lo de Android: el permiso, tomarlo y soltarlo.
 //
 // Primero se toma solo la interfaz de salida: la de control sigue siendo de Android, que no pierde el DAC. Así el Motorola no queda mudo, y Core lo suelta
 // solo al pausar (probado con la Sonda, 29 y 30 dic 2026). Si el DAC no se deja, se toma entero, como antes.
@@ -43,8 +43,8 @@ import kotlin.coroutines.resume
 // entonces no se deja tocar nada. Con Shizuku se le avisa a Android, y no hace falta el cable (AvisoDac).
 
 object UsbDac {
-    // Lo último leído, para la pantalla y para «Exportar reporte»
-    var informe by mutableStateOf<List<String>>(emptyList())
+    // La ficha del último que se tomó, para «Exportar reporte»
+    var informe = emptyList<String>()
         private set
     var aviso by mutableStateOf<String?>(null)
         private set
@@ -55,26 +55,6 @@ object UsbDac {
     private fun manager(c: Context) = c.getSystemService(Context.USB_SERVICE) as? UsbManager
     private fun interfaces(d: UsbDevice): List<UsbInterface> = (0 until d.interfaceCount).map(d::getInterface).filter { it.interfaceClass == UsbConstants.USB_CLASS_AUDIO }
     private fun conectado(c: Context): UsbDevice? = manager(c)?.deviceList?.values?.firstOrNull { interfaces(it).isNotEmpty() }
-
-    // Solo lo que declara: Android no lo suelta y la música no se corta. Quitárselo deja mudo el teléfono hasta reconectarlo (docs/ESTADO-usb.md).
-    // En el hilo principal
-    suspend fun leer(c: Context) {
-        if (!turno.tryLock()) return
-        ocupado = true
-        aviso = null
-        try {
-            val app = c.applicationContext
-            val d = conectado(app) ?: return fallo("No hay ningún DAC USB conectado")
-            if (!permitido(app, d)) return fallo("Sin permiso para usar el DAC. Si lo diste, revisa que el micrófono no esté apagado en los ajustes de privacidad de Android")
-            val (lineas, queja) = withContext(Dispatchers.IO) { runCatching { abrir(app, d) }.getOrElse { emptyList<String>() to "No se pudo leer el DAC (${it.javaClass.simpleName})" } }
-            informe = lineas
-            aviso = queja
-            DiagnosticoReproduccion.registrar("USB", if (queja == null) NivelDiag.INFO else NivelDiag.ADVERTENCIA, "DAC_USB", queja ?: lineas.take(2).joinToString(" · "))
-        } finally {
-            ocupado = false
-            turno.unlock()
-        }
-    }
 
     // ----- Modo exclusivo -----
 
@@ -109,19 +89,11 @@ object UsbDac {
     private var sinReconectar: String? = null
     val quedaMudo by lazy { quedaMudoAlSalir(Build.HARDWARE, if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER else null) }
 
-    // Prueba, apagada al abrir la app: reiniciar el DAC al salir, por si algo suyo no queda como estaba
-    var reiniciarAlSalir by mutableStateOf(false)
-
     // «USB Exclusive Directo» (Andrew, 30 dic 2026): BitPerfect con los bits de cada canción, 16 en 16. Experimento, apagado al abrir la app: cambiar de bits
     // entre canciones apagó dos veces un Echo-BP
     var bitsDelArchivo by mutableStateOf(false)
         private set
     fun fijarBitsDelArchivo(si: Boolean) { bitsDelArchivo = si; alCambiarAjuste(deBitPerfect = true) }
-
-    // Experimento, apagado al abrir la app: solo cambia algo en un DAC asíncrono con retorno, y no se ha probado con ninguno
-    var seguirRetorno by mutableStateOf(false)
-        private set
-    fun fijarSeguirRetorno(si: Boolean) { seguirRetorno = si; MotorNepantla.usbSeguirRetorno(si) }
 
     fun aplicarSoltarAlPausar() = MotorNepantla.usbSoltarAlPausar(AjustesAudio.soltarAlPausar)
 
@@ -338,13 +310,9 @@ object UsbDac {
         }
     }
 
-    private fun soltar(con: UsbDeviceConnection, tomadas: List<UsbInterface>, reiniciar: Boolean = false) {
+    private fun soltar(con: UsbDeviceConnection, tomadas: List<UsbInterface>) {
         // Al revés de como se tomaron, con la de control al final
         tomadas.asReversed().forEach { runCatching { con.releaseInterface(it) } }
-        if (reiniciar) {
-            val queja = MotorNepantla.usbReiniciar(con.fileDescriptor)
-            DiagnosticoReproduccion.registrar("USB", if (queja == null) NivelDiag.INFO else NivelDiag.ADVERTENCIA, "USB_REINICIO", queja?.let { "No se pudo reiniciar el DAC: $it" } ?: "DAC reiniciado al salir")
-        }
         runCatching { con.close() }
     }
 
@@ -362,7 +330,6 @@ object UsbDac {
         val mudo = quedaMudo && t.entero
         val avisar = !seFue && mudo && AvisoDac.listo()
         aviso = if (seFue && motivo?.startsWith(SIGUE_CONECTADO) == true) "$nombre dejó de aceptar música. $RECONECTAR" else if (seFue) "Se desconectó $nombre" else if (avisar) AVISANDO else if (mudo) RECONECTAR else if (t.entero) DEVUELTO else DEVUELTO_SIN_MAS
-        val reiniciar = reiniciarAlSalir && !seFue
         runCatching { t.app.unregisterReceiver(t.oyente) }
         dejarDeOir(t.app)
         DiagnosticoReproduccion.registrar("USB", if (seFue) NivelDiag.ADVERTENCIA else NivelDiag.INFO, "USB_EXCLUSIVO", if (seFue) "$nombre: en pausa. ${motivo ?: "Android avisó que se desconectó"}" else "$nombre: se soltó")
@@ -374,7 +341,7 @@ object UsbDac {
             MotorNepantla.usbSalir()?.let { DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_RELOJ", it) }
             // Ya está como estaba, o se desconectó
             RegistroDac.borrar(t.app)
-            soltar(t.con, t.interfaces, reiniciar)
+            soltar(t.con, t.interfaces)
             val queja = if (avisar) AvisoDac.avisar(t.app, nombre.orEmpty(), t.dispositivo.deviceName) else null
             Handler(Looper.getMainLooper()).post {
                 if (avisar) alAvisar(t.dispositivo.deviceName, queja)
@@ -384,23 +351,6 @@ object UsbDac {
                 AjustesAudio.fijarBitPerfect(false)
                 reproductor()?.alCambiarUsb()
             }
-        }
-    }
-
-    // Shizuku se inició después de salir, o falló la vez anterior. En el hilo principal
-    suspend fun avisarOtraVez(c: Context) {
-        if (!faltaReconectar(c) || !turno.tryLock()) return
-        ocupado = true
-        aviso = AVISANDO
-        try {
-            val app = c.applicationContext
-            val d = conectado(app)?.takeIf { it.deviceName == sinReconectar } ?: return fallo("No hay ningún DAC USB conectado")
-            reproductor()?.pausarPorUsb()
-            val queja = withContext(Dispatchers.IO) { AvisoDac.avisar(app, d.productName?.trim().orEmpty(), d.deviceName) }
-            alAvisar(d.deviceName, queja)
-        } finally {
-            ocupado = false
-            turno.unlock()
         }
     }
 
@@ -454,17 +404,6 @@ object UsbDac {
     fun resumenFormato(): String? = formato?.takeIf { exclusivo != null }?.let(::textoFormatoDac)
 
     private fun fallo(texto: String) { informe = emptyList(); aviso = texto }
-
-    // Lo que se muestra, y la queja si algo salió mal
-    private fun abrir(app: Context, d: UsbDevice): Pair<List<String>, String?> {
-        val con = manager(app)?.openDevice(d) ?: return emptyList<String>() to "Android no dejó abrir el DAC"
-        try {
-            val bytes = con.rawDescriptors ?: return emptyList<String>() to "El DAC no dijo qué es"
-            val nombre = d.productName?.trim()?.ifEmpty { null } ?: "DAC USB"
-            val leido = MotorNepantla.usbLeer(bytes) ?: return emptyList<String>() to "El motor no está disponible"
-            return textoDac(nombre, leido) to leido.optJSONObject("error")?.optString("mensaje")
-        } finally { con.close() }
-    }
 
     private suspend fun permitido(app: Context, d: UsbDevice): Boolean {
         val m = manager(app) ?: return false

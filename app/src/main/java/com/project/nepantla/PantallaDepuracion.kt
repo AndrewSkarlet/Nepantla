@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -69,7 +68,7 @@ private const val CADA_MS = 1_000L
 private const val VENTANA_CARGA = 10
 
 // Lo que se ve en un momento
-private class VistaMotor(val foto: JSONObject?, val carga: Double?, val velocidad: List<Double?>, val bufer: List<Double?>, val lineas: List<LineaConsola>, val temperatura: String?, val dac: String?)
+private class VistaMotor(val foto: JSONObject?, val carga: Double?, val velocidad: List<Double?>, val bufer: List<Double?>, val lineas: List<LineaConsola>, val temperatura: String?)
 
 @Composable
 fun AjustesDepuracion(onOculta: () -> Unit) {
@@ -108,7 +107,7 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
                 velocidad.agregar(velocidadDecodificacion(foto)); bufer.agregar(ocupacionBufer(foto))
                 VistaMotor(
                     foto, cargaDelMotor(fotos.firstOrNull(), foto), velocidad.lista(), bufer.lista(),
-                    (motor + ConsolaDepuracion.deLaApp()).sortedBy { it.ms }, temperaturaBateria(context), UsbDac.ahora()
+                    (motor + ConsolaDepuracion.deLaApp()).sortedBy { it.ms }, temperaturaBateria(context)
                 )
             }
         }
@@ -242,55 +241,13 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
     if (Depuracion.grabacion) Box(Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) { TarjetaGrabacion(onHistorial = null) }
     if (verHistorial) HistorialDiagnostico(onCerrar = { verHistorial = false })
 
-    LaunchedEffect(Unit) { if (UsbDac.quedaMudo) AvisoDac.vigilar() }
+    // El modo se enciende en Sonido. Lo demás que se sabe del DAC va en «Exportar reporte»
     SeccionDeFilas("DAC USB") {
-        fila("leer-dac") {
-            FilaAjuste(
-                "Leer el DAC", UsbDac.aviso ?: "Qué formatos acepta y si sirve para el modo exclusivo. No corta la música", habilitada = !UsbDac.ocupado,
-                onClick = { alcance.launch { UsbDac.leer(context) } }, icono = R.drawable.ic_usb
-            )
-        }
-        if (UsbDac.informe.isNotEmpty()) fila("dac") { FilaAjuste(UsbDac.informe.first(), UsbDac.informe.drop(1).joinToString("\n")) }
-        // Se enciende en un solo sitio: Sonido
-        fila("exclusivo") {
-            FilaAjuste(
-                "Directo al DAC", UsbDac.exclusivo?.let { "$it, a ${UsbDac.resumenFormato() ?: "su formato"}" } ?: "Apagado. Se enciende en Sonido, con BitPerfect o BitperfectXMixed",
-                icono = R.drawable.ic_waveform
-            )
-        }
-        // Solo donde el DAC se queda mudo al devolverlo
-        if (UsbDac.quedaMudo) fila("shizuku") {
-            val listo = AvisoDac.estado == EstadoShizuku.LISTO
-            FilaAjuste(
-                "Devolver el DAC sin reconectarlo (prueba)", AvisoDac.estado.texto + if (listo) ". Toca para repetir el aviso si no funcionó" else "", habilitada = !UsbDac.ocupado,
-                onClick = { if (listo) alcance.launch { UsbDac.avisarOtraVez(context) } else AvisoDac.pedirPermiso() }, icono = R.drawable.ic_usb
-            )
-        }
-        fila("reiniciar-dac") {
-            FilaInterruptor(
-                "Reiniciar el DAC al salir (prueba)", "Si al apagar el modo exclusivo se oye raro en otras apps, enciéndelo y compara",
-                UsbDac.reiniciarAlSalir, icono = R.drawable.ic_usb
-            ) { UsbDac.reiniciarAlSalir = it }
-        }
         fila("directo-dac") {
             FilaInterruptor(
                 "USB Exclusive Directo", "Experimento, solo con BitPerfect: cada canción con sus propios bits (16 en 16), sin rellenar con ceros. Al cambiar de bits, algún DAC puede apagarse",
                 UsbDac.bitsDelArchivo, icono = R.drawable.ic_waveform
             ) { UsbDac.fijarBitsDelArchivo(it) }
-        }
-        fila("retorno-dac") {
-            FilaInterruptor(
-                "Seguir el ritmo del DAC", "Experimento para los DAC asíncronos, sin probar en uno de verdad. En los demás no cambia nada. Rige al pausar y seguir, o en la siguiente canción",
-                UsbDac.seguirRetorno, icono = R.drawable.ic_timer
-            ) { UsbDac.fijarSeguirRetorno(it) }
-        }
-        if (UsbDac.exclusivo != null) v?.dac?.let { fila("ahora-dac") { FilaAjuste("Ahora", it) } }
-        if (UsbDac.exclusivo != null) fila("volumen-dac") {
-            FilaAjuste("Volumen: ${textoVolumen(UsbDac.volumen)}", "También con las teclas y la barra del reproductor", icono = R.drawable.ic_volume_up) {
-                OutlinedButton(onClick = { ReproductorEnUso.fijarVolumenRemoto(UsbDac.volumen - 1) }) { Text("−") }
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = { ReproductorEnUso.fijarVolumenRemoto(UsbDac.volumen + 1) }) { Text("+") }
-            }
         }
     }
 
@@ -407,8 +364,8 @@ private fun temperaturaBateria(c: Context): String? =
 // Lo del DAC USB que no está en la foto del motor. Entrar, salir y cómo quedó el reloj ya salen en la consola, con su hora
 private fun seccionesUsb(): List<SeccionReporte> = listOf(
     SeccionReporte("DAC USB", UsbDac.informe + listOfNotNull(
-        UsbDac.aviso, if (UsbDac.quedaMudo) "Shizuku: ${AvisoDac.estado.name}" else null, if (UsbDac.reiniciarAlSalir) "Reiniciar el DAC al salir: encendido" else null,
-        if (UsbDac.bitsDelArchivo) "USB Exclusive Directo: encendido" else null, if (UsbDac.seguirRetorno) "Seguir el ritmo del DAC: encendido" else null
+        UsbDac.aviso, if (UsbDac.quedaMudo) "Shizuku: ${AvisoDac.estado.name}" else null,
+        if (UsbDac.bitsDelArchivo) "USB Exclusive Directo: encendido" else null
     )),
     SeccionReporte("USB exclusivo", UsbDac.exclusivo?.let { listOfNotNull(it, UsbDac.resumenFormato(), "Volumen: ${textoVolumen(UsbDac.volumen)}", UsbDac.ahora()) }.orEmpty())
 ).filter { it.lineas.isNotEmpty() }

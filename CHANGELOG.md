@@ -6,6 +6,7 @@ Todas son betas de diciembre de 2026.
 
 ## 0.35.0
 
+- Nepantla Depuración › DAC USB queda solo con «USB Exclusive Directo».
 - Al pausar con unos audífonos USB que tardan en soltarse, como los EarPods, un aviso dice que esperes unos segundos antes de abrir otra app.
 
 ## 0.34.1

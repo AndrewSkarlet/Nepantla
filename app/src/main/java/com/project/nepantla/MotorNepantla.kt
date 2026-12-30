@@ -390,7 +390,6 @@ object MotorNepantla {
     // Cómo quedó el reloj del DAC; null si no se sabe
     fun usbSalir(): String? = if (!disponible) null else runCatching { nativeUsbSalir() }.getOrNull()?.ifEmpty { null }
     // null = bien; si no, por qué no
-    fun usbReiniciar(fd: Int): String? = if (!disponible) "El motor no está disponible" else runCatching { nativeUsbReiniciar(fd) }.getOrElse { it.javaClass.simpleName }.ifEmpty { null }
     fun usbVolumen(centesimas: Int) { if (disponible) runCatching { nativeUsbVolumen(centesimas) } }
     // Prueba: seguir el ritmo de los DAC asíncronos
     fun usbSeguirRetorno(si: Boolean) { if (disponible) runCatching { nativeUsbSeguirRetorno(si) } }
@@ -401,7 +400,6 @@ object MotorNepantla {
 
     @Keep private external fun nativeUsbEntrar(descriptores: ByteArray, fd: Int, guardado: String, soloSalida: Boolean): String
     @Keep private external fun nativeUsbSalir(): String
-    @Keep private external fun nativeUsbReiniciar(fd: Int): String
     @Keep private external fun nativeUsbVolumen(centesimas: Int)
     @Keep private external fun nativeUsbSeguirRetorno(si: Boolean)
     @Keep private external fun nativeUsbAndroidSuena(si: Boolean)
