@@ -220,51 +220,60 @@ fn velocidad(ataques: &[f32]) -> Option<f32> {
 }
 
 #[derive(Default)]
-struct Interior { hz: u32, analizador: Option<Analizador>, cuadros: VecDeque<Cuadro> }
+struct Interior { hz: u32, cuadros: VecDeque<Cuadro> }
 
 /// Lo que comparten la sesión (escribe), el callback (dice por dónde va) y la app (pregunta qué se oye)
 pub struct Visual {
     activo: AtomicBool,
     reloj: Reloj,
+    /// Solo se toma un instante: la pantalla lo espera en cada cuadro
     interior: Mutex<Interior>,
+    /// Las cuentas de la sesión, aparte: al llenar el búfer duran más que un cuadro de la pantalla, y el dibujo se trababa
+    analizador: Mutex<Option<Analizador>>,
 }
 
 impl Visual {
-    pub fn nuevo() -> Self { Self { activo: AtomicBool::new(false), reloj: Reloj::nuevo(), interior: Mutex::new(Interior::default()) } }
+    pub fn nuevo() -> Self { Self { activo: AtomicBool::new(false), reloj: Reloj::nuevo(), interior: Mutex::new(Interior::default()), analizador: Mutex::new(None) } }
 
     pub fn activo(&self) -> bool { self.activo.load(Relaxed) }
     fn interior(&self) -> std::sync::MutexGuard<'_, Interior> { self.interior.lock().unwrap_or_else(|p| p.into_inner()) }
+    fn cuentas(&self) -> std::sync::MutexGuard<'_, Option<Analizador>> { self.analizador.lock().unwrap_or_else(|p| p.into_inner()) }
     #[cfg(test)]
     pub fn en_espera(&self) -> Vec<Cuadro> { self.interior().cuadros.iter().copied().collect() }
 
     pub fn activar(&self, si: bool) {
         self.activo.store(si, Relaxed);
         if !si {
-            let mut i = self.interior();
-            i.analizador = None;
-            i.cuadros = VecDeque::new();
+            self.interior().cuadros = VecDeque::new();
+            // Si la sesión está con ellas, no se le espera: las suelta al terminar
+            if let Ok(mut a) = self.analizador.try_lock() { *a = None; }
         }
     }
 
     /// La sesión abrió una salida: el búfer es nuevo y cuenta desde cero
     pub fn abrir(&self, hz: u32, retraso_ms: Option<f64>) {
         *self.interior() = Interior { hz, ..Interior::default() };
+        *self.cuentas() = None;
         self.reloj.abrir(retraso_ms);
     }
 
     /// Lo que la sesión acaba de escribir en el búfer; empieza en la muestra `en`
     pub fn escrito(&self, datos: &[f64], en: u64) {
         if !self.activo() || datos.is_empty() { return; }
-        let mut i = self.interior();
-        let Interior { hz, analizador, cuadros } = &mut *i;
-        let a = match analizador {
+        let hz = self.interior().hz;
+        let mut cuentas = self.cuentas();
+        let a = match &mut *cuentas {
             Some(a) if a.sigue == en => a,
-            otro => otro.insert(Analizador::nuevo(*hz, en)),
+            otro => otro.insert(Analizador::nuevo(hz, en)),
         };
         a.mirar(datos, |c| {
-            if cuadros.len() >= CUADROS_MAX { cuadros.pop_front(); }
-            cuadros.push_back(c);
+            let mut i = self.interior();
+            // Se cerró mientras tanto: esto ya no lo dibuja nadie
+            if !self.activo() { return; }
+            if i.cuadros.len() >= CUADROS_MAX { i.cuadros.pop_front(); }
+            i.cuadros.push_back(c);
         });
+        if !self.activo() { *cuentas = None; }
     }
 
     /// Desde el callback. Seguro para tiempo real: solo atómicos
