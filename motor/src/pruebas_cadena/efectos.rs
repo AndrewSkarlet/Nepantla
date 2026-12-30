@@ -143,6 +143,28 @@ fn a_medio_fundido_y_de_golpe() {
     h.join().unwrap();
 }
 
+/// Entra una llamada con el fundido en «Largo»: se calla en 30 ms y sin chasquido. Al volver, entra poco a poco como siempre
+#[test]
+fn una_llamada_no_espera_al_fundido_largo() {
+    let s = sin_remuestreo();
+    s.fijar_fundido_pausa(800);
+    let (reg, h) = arrancar(&s, fuente(1, tono(480_000, 100.0), "wav"), Some(48_000));
+    esperar(|| s.compartido.posicion_frames.load(Relaxed) > 24_000, "que suene");
+    let antes = consumidos(&reg);
+    s.compartido.pausa_breve.store(true, Relaxed);
+    pausar(&s, true);
+    std::thread::sleep(Duration::from_millis(150));
+    let callo = consumidos(&reg);
+    assert!(callo <= antes + 1_440 + 1_920, "{} frames después de la pausa", callo - antes);
+    s.compartido.pausa_breve.store(false, Relaxed);
+    pausar(&s, false);
+    esperar(|| consumidos(&reg) > callo + 60_000, "a su volumen");
+    assert!(mayor_salto(&reg.lock().unwrap()[0].consumido) < 0.02, "sin chasquidos: {}", mayor_salto(&reg.lock().unwrap()[0].consumido));
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    h.join().unwrap();
+}
+
 /// Una sesión que se abre en pausa no suena ni un instante, y buscar en pausa tampoco se oye
 #[test]
 fn en_pausa_no_se_escapa_nada() {

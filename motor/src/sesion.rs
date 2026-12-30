@@ -462,6 +462,8 @@ const BUSQUEDA_RELLENANDO: u8 = 2;
 const FUNDIDO_BUSQUEDA_MS: u32 = 8;
 /// Directo al DAC. Con menos, Andrew oía un sonidito al saltar (29 dic 2026)
 const FUNDIDO_BUSQUEDA_USB_MS: u32 = 20;
+/// Lo que dura el fundido cuando pausa una llamada u otra app: sin chasquido, y sin seguir sobre el timbre
+pub const PAUSA_BREVE_MS: u64 = 30;
 /// Lo más que puede durar el de la pausa: más largo parecería que no hizo caso
 const FUNDIDO_PAUSA_MAX_MS: u32 = 2_000;
 /// Hasta dónde se puede buscar en una pista que no dice cuánto dura (1 000 h)
@@ -1254,6 +1256,7 @@ impl Sesion {
     fn cuadrar_fundido_pausa(&self) {
         let frames = self.fundido_pausa_ms.load(Relaxed) as u64 * self.frecuencia_salida.load(Relaxed) / 1000;
         self.compartido.fundido_pausa_frames.store(frames as u32, Relaxed);
+        self.compartido.breve_frames.store((PAUSA_BREVE_MS * self.frecuencia_salida.load(Relaxed) / 1000) as u32, Relaxed);
     }
 
     fn ajuste_tempo(&self) -> crate::tempo::Ajuste {
@@ -2018,9 +2021,9 @@ struct Oidos {
 impl Oidos {
     fn nuevos(frecuencia: u32) -> Self { Self { crossfeed: Crossfeed::nuevo(frecuencia), efectos: Efectos::nuevo(frecuencia) } }
     fn altera(&self, o: Oido) -> bool { self.crossfeed.altera(o.crossfeed) || self.efectos.altera(o.efectos) }
-    fn reiniciar(&mut self, o: Oido) {
+    fn reiniciar(&mut self, o: Oido, sonando: bool) {
         self.crossfeed.reiniciar(o.crossfeed);
-        self.efectos.reiniciar(o.efectos);
+        self.efectos.reiniciar(o.efectos, sonando);
     }
     fn procesar(&mut self, o: Oido, datos: &mut [f64]) -> bool {
         // Los dos, siempre: con `||` el segundo no correría
@@ -3068,7 +3071,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     nivelador.rehacer_limitador();
                     // Los filtros del ecualizador también traen la posición anterior
                     eq.reiniciar();
-                    oidos.reiniciar(sesion.oido());
+                    oidos.reiniciar(sesion.oido(), !sesion.compartido.pausa.load(Relaxed));
                     // Pedir al callback que tire lo que hay en el búfer y esperar a que lo haga.
                     // En reposo el callback no corre: se arranca la salida (sigue en pausa,
                     // entrega silencio) y la pausa larga vuelve a contar desde ahora.

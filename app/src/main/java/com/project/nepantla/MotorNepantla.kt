@@ -292,7 +292,8 @@ object MotorNepantla {
     fun pantallaEcualizador(abierta: Boolean) { if (disponible) runCatching { nativePantallaEcualizador(abierta) } }
 
     // Con el fundido que se haya elegido. `deGolpe`: se fueron los audífonos, y lo que falte de fundido saldría por la bocina
-    fun pausar(pausa: Boolean, deGolpe: Boolean = false) { if (disponible) runCatching { nativePausar(pausa, deGolpe) } }
+    // `breve`: lo pausó una llamada u otra app, y el fundido largo seguiría sobre el timbre
+    fun pausar(pausa: Boolean, deGolpe: Boolean = false, breve: Boolean = false) { if (disponible) runCatching { nativePausar(pausa, deGolpe, breve) } }
     fun detener() { if (disponible) runCatching { nativeDetener() } }
     // false = no se pudo (el decodificador ya va en la pista siguiente)
     fun buscar(ms: Long): Boolean = disponible && runCatching { nativeBuscar(ms) }.getOrDefault(false)
@@ -433,7 +434,7 @@ object MotorNepantla {
     @Keep private external fun nativePantallaEcualizador(abierta: Boolean)
     @Keep private external fun nativeRespuestaEcualizador(perfil: String, frecuencia: Int, puntos: Int): String
     @Keep private external fun nativeFijarEcualizadorPista(token: Long, perfil: String, hash: String): String
-    @Keep private external fun nativePausar(pausa: Boolean, deGolpe: Boolean)
+    @Keep private external fun nativePausar(pausa: Boolean, deGolpe: Boolean, breve: Boolean)
     @Keep private external fun nativeDetener()
     @Keep private external fun nativeBuscar(ms: Long): Boolean
     @Keep private external fun nativeBuscarEn(token: Long, ms: Long): Boolean

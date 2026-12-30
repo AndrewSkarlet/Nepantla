@@ -829,7 +829,8 @@ fn rehacer_desde(s: &Sesion, voces: &[Voz], n: u64, nivelador: &mut Nivelador, o
     }
     if desde < n {
         let o = s.oido();
-        oidos.reiniciar(o);
+        // Vacía: enseguida vuelve a oír lo mismo
+        oidos.reiniciar(o, false);
         // La reverberación tiene que oír más. Con tope, porque se hace antes de que toque sonar
         let fs = s.frecuencia_salida.load(Relaxed);
         let calentar = (fs * CALENTAR_LIMITADOR_MS / 1000).max((fs * Efectos::calentar_ms(o.efectos) / 1000).min(CALENTAR_MAX_FRAMES));

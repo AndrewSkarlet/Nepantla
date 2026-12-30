@@ -60,12 +60,14 @@ impl Compresor {
     /// dB que se suman a lo que suena a `nivel`. Lo que ya va a `NIVEL_DE_SIEMPRE` se queda igual: así, encenderlo no cambia el
     /// volumen general, solo acerca lo bajo y lo fuerte
     fn ganancia_db(self, nivel: f64) -> f64 {
-        self.curva().map_or(0.0, |(desde, razon)| (NIVEL_DE_SIEMPRE - nivel.max(desde)) * (1.0 - 1.0 / razon))
+        self.curva().map_or(0.0, |(desde, razon)| ((NIVEL_DE_SIEMPRE - nivel.max(desde)) * (1.0 - 1.0 / razon)).min(SUBE_MAXIMO_DB))
     }
 }
 
 /// Lo que suele medir la música de hoy (dBFS, RMS)
 const NIVEL_DE_SIEMPRE: f64 = -14.0;
+/// Lo más que sube lo bajito, en dB: lo que ya subía Medio. En Fuerte llegaba a 18, y con él subía el siseo de la grabación
+const SUBE_MAXIMO_DB: f64 = 12.0;
 /// Más bajo que esto es silencio o ruido de fondo: la ganancia se queda donde iba, y no lo levanta
 const NIVEL_DE_SILENCIO: f64 = -65.0;
 
@@ -207,13 +209,14 @@ impl Efectos {
             || self.lados.iter().any(|l| l.v != 1.0) || self.extra.as_ref().is_some_and(|x| x.v != 1.0)
     }
 
-    /// Tras una búsqueda: lo de antes ya no sigue, y no hace falta rampa
-    pub fn reiniciar(&mut self, a: Ajuste) {
+    /// Tras una búsqueda: lo de antes ya no sigue, y no hace falta rampa. `sonando`: la sala conserva su eco, que se va apagando mientras entra el nuevo, como en
+    /// una de verdad. Vacía tardaba en llenarse, y al adelantar el eco empezaba más corto. En pausa se vacía: al seguir se oiría el de otro momento
+    pub fn reiniciar(&mut self, a: Ajuste, sonando: bool) {
         // El compresor sí recuerda su ganancia: la canción es la misma, y desde cero se oiría subir
         self.nivelador.olvidar(a.compresor);
         self.grave = 0.0;
         self.ancho.v = a.ancho as f64 / 100.0;
-        self.sala = None;
+        if !sonando || a.humedad() == 0.0 || self.sala.as_ref().is_some_and(|s| s.cual != a.sala) { self.sala = None; }
         self.humedad.v = a.humedad();
         self.mono.v = a.mono as u8 as f64;
         for (l, meta) in self.lados.iter_mut().zip(a.lados()) { l.v = meta; }
@@ -246,7 +249,9 @@ impl Efectos {
     /// A cada canal se le suma más de lo que lo distingue del otro. Lo del centro (la voz, el bajo) no cambia
     fn abrir(&mut self, meta: f64, datos: &mut [f64]) {
         for f in datos.chunks_exact_mut(2) {
+            // Una muestra dañada (NaN o infinita) no abre nada, ni se queda en los graves de las que siguen
             let lado = 0.5 * (f[0] - f[1]);
+            let lado = if lado.is_finite() { lado } else { 0.0 };
             self.grave += self.alfa * (lado - self.grave);
             let x = self.ancho.hacia(meta) * (lado - self.grave);
             if x != 0.0 {
@@ -527,7 +532,7 @@ mod pruebas {
         let mut d = tono(-20.0, 440.0, 48_000, 0.0);
         let mut e = Efectos::nuevo(FS);
         let mono = Ajuste { mono: true, ..Default::default() };
-        e.reiniciar(mono);
+        e.reiniciar(mono, true);
         e.procesar(mono, &mut d);
         assert!(d.chunks_exact(2).all(|f| f[0] == f[1]), "los dos lados, idénticos");
         assert!((db(rms(&d, 0)) + 26.0).abs() < 0.1, "la mitad de lo que había en uno solo");
@@ -537,7 +542,7 @@ mod pruebas {
             let mut d = original.clone();
             let a = Ajuste { balance, ..Default::default() };
             let mut e = Efectos::nuevo(FS);
-            e.reiniciar(a);
+            e.reiniciar(a, true);
             e.procesar(a, &mut d);
             for (s, o) in d.chunks_exact(2).zip(original.chunks_exact(2)) { assert_eq!((s[0], s[1]), (o[0] * izq, o[1] * der)); }
         }
@@ -549,7 +554,7 @@ mod pruebas {
         let mut d = tono(-20.0, 440.0, 48_000, 0.0);
         let a = Ajuste { mono: true, balance: 100, ..Default::default() };
         let mut e = Efectos::nuevo(FS);
-        e.reiniciar(a);
+        e.reiniciar(a, true);
         e.procesar(a, &mut d);
         assert!(rms(&d, 0) == 0.0 && db(rms(&d, 1)) > -27.0);
     }
@@ -591,7 +596,7 @@ mod pruebas {
             let original = tono(-20.0, hz, 48_000, -1.0);
             let mut d = original.clone();
             let mut e = Efectos::nuevo(FS);
-            e.reiniciar(a);
+            e.reiniciar(a, true);
             e.procesar(a, &mut d);
             let sube = db(rms(&d[24_000..], 0)) - db(rms(&original[24_000..], 0));
             assert!((minimo..maximo).contains(&sube), "{hz} Hz: {sube}");
@@ -639,6 +644,54 @@ mod pruebas {
         e.procesar(a, &mut d);
         assert!(d[100_000..].iter().all(|x| x.is_finite() && x.abs() < 10.0));
         assert!(rms(&d[100_000..], 0) > 0.01);
+    }
+
+    /// En Fuerte, lo muy bajito subía 18 dB y con él el siseo
+    #[test]
+    fn el_compresor_no_levanta_el_siseo() {
+        for c in [Compresor::Suave, Compresor::Medio, Compresor::Fuerte] {
+            for nivel in [-64.0, -50.0, -38.0, -30.0] { assert!(c.ganancia_db(nivel) <= 12.0 + 1e-9, "{c:?} a {nivel}: {}", c.ganancia_db(nivel)); }
+        }
+        let mut d = tono(-55.0, 1_000.0, 144_000, 1.0);
+        Efectos::nuevo(FS).procesar(Ajuste { compresor: Compresor::Fuerte, ..Default::default() }, &mut d);
+        assert!((db(rms(&d[192_000..], 0)) + 43.0).abs() < 0.2);
+    }
+
+    /// «Sonido más abierto»: una muestra dañada solo se daña a sí misma. Antes, los graves de lo que seguía en ese trozo salían dañados también
+    #[test]
+    fn una_muestra_danada_no_rompe_las_que_siguen() {
+        let a = Ajuste { ancho: 100, ..Default::default() };
+        for malo in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let (mut sano, mut d) = (ruido(2_000), ruido(2_000));
+            d[1_000] = malo;
+            for v in [&mut sano, &mut d] { let mut e = Efectos::nuevo(FS); e.reiniciar(a, true); e.procesar(a, v); }
+            assert!(d.iter().enumerate().all(|(i, x)| i == 1_000 || x.is_finite()), "{malo}");
+            assert!(d[1_200..].iter().zip(&sano[1_200..]).all(|(x, y)| (x - y).abs() < 0.02), "{malo}: y suenan casi igual que sin ella");
+        }
+    }
+
+    /// Andrew, 29 dic 2026: al adelantar, el eco arrancaba más corto. Buscando con la música sonando, la sala sigue llena
+    #[test]
+    fn al_adelantar_el_eco_no_empieza_vacio() {
+        let a = Ajuste { sala: Sala::Catedral, reverberacion: 100, ..Default::default() };
+        // Cuánto eco hay en los primeros 50 ms de lo que sigue
+        let eco = |sonando: Option<bool>| {
+            let mut e = Efectos::nuevo(FS);
+            e.reiniciar(a, true);
+            e.procesar(a, &mut ruido(FS as usize * 4));
+            if let Some(s) = sonando { e.reiniciar(a, s); }
+            let (seca, mut d) = (ruido(2_400), ruido(2_400));
+            e.procesar(a, &mut d);
+            rms(&d.iter().zip(&seca).map(|(x, y)| x - y).collect::<Vec<_>>(), 0)
+        };
+        let (sigue, busca, en_pausa) = (eco(None), eco(Some(true)), eco(Some(false)));
+        assert!((db(busca) - db(sigue)).abs() < 0.5, "{busca} contra {sigue}");
+        assert!(db(en_pausa) < db(sigue) - 6.0, "en pausa no queda eco de antes: {en_pausa}");
+        // Otra sala, o ninguna: no se conserva
+        let mut e = Efectos::nuevo(FS);
+        e.procesar(a, &mut ruido(1_000));
+        e.reiniciar(Ajuste { sala: Sala::Cuarto, ..a }, true);
+        assert!(e.sala.is_none());
     }
 
     /// Cuánto cuesta por segundo de música, con todo encendido: `cargo test --release --lib costo_de_los_efectos -- --ignored --nocapture`

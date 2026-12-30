@@ -430,12 +430,13 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFijarPlan(m
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePausar(mut env: EnvUnowned, _yo: JObject, pausa: jboolean, de_golpe: jboolean) {
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePausar(mut env: EnvUnowned, _yo: JObject, pausa: jboolean, de_golpe: jboolean, breve: jboolean) {
     nativa(&mut env, "nativePausar", || (), |_| protegido("nativePausar", (), || {
         if let Some(s) = sesion_actual() {
             let pausar = pausa == JNI_TRUE;
             // Antes que la pausa: el callback ya la ve al verla. También si ya se estaba apagando poco a poco
             s.compartido.pausa_de_golpe.store(pausar && de_golpe == JNI_TRUE, Relaxed);
+            s.compartido.pausa_breve.store(pausar && breve == JNI_TRUE, Relaxed);
             if s.estado().es_final() || s.compartido.pausa.swap(pausar, std::sync::atomic::Ordering::AcqRel) == pausar {
                 return;
             }
@@ -922,17 +923,6 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbEntrar(m
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbSalir(mut env: EnvUnowned, _yo: JObject) -> jstring {
     nativa_texto(&mut env, "nativeUsbSalir", String::new(), |_| protegido("nativeUsbSalir", String::new(), usb::exclusivo::salir))
-}
-
-/// Reinicia el DAC después de nativeUsbSalir y de soltar sus interfaces, con la conexión todavía abierta. "" = bien; si no, por qué no
-#[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbReiniciar(mut env: EnvUnowned, _yo: JObject, fd: jint) -> jstring {
-    nativa_texto(&mut env, "nativeUsbReiniciar", "Error interno del motor".into(), |_| protegido("nativeUsbReiniciar", "Error interno del motor".into(), move || {
-        #[cfg(target_os = "android")]
-        return usb::usbfs::reiniciar(fd).err().unwrap_or_default();
-        #[cfg(not(target_os = "android"))]
-        { let _ = fd; "Solo en Android".into() }
-    }))
 }
 
 /// Prueba: seguir el ritmo de los DAC asíncronos (usb/retorno.rs)

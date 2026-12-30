@@ -84,6 +84,10 @@ pub struct Compartido {
     pub fundido_pausa_frames: AtomicU32,
     /// Pausar sin fundido: se desconectaron los audífonos, y lo que siga saldría por la bocina
     pub pausa_de_golpe: AtomicBool,
+    /// Pausar con un fundido de `PAUSA_BREVE_MS` como mucho: entra una llamada u otra app, y el de «Largo» seguiría sonando encima
+    pub pausa_breve: AtomicBool,
+    /// Lo más que dura el fundido con `pausa_breve`, en frames de salida. Lo fija la sesión junto con el otro
+    pub breve_frames: AtomicU32,
     /// Cuánto del fundido va apagado: 0 = a su volumen, todo = callado. Solo lo toca el callback
     pausa_apagado: AtomicU32,
     /// Lo último que entregó el callback fue música (y no silencio): solo entonces hay algo que apagar poco a poco
@@ -129,6 +133,8 @@ impl Compartido {
             rampa_entrada: AtomicU32::new(0),
             fundido_pausa_frames: AtomicU32::new(0),
             pausa_de_golpe: AtomicBool::new(false),
+            pausa_breve: AtomicBool::new(false),
+            breve_frames: AtomicU32::new(0),
             pausa_apagado: AtomicU32::new(0),
             sonaba: AtomicBool::new(false),
             corte_en: AtomicU64::new(0),
@@ -255,10 +261,12 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
     let largo = if exacta { 0 } else { c.fundido_pausa_frames.load(Relaxed) };
     let apagado = if pausa && (!c.sonaba.load(Relaxed) || c.pausa_de_golpe.load(Relaxed)) { largo } else { c.pausa_apagado.load(Relaxed).min(largo) };
     c.pausa_apagado.store(apagado, Relaxed);
+    // Cuánto del fundido se avanza con cada frame. Con prisa va a saltos, y así un cambio de idea a medio camino sigue desde el mismo volumen
+    let paso = if pausa && c.pausa_breve.load(Relaxed) { c.fundido_pausa_frames.load(Relaxed).div_ceil(c.breve_frames.load(Relaxed).max(1)).max(1) } else { 1 };
     let callado = pausa && apagado == largo;
     let de_pausa = |i: usize| {
         let i = i as u32 + 1;
-        let a = if pausa { apagado.saturating_add(i).min(largo) } else { apagado.saturating_sub(i) };
+        let a = if pausa { apagado.saturating_add(i.saturating_mul(paso)).min(largo) } else { apagado.saturating_sub(i) };
         if a == 0 { 1.0 } else { let x = (largo - a) as f64 / largo as f64; x * x * (3.0 - 2.0 * x) }
     };
     if c.descartar.load(Relaxed) {
@@ -276,7 +284,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
             let n = total.saturating_sub(hechos).min(hay).min(destino.len() / 2);
             fundidos = consumidor.entregar(&mut destino[..n * 2], |i| if exacta { 1.0 } else { apagar(hechos + i + 1, total) * de_pausa(i) }) / 2;
             // El de la pausa también avanza: si no, el siguiente callback lo empezaría otra vez, y el volumen subiría de golpe
-            c.pausa_apagado.store(if pausa { (apagado + n as u32).min(largo) } else { apagado.saturating_sub(n as u32) }, Relaxed);
+            c.pausa_apagado.store(if pausa { apagado.saturating_add((n as u32).saturating_mul(paso)).min(largo) } else { apagado.saturating_sub(n as u32) }, Relaxed);
             // No cabe en este callback: sigue en el que viene. Antes se apretaba en uno solo, y en USB son 5 ms
             if n > 0 && hechos + n < total {
                 c.descarte_hechos.store((hechos + n) as u32, Relaxed);
@@ -315,10 +323,10 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &
         return;
     }
     // El fundido de la pausa se acaba a la mitad de este callback: de ahí en adelante, silencio sin gastar música
-    let (destino, callar) = destino.split_at_mut(if pausa { destino.len().min((largo - apagado) as usize * 2) } else { destino.len() });
+    let (destino, callar) = destino.split_at_mut(if pausa { destino.len().min((largo - apagado).div_ceil(paso) as usize * 2) } else { destino.len() });
     callar.fill(T::SILENCIO);
     let oidos = (destino.len() / 2) as u32;
-    c.pausa_apagado.store(if pausa { apagado + oidos } else { apagado.saturating_sub(oidos) }, Relaxed);
+    c.pausa_apagado.store(if pausa { apagado.saturating_add(oidos.saturating_mul(paso)).min(largo) } else { apagado.saturating_sub(oidos) }, Relaxed);
     // Fundido de entrada tras una búsqueda: los primeros frames de este callback
     let mut rampa = c.rampa_entrada.load(Relaxed) as usize;
     if exacta && rampa > 0 {

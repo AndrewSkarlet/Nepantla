@@ -60,20 +60,12 @@ const USBDEVFS_DISCONNECT: u32 = (b'U' as u32) << 8 | 22;
 const USBDEVFS_CONNECT: u32 = (b'U' as u32) << 8 | 23;
 const _: () = assert!(std::mem::size_of::<PedidoControlador>() == 16);
 const _: () = assert!(std::mem::size_of::<PedidoAlterno>() == 8 && std::mem::size_of::<Urb>() == 56 && std::mem::size_of::<Paquete>() == 12);
-const USBDEVFS_RESET: u32 = (b'U' as u32) << 8 | 20;
 const URB_ISO: u8 = 0;
 /// Lo antes posible, detrás del anterior
 const URB_YA: u32 = 2;
 const ESPERA_ESCRIBIR_MS: u32 = 1_000;
 
 fn ultimo() -> String { std::io::Error::last_os_error().to_string() }
-
-/// Reinicia el DAC, con sus interfaces ya sueltas: casi como desconectarlo y conectarlo. El núcleo le vuelve a poner su controlador.
-/// Err con ENODEV: el núcleo lo trató como a otro aparato, y Android lo ve llegar de nuevo
-pub fn reiniciar(fd: i32) -> Result<(), String> {
-    // SAFETY: RESET no lleva datos
-    if unsafe { libc::ioctl(fd, USBDEVFS_RESET as _) } < 0 { Err(ultimo()) } else { Ok(()) }
-}
 
 impl Puerto for Usbfs {
     fn leer(&self, tipo: u8, pedido: u8, valor: u16, indice: u16, donde: &mut [u8]) -> Result<usize, String> { Control::leer(&mut Usbfs(self.0), tipo, pedido, valor, indice, donde) }
