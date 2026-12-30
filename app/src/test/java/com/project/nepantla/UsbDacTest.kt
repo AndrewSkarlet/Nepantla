@@ -46,6 +46,17 @@ class UsbDacTest {
         assertTrue(!suenaEnAndroid(emptyList()))
     }
 
+    @Test fun `al pausar solo se avisa si la salida tarda en soltarse`() {
+        fun tarda(silencio: Boolean = true, soltar: Boolean = true, suelto: Boolean = false, perdido: Boolean = false) =
+            tardaEnSoltarse(JSONObject().put("con_silencio", silencio).put("soltar_al_pausar", soltar).put("suelto", suelto).put("perdido", perdido))
+        assertTrue(tarda())
+        assertTrue("suena sin el silencio", !tarda(silencio = false))
+        assertTrue("no se suelta al pausar", !tarda(soltar = false))
+        assertTrue("Android ya lo tiene", !tarda(suelto = true))
+        assertTrue("se desconectó", !tarda(perdido = true))
+        assertTrue("un motor que no lo dice", !tardaEnSoltarse(JSONObject("{}")))
+    }
+
     @Test fun `en pausa se dice que esta suelto`() {
         val e = """{"frecuencia":null,"bits":24,"bufer_ms":200,"suelto":%s,"solo_salida":true,"veces_suelto":3}"""
         assertTrue(textoAhoraDac(JSONObject(e.format("true"))).let { it.startsWith("En pausa: ahora lo puede usar Android") && "se soltó 3 veces" in it })

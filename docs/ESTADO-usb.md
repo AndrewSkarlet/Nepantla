@@ -229,7 +229,9 @@ música cuatro veces en nueve segundos (error 108), y Core se rendía a la cuart
 - **Los 3.5 s no se acortan**, y soltar antes no ayuda. Queda el hueco: la app que entre ahí seguiría muda hasta que pare unos 3 s (supuesto, sin probar).
 - Con el Echo-BP y el KT, soltar al pausar encendido y sin silencio, se puede soltar enseguida si Android ya cerró su salida (deducido del registro; no se oyó, y el KT no se probó). Si otra app o un aviso sonó en los 3 s de antes,
   tienen el mismo hueco.
-- Propuesto a Andrew, sin respuesta: un aviso en pantalla al pausar con los EarPods. No se empieza sin su sí.
+- **Aviso al pausar** (app 0.35.0; pedido por Andrew el 30 dic, para cualquier salida así y no solo los EarPods): «Espera unos segundos antes de abrir otra app: con esta salida, si empieza antes no se oye». Sale si Core dice
+  que ese DAC lleva el silencio y se suelta al pausar. Hoy Core lo pone solo en los que son USB Audio 3; no detecta por sí mismo otros que lo necesiten. No sale si la pausa la causó otra app al empezar a sonar: ahí ya sería
+  tarde. **Sin compilar en Android y sin probar en un teléfono.**
 
 **Falta probar en un teléfono:** pausar y abrir otra app; abrir un video con la música sonando; seguir tras una pausa larga; el aviso del máximo con el Echo-BP, **sin los audífonos puestos**; y salir en el Motorola sin reconectar.
 

@@ -95,6 +95,7 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.35.0 Beta" to listOf("Al pausar con unos audífonos USB que tardan en soltarse, como los EarPods, un aviso dice que esperes unos segundos antes de abrir otra app."),
     "Nepantla 0.34.1 Beta" to listOf("Bloquear y desbloquear el teléfono, o recibir avisos, ya no apaga BitPerfect ni BitperfectXMixed."),
     "Motor 0.46.1" to listOf(
         "Si Android interrumpe varias veces seguidas la música que va directo al DAC, se sigue tocando. Antes se daba el DAC por perdido a la cuarta.",

@@ -421,6 +421,9 @@ object UsbDac {
         return true
     }
 
+    // Al pausar: si otra app que empiece enseguida se quedaría muda. Lo dice Core del DAC que tiene, no una lista de modelos
+    fun tardaEnSoltarse(): Boolean = exclusivo != null && MotorNepantla.usbEstado()?.let(::tardaEnSoltarse) == true
+
     fun pasosMaximos(): Int = pasosMaximos(AjustesAudio.topeVolumen, AjustesAudio.bitPerfect, maximoDb)
     fun extraDeNepantla(): Int = if (exclusivo == null) 0 else extraDeNepantla(volumen, AjustesAudio.bitPerfect, maximoDb)
 
@@ -492,6 +495,7 @@ const val SIGUE_CONECTADO = "Sigue conectado, pero dejó de aceptar música"
 fun textoPerdida(sigue: Boolean, motivo: String?): String = (if (sigue) SIGUE_CONECTADO else "Ya no está conectado") + motivo?.let { " ($it)" }.orEmpty()
 
 const val RECONECTAR = "Desconecta el DAC y vuelve a conectarlo para oírlo otra vez con Android"
+const val ESPERA_AL_PAUSAR = "Espera unos segundos antes de abrir otra app: con esta salida, si empieza antes no se oye"
 const val AVISANDO = "Devolviéndole el DAC a Android…"
 const val AVISADO = "Android ya volvió a ver el DAC. Si no se oye, desconéctalo y vuelve a conectarlo"
 const val DEVUELTO_SIN_MAS = "Android ya puede usar el DAC otra vez"
@@ -501,6 +505,11 @@ private fun claveDac(d: UsbDevice) = String.format(Locale.US, "%04x:%04x", d.ven
 
 // `usos`: los de lo que suena por Android en este momento
 fun suenaEnAndroid(usos: List<Int>): Boolean = usos.any { it != AudioAttributes.USAGE_ASSISTANCE_SONIFICATION }
+
+// El silencio de Android que algunas salidas necesitan para sonar se cierra 3.5 s antes de soltarlas, y otra app que empiece en ese rato queda muda (Sonda 0.7.1,
+// oído por Andrew el 30 dic 2026). Sin soltar al pausar no hay espera que avisar: el DAC sigue siendo de Nepantla
+fun tardaEnSoltarse(estado: JSONObject): Boolean =
+    estado.optBoolean("con_silencio") && estado.optBoolean("soltar_al_pausar") && !estado.optBoolean("suelto") && !estado.optBoolean("perdido")
 
 // La interfaz por la que sale la música, si es una sola: entonces basta con tomar esa
 fun salidaUnica(leido: JSONObject): Int? = leido.optJSONObject("dac")?.optJSONArray("salidas").lista().map { it.optInt("interfaz") }.distinct().singleOrNull()

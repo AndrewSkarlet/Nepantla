@@ -7,7 +7,7 @@ Para empezar un trabajo nuevo, lee esto. El detalle está en los enlaces y las r
 | Parte | Versión | Dónde | Estado |
 |---|---|---|---|
 | Nepantla en `main` (punto de retorno) | app 0.31.0, motor 0.43.0, interfaz 0.36.0 | `main` `8a88d0e` | Probada por Andrew el 29 dic: «salió bien» |
-| Nepantla en curso | app 0.34.1, motor 0.46.1, interfaz 0.38.2 | `adrcldev/project-thread-kvkaoo`, sin PR ni merge | Añade BitPerfect y USB directo. La 0.34.1 está sin probar en teléfono |
+| Nepantla en curso | app 0.35.0, motor 0.46.1, interfaz 0.38.2 | `adrcldev/project-thread-kvkaoo`, sin PR ni merge | Añade BitPerfect y USB directo. La última APK es la 0.34.1, sin probar en teléfono. La 0.35.0 (aviso al pausar) no tiene APK: se junta con lo que siga |
 | Codecs | 0.2.0 | `main`; Nepantla fija `459c7ff` | Ver [ESTADO-codecs](ESTADO-codecs.md) |
 | Cuiclatl (BPM, tonalidad, golpes) | 0.5.0 | `main`; Nepantla fija `6571fee` | Falta medir con más música |
 | Sonda (pruebas en teléfono) | 0.7.1 | `adrcldev/project-thread-5p36dq`, por delante de su `main` | «Otra app justo después de soltar», probada con los EarPods y el Echo-BP |
@@ -48,7 +48,6 @@ Qué número sube con cada cambio: [ESTADO-versiones](ESTADO-versiones.md).
 
 - Probar la 0.34.1: con el Echo-BP y el sonido del teléfono encendido, apagar «Soltar el DAC al pausar», bloquear y desbloquear con avisos.
 - Probar los EarPods en la app: que suenen, pausar, seguir y salir sin reconectar.
-- Decidir si quiere un aviso en pantalla al pausar con los EarPods: otra app que empiece antes de 3.5 s queda muda.
 - Decir cuándo unir la rama, cuándo empezar los fallos anotados y qué licencia lleva Nepantla.
 - Las pruebas pendientes de Red: [«Por probar»](ESTADO-red.md#por-probar).
 

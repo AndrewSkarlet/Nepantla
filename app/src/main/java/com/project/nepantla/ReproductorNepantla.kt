@@ -1815,6 +1815,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         return MedidorHiloPrincipal.medir("reproducir_pausar") {
             if (!playWhenReady && (this.playWhenReady || pausaPorFoco.activa)) anotarParada("Pausa pedida desde ${PlaybackService.quienPide() ?: "la app"}")
+            val sonaba = this.playWhenReady
             this.playWhenReady = playWhenReady
             motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
             reconexion.ordenDelUsuario()
@@ -1835,6 +1836,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             } else {
                 // Con la radio puesta, la sesión es suya
                 if (!RadioNucleo.usaElMotor) MotorNepantla.pausar(true)
+                if (sonaba && UsbDac.tardaEnSoltarse()) avisar(ESPERA_AL_PAUSAR)
                 abandonarFoco() // pausa del usuario: ya no se necesita el foco
             }
             actualizarWakeLock()
