@@ -935,6 +935,12 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbReinicia
     }))
 }
 
+/// Prueba: seguir el ritmo de los DAC asíncronos (usb/retorno.rs)
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbSeguirRetorno(mut env: EnvUnowned, _yo: JObject, si: jboolean) {
+    nativa(&mut env, "nativeUsbSeguirRetorno", || (), |_| protegido("nativeUsbSeguirRetorno", (), || usb::exclusivo::seguir_retorno(si)))
+}
+
 /// En centésimas de dB, 0 o menos; el mínimo de un entero = mudo. Sube poco a poco y baja enseguida
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbVolumen(mut env: EnvUnowned, _yo: JObject, centesimas: jint) {

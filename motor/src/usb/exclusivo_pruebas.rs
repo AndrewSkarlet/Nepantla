@@ -27,7 +27,9 @@ struct Falso { visto: Arc<Mutex<Visto>>, obedece: bool, se_va_tras: usize, uac2:
     /// Al fallar, cuántos de los últimos envíos no habían llegado
     pierde: Arc<AtomicU32>,
     /// El reloj no contesta por la interfaz de salida
-    mudo_por_ahi: bool }
+    mudo_por_ahi: bool,
+    /// Lo que contesta por su retorno, si es asíncrono
+    pide: Option<[u8; 3]> }
 impl Falso {
     fn permiso(&self, tipo: u8, indice: u16) -> Result<(), String> {
         assert!(!self.suelto.load(Relaxed), "le habla a un DAC que ya soltó");
@@ -36,7 +38,7 @@ impl Falso {
     }
 }
 /// `traspies`: en cuántos envíos más falla uno, sin que el DAC se haya ido (0 = ninguno)
-struct Tubo { roba: Arc<AtomicBool>, pierde: Arc<AtomicU32>, enviados: Vec<(Vec<u32>, Vec<u8>)>, rechazado: Option<(Vec<u32>, Vec<u8>)>, traspies: Arc<AtomicU32>, visto: Arc<Mutex<Visto>>, fuera: VecDeque<()>, se_va_tras: usize, ancho: usize }
+struct Tubo { pide: Option<[u8; 3]>, oye: bool, roba: Arc<AtomicBool>, pierde: Arc<AtomicU32>, enviados: Vec<(Vec<u32>, Vec<u8>)>, rechazado: Option<(Vec<u32>, Vec<u8>)>, traspies: Arc<AtomicU32>, visto: Arc<Mutex<Visto>>, fuera: VecDeque<()>, se_va_tras: usize, ancho: usize }
 
 impl Puerto for Falso {
     fn leer(&self, t: u8, pedido: u8, valor: u16, indice: u16, d: &mut [u8]) -> Result<usize, String> {
@@ -86,13 +88,16 @@ impl Puerto for Falso {
     }
     fn sigue(&self) -> bool { !self.muerto.load(Relaxed) && self.visto.lock().unwrap().paquetes.len() < self.se_va_tras }
     fn ritmo(&self, _: &Extremo) -> Result<u32, String> { Ok(if self.uac2 { 8_000 } else { 1_000 }) }
-    fn flujo(&self, e: &Extremo) -> Box<dyn Isocrono> {
+    fn flujo(&self, e: &Extremo, r: Option<&Extremo>) -> Box<dyn Isocrono> {
         self.visto.lock().unwrap().flujos += 1;
         // En uac1(), la salida de 16 bits es la de paquetes de 200 bytes
-        Box::new(Tubo { roba: self.roba.clone(), pierde: self.pierde.clone(), enviados: vec![], rechazado: None, traspies: self.traspies.clone(), visto: self.visto.clone(), fuera: VecDeque::new(), se_va_tras: self.se_va_tras, ancho: if self.uac2 { 4 } else if e.max_bytes == 200 { 2 } else { 3 } })
+        assert!(r.is_none() || r.unwrap().direccion & 0x80 != 0);
+        Box::new(Tubo { pide: self.pide, oye: false, roba: self.roba.clone(), pierde: self.pierde.clone(), enviados: vec![], rechazado: None, traspies: self.traspies.clone(), visto: self.visto.clone(), fuera: VecDeque::new(), se_va_tras: self.se_va_tras, ancho: if self.uac2 { 4 } else if e.max_bytes == 200 { 2 } else { 3 } })
     }
 }
 impl Isocrono for Tubo {
+    fn escuchar(&mut self, si: bool) { assert!(si || self.fuera.is_empty()); self.oye = si; }
+    fn retorno(&mut self) -> Option<Vec<u8>> { self.pide.filter(|_| self.oye).map(|b| b.to_vec()) }
     fn enviar(&mut self, paquetes: &[u32], datos: &[u8]) -> Result<(), Perdido> {
         assert_eq!(paquetes.iter().sum::<u32>() as usize, datos.len());
         if self.traspies.try_update(Relaxed, Relaxed, |n| n.checked_sub(1)) == Ok(1) { self.rechazado = Some((paquetes.to_vec(), datos.to_vec())); return Err(Perdido("ENOENT".into())); }
@@ -124,7 +129,7 @@ impl Isocrono for Tubo {
 
 fn falso(obedece: bool, se_va_tras: usize) -> (Arc<Falso>, Arc<Mutex<Visto>>) {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    (Arc::new(Falso { visto: visto.clone(), obedece, se_va_tras, uac2: false, reloj: AtomicU32::new(48_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false }), visto)
+    (Arc::new(Falso { visto: visto.clone(), obedece, se_va_tras, uac2: false, reloj: AtomicU32::new(48_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None }), visto)
 }
 const FRECUENCIA: u32 = 48_000;
 const PETICION: Peticion = Peticion { frecuencia: FRECUENCIA, canales: 2, rendimiento: 0, formato: codigos::FORMATO_I24, dispositivo: None, backend: crate::salida::Backend::AAudio };
@@ -252,7 +257,7 @@ fn si_le_cambian_la_frecuencia_la_vuelve_a_poner() {
 #[test]
 fn con_reloj_propio_y_32_bits() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false });
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None });
     let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     assert_eq!((e.estado()["frecuencias"].clone(), e.bits, p.reloj.load(Relaxed)), (serde_json::json!([44_100, 48_000, 88_200, 96_000, 176_400, 192_000]), 32, 48_000));
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 20_000);
@@ -269,7 +274,7 @@ fn con_reloj_propio_y_32_bits() {
 #[test]
 fn devuelve_el_reloj_que_tenia() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false });
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None });
     let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
     assert_eq!(p.reloj.load(Relaxed), 44_100);
@@ -284,7 +289,7 @@ fn devuelve_el_reloj_que_tenia() {
 #[test]
 fn un_reloj_que_no_contesta_vuelve_a_48() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto, obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(0), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false });
+    let p = Arc::new(Falso { visto, obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(0), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None });
     let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
     e.devolver();
@@ -599,7 +604,7 @@ fn se_lee_por_que_hubo_un_corte() {
 #[test]
 fn tras_un_cierre_de_golpe_se_devuelve_lo_de_antes() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false });
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None });
     visto.lock().unwrap().db = [-5 * 256; 3];
     let guardado = { let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap(); e.originales().to_string() };
     // Aquí se cierra: nadie llamó a `devolver`
@@ -981,4 +986,48 @@ fn en_pausa_el_volumen_de_nepantla_se_mueve() {
     e.fijar_volumen(0);
     for _ in 0..60 { e.ajustar_volumen(); }
     assert!(!e.baja_el_volumen());
+}
+
+/// Un DAC asíncrono (la salida de 24 bits de `uac1`) que va 1000 partes por millón más rápido. Las muestras son las mismas; solo cambia cuántas van por paquete
+#[test]
+fn al_asincrono_se_le_sigue_el_ritmo() {
+    let pide = |hz: f64| { let b = ((hz / 1000.0 * 16384.0).round() as u32).to_le_bytes(); [b[0], b[1], b[2]] };
+    let suena = |pide: Option<[u8; 3]>, seguir: bool| {
+        let (p, visto) = falso(true, usize::MAX);
+        let p = Arc::new(Falso { pide, visto: visto.clone(), ..Arc::into_inner(p).unwrap() });
+        let e = solo_salida(&p);
+        e.seguir.store(seguir, Relaxed);
+        let musica = escalera(400_000);
+        let (flujo, c) = poner_a_sonar(&e, &musica);
+        hasta(&|| c.posicion_frames.load(Relaxed) > 100_000);
+        // Pausar lo suelta, y al volver lo oye otra vez
+        c.pausa.store(true, Relaxed);
+        hasta(&|| p.suelto.load(Relaxed));
+        c.pausa.store(false, Relaxed);
+        hasta(&|| c.posicion_frames.load(Relaxed) == 200_000);
+        let ppm = e.estado()["retorno"]["ppm"].as_f64();
+        drop(flujo);
+        let v = visto.lock().unwrap();
+        assert_eq!(v.muestras.iter().copied().filter(|x| *x != 0).collect::<Vec<_>>(), musica);
+        (v.paquetes.iter().map(|b| b / 6).collect::<Vec<_>>(), ppm)
+    };
+    let (paquetes, ppm) = suena(Some(pide(48_048.0)), true);
+    assert!((ppm.unwrap() - 1_000.0).abs() < 60.0, "{ppm:?}");
+    assert!(paquetes.contains(&49) && paquetes.iter().all(|n| [48, 49].contains(n)));
+    // Apagado, o si contesta cualquier cosa, como siempre
+    for (pide, seguir) in [(Some(pide(48_048.0)), false), (Some([0xFF; 3]), true), (None, true)] {
+        let (paquetes, ppm) = suena(pide, seguir);
+        assert!(paquetes.iter().all(|n| *n == 48) && ppm.is_none());
+    }
+}
+
+/// Con millonésimas salen los mismos paquetes que con la cuenta de antes, en enteros
+#[test]
+fn el_ritmo_de_los_demas_no_cambia() {
+    for hz in descriptores::FRECUENCIAS {
+        for por_segundo in [1_000u32, 2_000, 4_000, 8_000] {
+            let (mut r, mut resto) = (Ritmo::nuevo(hz, por_segundo), 0u32);
+            for _ in 0..20_000 { resto += hz; assert_eq!(r.siguiente(), resto / por_segundo); resto %= por_segundo; }
+        }
+    }
 }

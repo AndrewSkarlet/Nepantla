@@ -9,6 +9,7 @@ Todas son betas de diciembre de 2026.
 - BitPerfect y BitperfectXMixed sueltan el DAC al pausar, para que otras apps suenen por él, y lo toman otra vez al seguir.
 - Si el DAC no deja mover su volumen, BitPerfect sale siempre al máximo; la primera vez avisa y espera respuesta.
 - Si Android interrumpe la música que va directo al DAC, se repite lo que faltó.
+- Experimentos en Nepantla Depuración, apagados: «USB Exclusive Directo» (cada canción con sus propios bits) y seguir el ritmo de los DAC asíncronos.
 
 ## 0.32.2
 

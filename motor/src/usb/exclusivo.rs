@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::consulta::{self, Consulta, Control, NivelDac};
-use super::descriptores::{self, Clase, Dac, Extremo, Frecuencias, Modo, Salida};
+use super::descriptores::{self, Clase, Dac, Extremo, Frecuencias, Modo, Salida, Sincronia};
+use super::retorno::{Seguidor, MICRO};
 use crate::contratos::{ErrorMotor, InfoSalida};
 use crate::salida::{bufer::Lector, codigos, Corte, Despedida, llenar_crudo, Compartido, FlujoActivo, Peticion};
 
@@ -52,6 +53,13 @@ const GUARDIA: Duration = Duration::from_millis(2_500);
 /// Cuántas veces seguidas se vuelve a empezar si el DAC sigue ahí pero no acepta un envío
 const REINTENTOS: u32 = 3;
 
+/// Prueba de Nepantla Depuración, apagada: seguir a los DAC asíncronos (`retorno.rs`). Vale desde la siguiente vez que empieza a sonar
+static SEGUIR_RETORNO: AtomicBool = AtomicBool::new(false);
+pub fn seguir_retorno(si: bool) {
+    SEGUIR_RETORNO.store(si, Relaxed);
+    if let Some(e) = activo() { e.seguir.store(si, Relaxed); }
+}
+
 /// El DAC, ya tomado por la app. Se usa desde varios hilos
 pub trait Puerto: Send + Sync {
     fn leer(&self, tipo: u8, pedido: u8, valor: u16, indice: u16, donde: &mut [u8]) -> Result<usize, String>;
@@ -59,7 +67,8 @@ pub trait Puerto: Send + Sync {
     fn alterno(&self, interfaz: u8, alterno: u8) -> Result<(), String>;
     /// Paquetes por segundo que lleva ese extremo (depende de la velocidad del puerto)
     fn ritmo(&self, e: &Extremo) -> Result<u32, String>;
-    fn flujo(&self, e: &Extremo) -> Box<dyn Isocrono>;
+    /// `retorno`: por donde un DAC asíncrono dice a qué ritmo va
+    fn flujo(&self, e: &Extremo, retorno: Option<&Extremo>) -> Box<dyn Isocrono>;
     /// ¿Sigue conectado? Un envío que falla no siempre es que se fue
     fn sigue(&self) -> bool;
     /// Devolverle la interfaz a Android, y volver a quitársela. Solo si no se tomó la de control: su tarjeta de sonido sigue ahí
@@ -79,6 +88,10 @@ pub trait Isocrono: Send {
     fn esperar(&mut self, ms: u32) -> Result<Option<u32>, Perdido>;
     /// Después de un fallo: lo que se le dio y no llegó al DAC, en orden, para repetirlo. Ya no se puede enviar más por aquí
     fn pendientes(&mut self) -> Pendientes;
+    /// Empezar o dejar de oír el retorno. Dejar, solo sin nada en camino. Si no se puede, la música sigue igual
+    fn escuchar(&mut self, _si: bool) {}
+    /// Lo último que dijo el DAC, si dijo algo desde la vez anterior
+    fn retorno(&mut self) -> Option<Vec<u8>> { None }
 }
 
 /// `contados`: cuántos paquetes de estos (o que sí llegaron, ya con el fallo) se dieron por perdidos
@@ -90,17 +103,26 @@ impl Control for Lee<'_> {
     fn leer(&mut self, tipo: u8, pedido: u8, valor: u16, indice: u16, donde: &mut [u8]) -> Result<usize, String> { self.0.leer(tipo, pedido, valor, indice, donde) }
 }
 
-/// Cuántos frames van en cada paquete: a 44.1 kHz no son todos iguales
-pub struct Ritmo { hz: u32, por_segundo: u32, resto: u32 }
+/// Cuántos frames van en cada paquete: a 44.1 kHz no son todos iguales. `micro`: en millonésimas de Hz, para seguir a un DAC que lleva su reloj
+pub struct Ritmo { micro: u64, por_segundo: u64, resto: u64, tope: u64 }
 impl Ritmo {
-    pub fn nuevo(hz: u32, por_segundo: u32) -> Self { Self { hz, por_segundo, resto: 0 } }
+    pub fn nuevo(hz: u32, por_segundo: u32) -> Self { Self { micro: hz as u64 * MICRO, por_segundo: por_segundo as u64, resto: 0, tope: u64::MAX } }
     pub fn siguiente(&mut self) -> u32 {
-        self.resto += self.hz;
-        let n = self.resto / self.por_segundo;
-        self.resto %= self.por_segundo;
-        n
+        self.resto += self.micro;
+        let uno = self.por_segundo * MICRO;
+        let n = (self.resto / uno).min(self.tope);
+        // Lo que no cupo no se junta: si el DAC pide más de lo que cabe, no hay cómo dárselo
+        self.resto %= uno;
+        n as u32
     }
-    fn mayor(&self) -> u32 { self.hz.div_ceil(self.por_segundo) }
+    pub fn fijar(&mut self, micro: u64) { self.micro = micro; }
+    fn mayor(&self) -> u32 { self.micro.div_ceil(self.por_segundo * MICRO) as u32 }
+    /// Un paquete puede llevar un frame más, si cabe
+    fn que_sigue(hz: u32, por_segundo: u32, s: &Salida) -> Self {
+        let r = Self::nuevo(hz, por_segundo);
+        let tope = (r.mayor() + 1).min(s.extremo.max_bytes / (2 * s.bytes_por_muestra as u32).max(1));
+        Self { tope: tope as u64, ..r }
+    }
 }
 
 // ---------- Volumen ----------
@@ -253,6 +275,9 @@ pub struct Exclusivo {
     hz: AtomicU32,
     bits_puestos: AtomicU32,
     por_segundo: AtomicU32,
+    /// Hacerle caso al retorno de un DAC asíncrono. Apagado, su música va como la de todos
+    seguir: AtomicBool,
+    seguidor: Mutex<Seguidor>,
     /// Hablarle del volumen, de uno en uno
     turno_volumen: Mutex<()>,
     /// Solo se tomó la interfaz de salida: la de control sigue siendo de Android. En un Motorola, quitársela lo dejaba mudo; y así se puede soltar al pausar
@@ -344,7 +369,7 @@ impl Exclusivo {
         if solo_salida && perilla.is_none() { originales.0.retain(|x| x.0 != 0x21 || x.3.len() != 2); }
         let propio = repartir(perilla.as_ref(), VOLUMEN_INICIAL).1;
         let e = Self {
-            puerto: puerto.clone(), dac: d, bits, modos, hz: AtomicU32::new(0), bits_puestos: AtomicU32::new(0), por_segundo: AtomicU32::new(0), turno_volumen: Mutex::new(()), solo_salida, suelto: AtomicBool::new(false), veces_suelto: AtomicU32::new(0), originales: Mutex::new(originales), perilla, sin_perilla,
+            puerto: puerto.clone(), dac: d, bits, modos, hz: AtomicU32::new(0), bits_puestos: AtomicU32::new(0), por_segundo: AtomicU32::new(0), seguir: AtomicBool::new(SEGUIR_RETORNO.load(Relaxed)), seguidor: Mutex::new(Seguidor::nuevo(0, 0)), turno_volumen: Mutex::new(()), solo_salida, suelto: AtomicBool::new(false), veces_suelto: AtomicU32::new(0), originales: Mutex::new(originales), perilla, sin_perilla,
             motivo: Mutex::new(String::new()), recuperados: AtomicU32::new(0), cambiado: AtomicBool::new(true), esperan: AtomicU32::new(0), heredado: Mutex::new(None),
             objetivo: AtomicI32::new(VOLUMEN_INICIAL), actual: AtomicI32::new(VOLUMEN_INICIAL), propio: AtomicU64::new(propio.to_bits()), perdido: AtomicBool::new(false),
             vivo: AtomicBool::new(true), enviados: AtomicU64::new(0), fallidos: AtomicU64::new(0), iguales: AtomicU64::new(0), distintas: AtomicU64::new(0), vaciados: AtomicU32::new(0), peor_espera_ms: AtomicU32::new(0), dudoso: AtomicU32::new(0), rechazos: AtomicU32::new(0), leido: AtomicI32::new(i32::MIN), corte: Mutex::new(None), prioridad: AtomicI32::new(i32::MIN), uno: Mutex::new(()),
@@ -364,6 +389,16 @@ impl Exclusivo {
 
     /// Por dónde se manda la música. Al tomar solo la salida, no hay otra
     fn interfaz(&self) -> Option<u8> { self.modos.first().and_then(|m| self.dac.salidas.get(m.salida)).map(|s| s.interfaz) }
+
+    /// Solo si dice que es asíncrono y trae por dónde contarlo. Los demás ni se enteran
+    fn sigue(&self, s: &Salida) -> bool { self.seguir.load(Relaxed) && s.extremo.sincronia == Sincronia::Asincrono && s.retorno.is_some() }
+
+    fn oir(&self, iso: &mut dyn Isocrono, ritmo: &mut Ritmo) {
+        let mut s = self.seguidor.lock().unwrap_or_else(|x| x.into_inner());
+        let ahora = Instant::now();
+        if let Some(b) = iso.retorno() { s.oir(&b, ahora); }
+        ritmo.fijar(s.ritmo(ahora));
+    }
 
     /// No suena nada: el DAC vuelve a Android, como estaba, y la música de otras apps ya sale por él. Quien llama tiene el turno y nada en camino.
     /// `ajeno`: Android ya lo está usando, porque quitó el extremo. No se le quita a él
@@ -466,6 +501,7 @@ impl Exclusivo {
         }
         if vuelve { self.quitar_silencio(s); }
         self.por_segundo.store(por_segundo, Relaxed);
+        *self.seguidor.lock().unwrap_or_else(|x| x.into_inner()) = Seguidor::nuevo(hz, por_segundo);
         self.bits_puestos.store(bits as u32, Relaxed);
         self.hz.store(hz, Relaxed);
         Ok(())
@@ -539,8 +575,10 @@ impl Exclusivo {
         let hz = self.hz.load(Relaxed);
         let bits = self.bits_puestos.load(Relaxed) as u8;
         let salida = self.salida_de(hz, bits);
+        // null = no aplica, o la prueba está apagada
+        let retorno = salida.filter(|s| self.sigue(s)).map(|_| { let s = self.seguidor.lock().unwrap_or_else(|x| x.into_inner()); serde_json::json!({"ppm": s.ppm(), "leidos": s.leidos, "raros": s.raros}) });
         serde_json::json!({
-            "interfaz": salida.map(|s| s.interfaz), "alterno": salida.map(|s| s.alterno), "frecuencia": (hz > 0).then_some(hz), "bits": self.bits, "bits_puestos": (hz > 0).then_some(bits),
+            "retorno": retorno, "interfaz": salida.map(|s| s.interfaz), "alterno": salida.map(|s| s.alterno), "frecuencia": (hz > 0).then_some(hz), "bits": self.bits, "bits_puestos": (hz > 0).then_some(bits),
             "bytes_por_muestra": salida.map(|s| s.bytes_por_muestra), "frecuencias": self.modos.iter().filter(|m| m.bits == self.bits).map(|m| m.hz).collect::<Vec<_>>(),
             "modos": self.modos.iter().map(|m| (m.bits as u32, m.hz)).collect::<Vec<_>>(), "iguales": self.iguales.load(Relaxed), "distintas": self.distintas.load(Relaxed),
             "paquetes_por_segundo": self.por_segundo.load(Relaxed), "bufer_ms": BUFER_MS,
@@ -666,7 +704,7 @@ fn sonar_en(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), lector: &mut 
         // Entra desde el silencio
         if repetir.is_empty() { lector.callar(); }
         let heredado = e.heredado.lock().unwrap_or_else(|x| x.into_inner()).take().filter(|h| (h.hz, h.bits) == (hz, bits));
-        let (mut iso, ya) = heredado.map_or_else(|| (e.puerto.flujo(&salida.extremo), 0), |h| (h.iso, h.en_camino));
+        let (mut iso, ya) = heredado.map_or_else(|| (e.puerto.flujo(&salida.extremo, salida.retorno.as_ref()), 0), |h| (h.iso, h.en_camino));
         let asentar = if e.cambiado.swap(false, Relaxed) { (ASENTAR_MS / ENVIO_MS) as usize } else { 0 };
         let inicio = Instant::now();
         let motivo = match bombear(e, salida, (hz, bits), iso.as_mut(), (ya, asentar), &mut repetir, lector, compartido, parar, quieto) {
@@ -720,12 +758,14 @@ fn guardia(e: &Exclusivo, salida: &Salida, hz: u32, iso: &mut dyn Isocrono, mut 
     // Tras una pausa larga ya no recibía nada
     if quieto.load(Relaxed) || e.suelto.load(Relaxed) { return None; }
     let por_segundo = e.por_segundo.load(Relaxed);
-    let mut ritmo = Ritmo::nuevo(hz, por_segundo);
+    let sigue = e.sigue(salida);
+    let mut ritmo = if sigue { Ritmo::que_sigue(hz, por_segundo, salida) } else { Ritmo::nuevo(hz, por_segundo) };
     let mut largos = vec![0u32; (por_segundo * ENVIO_MS / 1000).max(1) as usize];
-    let ceros = vec![0u8; largos.len() * ritmo.mayor() as usize * 2 * salida.bytes_por_muestra as usize];
+    let ceros = vec![0u8; largos.len() * (ritmo.mayor() as usize + sigue as usize) * 2 * salida.bytes_por_muestra as usize];
     let ini = Instant::now();
     while ini.elapsed() < GUARDIA && e.vivo.load(Relaxed) {
         if e.esperan.load(Relaxed) > 0 { return Some(en_camino); }
+        if sigue { e.oir(iso, &mut ritmo); }
         while en_camino < EN_CAMINO_CALLADO {
             for l in &mut largos { *l = ritmo.siguiente() * 2 * salida.bytes_por_muestra as u32; }
             // Aquí no sonaba nada: si falla, lo ve la canción que siga, que vuelve a poner el DAC
@@ -807,12 +847,14 @@ fn ensanchar(de_3: &[u8], de_4: &mut [u8]) {
 fn bombear(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), iso: &mut dyn Isocrono, (ya, mut asentar): (usize, usize), repetir: &mut VecDeque<(Vec<u32>, Vec<u8>)>, lector: &mut Lector, compartido: &Compartido, parar: &AtomicBool, quieto: &AtomicBool) -> Result<usize, Perdido> {
     let por_segundo = e.por_segundo.load(Relaxed);
     let por_envio = (por_segundo * ENVIO_MS / 1000).max(1) as usize;
-    let mut ritmo = Ritmo::nuevo(hz, por_segundo);
+    let sigue = e.sigue(salida);
+    let mut ritmo = if sigue { Ritmo::que_sigue(hz, por_segundo, salida) } else { Ritmo::nuevo(hz, por_segundo) };
+    if sigue { iso.escuchar(true); }
     let mut largos = vec![0u32; por_envio];
     let formato = match bits { 16 => codigos::FORMATO_I16, 24 => codigos::FORMATO_I24, _ => codigos::FORMATO_I32 };
     let ancho = salida.bytes_por_muestra as usize;
     // Alineado para enteros de 32 bits. `anchos`: solo si los 24 bits viajan en 4 bytes
-    let mayor = por_envio * ritmo.mayor() as usize * 2;
+    let mayor = por_envio * (ritmo.mayor() as usize + sigue as usize) * 2;
     let mut datos = vec![0i32; mayor];
     let mut anchos = vec![0u8; if bits == 24 && ancho == 4 { mayor * 4 } else { 0 }];
     let (mut en_camino, mut callados) = (ya, 0);
@@ -830,6 +872,7 @@ fn bombear(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), iso: &mut dyn 
         // Con solo la salida tomada no se espera a la pausa larga: Android la quiere ya
         let descansa = quieto.load(Relaxed) || e.solo_salida && compartido.callado_por_pausa(lector.exacta());
         if descansa && !termina && en_camino == 0 {
+            if sigue && e.solo_salida && !e.suelto.load(Relaxed) { iso.escuchar(false); }
             e.soltar(false);
             ultimo = None;
             lector.callar();
@@ -839,11 +882,13 @@ fn bombear(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), iso: &mut dyn 
         if e.suelto.load(Relaxed) && !termina {
             e.poner(hz, bits).map_err(Perdido)?;
             e.cambiado.store(false, Relaxed);
+            if sigue { iso.escuchar(true); }
             asentar = (ASENTAR_MS / ENVIO_MS) as usize;
         }
         // Otra canción, o se buscó: lo de antes ya no
         if termina || compartido.descartar.load(Relaxed) { repetir.clear(); }
         if termina && despedida.is_none() { despedida = Some(Despedida::nueva(lector, compartido, !descansa && asentar == 0, (hz * DESPEDIDA_MS / 1000) as usize)); }
+        if sigue { e.oir(iso, &mut ritmo); }
         // Parando, la despedida y el silencio van detrás de lo que ya iba, aunque el camino esté lleno
         let tope = |en_silencio: usize| if termina { EN_CAMINO + EN_CAMINO_CALLADO } else if en_silencio > 0 { EN_CAMINO_CALLADO } else { EN_CAMINO };
         while en_camino < tope(en_silencio) && !descansa && !(termina && en_silencio >= EN_CAMINO_CALLADO) {

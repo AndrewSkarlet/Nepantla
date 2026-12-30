@@ -110,6 +110,17 @@ object UsbDac {
     // Prueba, apagada al abrir la app: reiniciar el DAC al salir, por si algo suyo no queda como estaba
     var reiniciarAlSalir by mutableStateOf(false)
 
+    // «USB Exclusive Directo» (Andrew, 30 dic 2026): BitPerfect con los bits de cada canción, 16 en 16. Experimento, apagado al abrir la app: cambiar de bits
+    // entre canciones apagó dos veces un Echo-BP
+    var bitsDelArchivo by mutableStateOf(false)
+        private set
+    fun fijarBitsDelArchivo(si: Boolean) { bitsDelArchivo = si; alCambiarAjuste(deBitPerfect = true) }
+
+    // Experimento, apagado al abrir la app: solo cambia algo en un DAC asíncrono con retorno, y no se ha probado con ninguno
+    var seguirRetorno by mutableStateOf(false)
+        private set
+    fun fijarSeguirRetorno(si: Boolean) { seguirRetorno = si; MotorNepantla.usbSeguirRetorno(si) }
+
     // La app se cerró de golpe con el DAC tomado, y sigue conectado como quedó: con el volumen y el reloj de Nepantla
     var porDevolver by mutableStateOf(false)
         private set
@@ -404,7 +415,7 @@ object UsbDac {
 
     // La salida mientras dure: es la del DAC, y no la que diga Android
     fun plan(): ReglaSalida.Plan? = exclusivo?.let { nombre -> formato?.let {
-        planDelDac(nombre, it, AjustesAudio.bitPerfect, seguir = AjustesAudio.seguirSiNoCabe, fija = AjustesAudio.frecuenciaXMixed)
+        planDelDac(nombre, it, AjustesAudio.bitPerfect, seguir = AjustesAudio.seguirSiNoCabe, fija = AjustesAudio.frecuenciaXMixed, bitsDelArchivo = bitsDelArchivo)
     } }
     // Para escoger la salida fija de BitperfectXMixed. Sin DAC tomado no se sabe
     fun frecuencias(): List<Int> = formato?.takeIf { exclusivo != null }?.frecuencias.orEmpty()
@@ -499,12 +510,13 @@ fun formatoDe(estado: JSONObject): FormatoDac? {
 fun textoFormatoDac(f: FormatoDac): String = "${f.bits} bits, a ${f.frecuencias.joinToString(", ") { textoKhz(it) }}"
 
 // 48 kHz, o la primera que tenga, para cuando no se sabe la de la canción. `fija`: solo en BitperfectXMixed, y si el DAC la tiene
-fun planDelDac(nombre: String, f: FormatoDac, bitPerfect: Boolean = false, seguir: Boolean = true, fija: Int? = null) = ReglaSalida.Plan(
+fun planDelDac(nombre: String, f: FormatoDac, bitPerfect: Boolean = false, seguir: Boolean = true, fija: Int? = null, bitsDelArchivo: Boolean = false) = ReglaSalida.Plan(
     if (48_000 in f.frecuencias) 48_000 else f.frecuencias.first(), "$nombre (USB exclusivo)", "Directo al DAC por USB, sin el mezclador de Android",
     bits16 = f.bits == 16, flotante = false, bits24 = f.bits == 24,
     frecuenciasDac = fija?.takeIf { !bitPerfect && it in f.frecuencias }?.let(::listOf) ?: f.frecuencias,
     // Los bits, siempre los del DAC donde los tenga: un 16 dentro de 24 son las mismas muestras. El Echo-BP se apagó dos veces al pasar de unos a otros
-    modosDac = if (bitPerfect) f.modos.filter { (bits, hz) -> bits == f.bits || (f.bits to hz) !in f.modos } else emptyList(), detenerSiNoCabe = bitPerfect && !seguir
+    // (Andrew, 30 dic 2026). Los de cada canción, solo con «USB Exclusive Directo»
+    modosDac = if (bitPerfect) f.modos.filter { (bits, hz) -> bitsDelArchivo || bits == f.bits || (f.bits to hz) !in f.modos } else emptyList(), detenerSiNoCabe = bitPerfect && !seguir
 )
 
 // Lo que mide Core mientras suena
@@ -516,6 +528,10 @@ fun textoAhoraDac(e: JSONObject): String = buildList {
     add("lo más que tardó un envío: ${e.optInt("peor_espera_ms")} ms")
     if (e.optBoolean("solo_salida")) add("se soltó ${e.optInt("veces_suelto")} veces")
     e.optInt("recuperados").takeIf { it > 0 }?.let { add("Android u otra cosa lo interrumpió $it veces") }
+    e.optJSONObject("retorno")?.let { r ->
+        add(if (r.isNull("ppm")) "el DAC no dice su ritmo" else "sigue el ritmo del DAC (${String.format(Locale.US, "%+.0f", r.optDouble("ppm"))} partes por millón)")
+        r.optLong("raros").takeIf { it > 0 }?.let { add("$it respuestas sin sentido") }
+    }
     e.largoONulo("prioridad")?.let { add("prioridad $it") }
     add(if (e.optBoolean("volumen_del_dac")) "el volumen lo baja el DAC" else "el volumen lo baja Nepantla")
 }.joinToString(" · ")

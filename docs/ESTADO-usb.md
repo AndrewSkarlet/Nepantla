@@ -8,7 +8,7 @@ Al **30 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda c
 | 2 | Sonar: prototipo a 24 bits y 48 kHz, siempre apagado al abrir la app | Suena en el Motorola con los EarPods, visto por adb (24 dic): a su velocidad, sin cortes al reproducir y al saltar, y las teclas mueven el volumen. Con la pantalla apagada 20 s siguió a su paso, pero no se leyeron los cortes. **Falta que Andrew lo escuche**, y el KT y el G8 |
 | 3 | Desconexión y salida | Hecho, sin probar en un teléfono. Si se va el DAC, pausa y no pasa a la bocina; al salir pide reconectarlo, y ni la música, ni la radio, ni PlaylistDJ suenan hasta entonces |
 | 4 | Más formatos, y el registro de formato, búfer y cortes | Hecho, probado solo con un DAC simulado. Cada canción va en su frecuencia, a 16, 24 o 32 bits |
-| 5 | DAC que llevan su propio reloj (asíncronos): leer su retorno | Falta, y sin aprobar. Hoy suenan sin hacerle caso, y con el tiempo puede haber cortes. Los de Andrew no lo piden |
+| 5 | DAC que llevan su propio reloj (asíncronos): leer su retorno | Versión sencilla en Depuración, apagada (motor 0.45.0). Probada solo con un DAC simulado: Andrew no tiene uno asíncrono |
 
 Después: AudioTrack, DoP y UPnP/DLNA, cada uno con su plan.
 
@@ -158,7 +158,7 @@ Los encontró Andrew con la 0.32.0. **Corregido y probado solo con un DAC simula
 
 - **El volumen, confirmado**: se le pidieron −28.4 dB y siguió contestando −0.9. Ese DAC no obedece su volumen por USB, así que lo baja Nepantla. Al ponerlo en 100, el registro dijo que llegaba intacta.
 - **La desconexión, confirmada**: al pasar de 24 a 16 bits, el DAC dejó de contestar al alterno 0 (error 71, y luego 19: ya no estaba). La de la 0.32.0 también fue al saltar entre 16 y 24. Otros cambios iguales sí
-  pasaron. Ahora en BitPerfect se usan siempre los bits del DAC, y uno de 16 va dentro de 24: las mismas muestras. **Es provisional**: Andrew había pedido 16 en 16, y se le preguntó. Además, el silencio en
+  pasaron. Ahora en BitPerfect se usan siempre los bits del DAC, y uno de 16 va dentro de 24: las mismas muestras. **Decidido por Andrew el 30 dic**: todo a 24, con ceros. El 16 en 16 queda como experimento (abajo). Además, el silencio en
   camino termina solo en vez de cancelarse, y se descansa 30 ms antes y después del alterno.
 - **Entre canciones ya no truena; al saltar, algo queda.** Con un DAC simulado no hay golpes en las muestras. Al buscar, el fundido se apretaba en un envío de 5 ms: ahora dura 20, en varios. Al saltar dura 60. En
   BitPerfect se busca el pedacito que se mueve menos, y no solo un cruce por cero. **Que fuera eso lo que oía es una suposición.**
@@ -193,6 +193,16 @@ Pedido por Andrew. **Comprobado con un DAC simulado; la app, sin compilar en And
   - **Falta, en la Sonda antes que aquí**: tener abierto el silencio de Android, pausar, soltar, y volver a tomar, y oír si suenan cada vez. También cuánto hay que esperar para soltar.
 
 **Falta probar en un teléfono:** pausar y abrir otra app; abrir un video con la música sonando; seguir tras una pausa larga; el aviso del máximo con el Echo-BP, **sin los audífonos puestos**; y salir en el Motorola sin reconectar.
+
+### Dos experimentos en Depuración (app 0.33.0; 30 dic 2026)
+
+Pedidos por Andrew. Los dos se apagan al cerrar la app, y ninguno se ha probado en un teléfono.
+
+- **«USB Exclusive Directo»**: BitPerfect con los bits de cada canción (16 en 16, 24 en 24), sin rellenar. Es lo que hacía la 0.32.1, con lo que el Echo-BP se apagó dos veces al cambiar de bits.
+- **«Seguir el ritmo del DAC»** (`motor/src/usb/retorno.rs`): solo para una salida que diga ser asíncrona y traiga retorno. El DAC dice cuánta música quiere, y algún paquete lleva una muestra más o menos por canal; las
+  muestras y su orden no cambian. Las lecturas se suavizan, se les hace caso hasta un 0.5 %, y si el DAC calla 2 s se vuelve a la frecuencia de la canción. Si el retorno falla, la música sigue.
+  - Comprobado con un DAC simulado: tres horas con relojes de −300 a +100 partes por millón sin pasar de 1 ms de más o de menos, con basura entre medias; y los paquetes de los demás DAC salen iguales que antes.
+  - **Sin comprobar**: un DAC de verdad, y la parte que le pide el retorno a Linux (`usbfs.rs`), que solo se compiló. Los formatos son los conocidos (10.14 y 16.16); la norma no se pudo abrir.
 
 ## Cómo suena (bloque 2)
 

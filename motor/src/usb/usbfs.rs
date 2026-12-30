@@ -134,7 +134,11 @@ impl Puerto for Usbfs {
         if unsafe { libc::ioctl(self.0, USBDEVFS_CLAIMINTERFACE as _, &mut i) } < 0 { Err(format!("Android no soltó el DAC: {}", ultimo())) } else { Ok(()) }
     }
 
-    fn flujo(&self, e: &Extremo) -> Box<dyn Isocrono> { Box::new(Envios::nuevo(self.0, e.direccion)) }
+    fn flujo(&self, e: &Extremo, retorno: Option<&Extremo>) -> Box<dyn Isocrono> {
+        let mut f = Envios::nuevo(self.0, e.direccion);
+        f.oreja = retorno.map(|r| (r.direccion, r.max_bytes.clamp(4, 1024)));
+        Box::new(f)
+    }
 }
 
 impl Usbfs {
@@ -167,12 +171,14 @@ impl Envio {
 }
 
 /// `malos`: los últimos que volvieron con paquetes sin mandar, si después no llegó ninguno bien. `rechazado`: el que Linux ya no aceptó
-struct Envios { fd: i32, extremo: u8, fuera: std::collections::VecDeque<Envio>, libres: Vec<Envio>, malos: Vec<Envio>, rechazado: Option<Envio> }
+struct Envios { fd: i32, extremo: u8, fuera: std::collections::VecDeque<Envio>, libres: Vec<Envio>, malos: Vec<Envio>, rechazado: Option<Envio>,
+    /// El extremo del retorno y lo que cabe en cada paquete suyo; los pedidos que esperan respuesta, y la última
+    oreja: Option<(u8, u32)>, oyendo: Vec<Envio>, dicho: Option<Vec<u8>>, oye: bool }
 // SAFETY: los punteros de cada URB apuntan a la memoria de su propio Envio
 unsafe impl Send for Envios {}
 
 impl Envios {
-    fn nuevo(fd: i32, extremo: u8) -> Self { Self { fd, extremo, fuera: Default::default(), libres: Vec::new(), malos: Vec::new(), rechazado: None } }
+    fn nuevo(fd: i32, extremo: u8) -> Self { Self { fd, extremo, fuera: Default::default(), libres: Vec::new(), malos: Vec::new(), rechazado: None, oreja: None, oyendo: Vec::new(), dicho: None, oye: false } }
 
     /// El más viejo, si ya terminó. Los isócronos de un mismo extremo terminan en orden
     fn recoger(&mut self) -> Result<Option<Envio>, String> {
@@ -185,7 +191,38 @@ impl Envios {
             }
             // Uno que dejó sin recoger el flujo anterior: ya terminó, y no es un error. Antes se tomaba por una desconexión
             if let Some(i) = self.fuera.iter_mut().position(|x| x.cabeza() == u) { return Ok(self.fuera.remove(i)); }
+            if let Some(i) = self.oyendo.iter_mut().position(|x| x.cabeza() == u) { let e = self.oyendo.remove(i); self.oido(e); }
         }
+    }
+
+    /// Volvió un pedido del retorno. Muchos paquetes vienen vacíos: el DAC no contesta en todos
+    fn oido(&mut self, mut e: Envio) {
+        let u = e.cabeza();
+        // SAFETY: ya es nuestro otra vez
+        let bien = unsafe { (*u).estado } == 0;
+        let mut desde = 0;
+        let mut dicho = None;
+        for p in e.paquetes() { if p.estado == 0 && (3..=4).contains(&p.real) { dicho = Some(desde..desde + p.real as usize); } desde += p.largo as usize; }
+        if let Some(b) = dicho.and_then(|d| e.datos.get(d)) { self.dicho = Some(b.to_vec()); }
+        // Si volvió con error no se insiste: podría volver enseguida, sin fin. La música sigue a su frecuencia
+        if bien && self.oye { self.pedir(e); }
+    }
+
+    fn pedir(&mut self, mut e: Envio) {
+        const PAQUETES: usize = 8;
+        let Some((extremo, cabe)) = self.oreja else { return };
+        e.urb.clear();
+        e.urb.resize((56 + 12 * PAQUETES).div_ceil(8), 0);
+        e.datos.clear();
+        e.datos.resize(PAQUETES * cabe as usize, 0);
+        let (datos, u) = (e.datos.as_mut_ptr(), e.cabeza());
+        // SAFETY: `urb` tiene sitio para la cabeza y sus paquetes, y `datos` para lo que cabe en todos
+        let salio = unsafe {
+            u.write(Urb { tipo: URB_ISO, extremo, estado: 0, banderas: URB_YA, datos: datos.cast(), largo: (PAQUETES as u32 * cabe) as i32, real: 0, inicio: 0, paquetes: PAQUETES as i32, errores: 0, senal: 0, usuario: std::ptr::null_mut() });
+            for i in 0..PAQUETES { u.add(1).cast::<Paquete>().add(i).write(Paquete { largo: cabe, real: 0, estado: 0 }); }
+            libc::ioctl(self.fd, USBDEVFS_SUBMITURB as _, u) >= 0
+        };
+        if salio { self.oyendo.push(e); } else { log::warn!("El retorno del DAC no se pudo pedir: {}", ultimo()); }
     }
 }
 
@@ -212,6 +249,15 @@ impl Isocrono for Envios {
         self.fuera.push_back(e);
         Ok(())
     }
+
+    fn escuchar(&mut self, si: bool) {
+        if !si { let v = self.cancelar(); self.libres.extend(v); return; }
+        self.oye = true;
+        // Cuatro de 8 paquetes: mientras se lee uno, el DAC contesta en otro
+        if self.oyendo.is_empty() { for _ in 0..4 { self.pedir(Envio { urb: Vec::new(), datos: Vec::new() }); } }
+    }
+
+    fn retorno(&mut self) -> Option<Vec<u8>> { self.dicho.take() }
 
     fn pendientes(&mut self) -> Pendientes {
         let vueltos = self.cancelar();
@@ -251,18 +297,19 @@ impl Isocrono for Envios {
 impl Envios {
     /// Lo que siga fuera se cancela y se espera: el núcleo todavía usa esa memoria. Los que volvieron, en orden
     fn cancelar(&mut self) -> Vec<Envio> {
-        for i in 0..self.fuera.len() {
-            let u = self.fuera[i].cabeza();
-            // SAFETY: el URB sigue vivo en `fuera`
+        self.oye = false;
+        for x in self.fuera.iter_mut().chain(&mut self.oyendo) {
+            let u = x.cabeza();
+            // SAFETY: el URB sigue vivo en su lista
             unsafe { libc::ioctl(self.fd, USBDEVFS_DISCARDURB as _, u); }
         }
         let ini = std::time::Instant::now();
         let mut vueltos = Vec::new();
-        while !self.fuera.is_empty() && ini.elapsed().as_millis() < 1_000 {
+        while !(self.fuera.is_empty() && self.oyendo.is_empty()) && ini.elapsed().as_millis() < 1_000 {
             match self.recoger() { Ok(Some(e)) => vueltos.push(e), Ok(None) => std::thread::sleep(std::time::Duration::from_millis(2)), Err(_) => break }
         }
         // Lo que no volvió no se libera: mejor perder unos KB que darle al núcleo memoria de otro
-        std::mem::forget(std::mem::take(&mut self.fuera));
+        std::mem::forget((std::mem::take(&mut self.fuera), std::mem::take(&mut self.oyendo)));
         vueltos
     }
 }

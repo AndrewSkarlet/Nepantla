@@ -272,6 +272,18 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
                 UsbDac.reiniciarAlSalir, icono = R.drawable.ic_usb
             ) { UsbDac.reiniciarAlSalir = it }
         }
+        fila("directo-dac") {
+            FilaInterruptor(
+                "USB Exclusive Directo", "Experimento, solo con BitPerfect: cada canción con sus propios bits (16 en 16), sin rellenar con ceros. Al cambiar de bits, algún DAC puede apagarse",
+                UsbDac.bitsDelArchivo, icono = R.drawable.ic_waveform
+            ) { UsbDac.fijarBitsDelArchivo(it) }
+        }
+        fila("retorno-dac") {
+            FilaInterruptor(
+                "Seguir el ritmo del DAC", "Experimento para los DAC asíncronos, sin probar en uno de verdad. En los demás no cambia nada. Rige al pausar y seguir, o en la siguiente canción",
+                UsbDac.seguirRetorno, icono = R.drawable.ic_timer
+            ) { UsbDac.fijarSeguirRetorno(it) }
+        }
         if (UsbDac.exclusivo != null) v?.dac?.let { fila("ahora-dac") { FilaAjuste("Ahora", it) } }
         if (UsbDac.exclusivo != null) fila("volumen-dac") {
             FilaAjuste("Volumen: ${textoVolumen(UsbDac.volumen)}", "También con las teclas y la barra del reproductor", icono = R.drawable.ic_volume_up) {
@@ -395,7 +407,8 @@ private fun temperaturaBateria(c: Context): String? =
 // Lo del DAC USB que no está en la foto del motor. Entrar, salir y cómo quedó el reloj ya salen en la consola, con su hora
 private fun seccionesUsb(): List<SeccionReporte> = listOf(
     SeccionReporte("DAC USB", UsbDac.informe + listOfNotNull(
-        UsbDac.aviso, if (UsbDac.quedaMudo) "Shizuku: ${AvisoDac.estado.name}" else null, if (UsbDac.reiniciarAlSalir) "Reiniciar el DAC al salir: encendido" else null
+        UsbDac.aviso, if (UsbDac.quedaMudo) "Shizuku: ${AvisoDac.estado.name}" else null, if (UsbDac.reiniciarAlSalir) "Reiniciar el DAC al salir: encendido" else null,
+        if (UsbDac.bitsDelArchivo) "USB Exclusive Directo: encendido" else null, if (UsbDac.seguirRetorno) "Seguir el ritmo del DAC: encendido" else null
     )),
     SeccionReporte("USB exclusivo", UsbDac.exclusivo?.let { listOfNotNull(it, UsbDac.resumenFormato(), "Volumen: ${textoVolumen(UsbDac.volumen)}", UsbDac.ahora()) }.orEmpty())
 ).filter { it.lineas.isNotEmpty() }

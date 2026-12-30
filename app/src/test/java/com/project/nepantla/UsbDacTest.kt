@@ -44,6 +44,13 @@ class UsbDacTest {
         assertTrue(textoAhoraDac(JSONObject(e.format("false"))).startsWith("Sin frecuencia puesta"))
     }
 
+    @Test fun `el ritmo de un DAC asincrono se dice solo si se sigue`() {
+        val e = """{"frecuencia":48000,"bits":24,"retorno":%s}"""
+        assertTrue("sigue el ritmo del DAC (+23 partes por millón)" in textoAhoraDac(JSONObject(e.format("""{"ppm":23.4,"raros":0}"""))))
+        assertTrue("el DAC no dice su ritmo · 5 respuestas sin sentido" in textoAhoraDac(JSONObject(e.format("""{"ppm":null,"raros":5}"""))))
+        assertTrue("ritmo" !in textoAhoraDac(JSONObject(e.format("null"))))
+    }
+
     @Test fun `lo guardado recuerda si se tomo entero`() {
         val a = DacEnUso("x", 1, 2, 3, "[]", entero = false)
         assertEquals(a, leerDacEnUso(a.aJson()))
@@ -82,6 +89,9 @@ class UsbDacTest {
         assertTrue(mixed.modosDac.isEmpty() && "modos_dac" !in mixed.aJson() && "detener_si_no_cabe" !in mixed.aJson())
         val bit = planDelDac("KT", f, bitPerfect = true, fija = 48_000)
         assertEquals("16 bits solo donde no hay 24", "[[24,44100],[24,48000],[16,96000]]", JSONObject(bit.aJson()).getJSONArray("modos_dac").toString())
+        val directo = planDelDac("KT", f, bitPerfect = true, bitsDelArchivo = true)
+        assertEquals("con USB Exclusive Directo, los de cada canción", "[[24,44100],[24,48000],[16,44100],[16,96000]]", JSONObject(directo.aJson()).getJSONArray("modos_dac").toString())
+        assertTrue("solo en BitPerfect", planDelDac("KT", f, bitsDelArchivo = true).modosDac.isEmpty())
         assertEquals("la fija es solo de BitperfectXMixed", listOf(44_100, 48_000), bit.frecuenciasDac)
         val detener = planDelDac("KT", f, bitPerfect = true, seguir = false)
         assertTrue(JSONObject(detener.aJson()).getBoolean("detener_si_no_cabe"))

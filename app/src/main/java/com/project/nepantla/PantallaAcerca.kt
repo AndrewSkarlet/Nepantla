@@ -97,7 +97,8 @@ val CREDITOS_MOTOR = listOf(
 val NOVEDADES = listOf(
     "Nepantla 0.33.0 Beta" to listOf(
         "BitPerfect y BitperfectXMixed sueltan el DAC al pausar: otras apps ya pueden sonar por él, y al seguir la música Nepantla lo toma otra vez.",
-        "Si tu DAC no deja mover su volumen, BitPerfect sale siempre al máximo. La primera vez te avisa y espera tu respuesta."
+        "Si tu DAC no deja mover su volumen, BitPerfect sale siempre al máximo. La primera vez te avisa y espera tu respuesta.",
+        "Dos experimentos en Nepantla Depuración: «USB Exclusive Directo», que manda cada canción con sus propios bits, y seguir el ritmo de los DAC asíncronos."
     ),
     "Motor 0.45.0" to listOf(
         "Del DAC solo se toma la salida, si se deja. Así algunos teléfonos ya no se quedan mudos al terminar.",
