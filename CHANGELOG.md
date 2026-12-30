@@ -4,6 +4,12 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.33.0
+
+- BitPerfect y BitperfectXMixed sueltan el DAC al pausar, para que otras apps suenen por él, y lo toman otra vez al seguir.
+- Si el DAC no deja mover su volumen, BitPerfect sale siempre al máximo; la primera vez avisa y espera respuesta.
+- Si Android interrumpe la música que va directo al DAC, se repite lo que faltó.
+
 ## 0.32.2
 
 - Directo al DAC, el sonido se apaga más suave al saltar y al adelantar.

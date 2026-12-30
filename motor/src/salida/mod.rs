@@ -232,6 +232,13 @@ pub(crate) unsafe fn llenar_crudo(audio: *mut u8, n: usize, formato: i32, fuente
     }
 }
 
+impl Compartido {
+    /// En pausa, y ya se acabó su fundido: lo que salga es silencio hasta reanudar
+    pub(crate) fn callado_por_pausa(&self, exacta: bool) -> bool {
+        self.pausa.load(Relaxed) && (exacta || self.pausa_apagado.load(Relaxed) >= self.fundido_pausa_frames.load(Relaxed))
+    }
+}
+
 /// De 1 a 0, sin esquinas al empezar ni al acabar
 #[inline]
 fn apagar(van: usize, total: usize) -> f64 { let x = 1.0 - van as f64 / total.max(1) as f64; x * x * (3.0 - 2.0 * x) }

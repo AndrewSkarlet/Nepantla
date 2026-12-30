@@ -34,7 +34,7 @@ class BitPerfectTest {
     @Test fun `XMixed dice que solo la procesa Nepantla, y no que llegue intacta`() {
         val e = estadoXMixed(cadena("""["ECUALIZADOR","VOLUMEN_PAREJO"]"""), "KT")
         assertTrue(e.afirma)
-        assertEquals("Va directo a KT, a 24 bits y 96 kHz. Nepantla tiene tomado el DAC: nada más puede sonar por ahí. Nepantla le aplica: ecualizador, volumen parejo.", e.detalle)
+        assertEquals("Va directo a KT, a 24 bits y 96 kHz. Mientras suena, nada más puede sonar por ahí. Nepantla le aplica: ecualizador, volumen parejo.", e.detalle)
         assertTrue("no le cambia nada" in estadoXMixed(cadena("[]"), "KT").detalle)
         assertTrue("No se sabe" in estadoXMixed(cadena(null), "KT").detalle)
         // Sin canción, o por Android, no se afirma

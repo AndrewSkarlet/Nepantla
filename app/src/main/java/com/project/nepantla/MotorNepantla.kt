@@ -384,7 +384,9 @@ object MotorNepantla {
 
     // USB exclusivo (UsbDac.kt). Entrar y salir hablan con el DAC: fuera del hilo principal
     // `guardado`: RegistroDac.originales, si la app se cerró sin salir; "" si no
-    fun usbEntrar(descriptores: ByteArray, fd: Int, guardado: String): JSONObject? = if (!disponible) null else runCatching { JSONObject(nativeUsbEntrar(descriptores, fd, guardado)) }.getOrNull()
+    // `soloSalida`: no se tomó la interfaz de control. Core suelta y retoma la de salida según suene o no
+    fun usbEntrar(descriptores: ByteArray, fd: Int, guardado: String, soloSalida: Boolean): JSONObject? =
+        if (!disponible) null else runCatching { JSONObject(nativeUsbEntrar(descriptores, fd, guardado, soloSalida)) }.getOrNull()
     // Cómo quedó el reloj del DAC; null si no se sabe
     fun usbSalir(): String? = if (!disponible) null else runCatching { nativeUsbSalir() }.getOrNull()?.ifEmpty { null }
     // null = bien; si no, por qué no
@@ -392,7 +394,7 @@ object MotorNepantla {
     fun usbVolumen(centesimas: Int) { if (disponible) runCatching { nativeUsbVolumen(centesimas) } }
     fun usbEstado(): JSONObject? = if (!disponible) null else runCatching { nativeUsbEstado().takeIf { it.isNotEmpty() }?.let(::JSONObject) }.getOrNull()
 
-    @Keep private external fun nativeUsbEntrar(descriptores: ByteArray, fd: Int, guardado: String): String
+    @Keep private external fun nativeUsbEntrar(descriptores: ByteArray, fd: Int, guardado: String, soloSalida: Boolean): String
     @Keep private external fun nativeUsbSalir(): String
     @Keep private external fun nativeUsbReiniciar(fd: Int): String
     @Keep private external fun nativeUsbVolumen(centesimas: Int)

@@ -31,10 +31,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -344,6 +346,14 @@ private fun SelectorDeModo(modo: ModoDeSalida) {
         }
         BotonDeModo(ModoDeSalida.AUTOMATICA, modo, 60.dp, izquierda = null, Modifier.fillMaxWidth(), ::elegir)
     }
+    UsbDac.pideMaximo?.let { nombre ->
+        AlertDialog(
+            onDismissRequest = { UsbDac.responderMaximo(false) },
+            title = { Text("BitPerfect saldrá al máximo") }, text = { Text(avisoAlMaximo(nombre)) },
+            confirmButton = { TextButton({ UsbDac.responderMaximo(true) }) { Text("Usar al máximo", fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton({ UsbDac.responderMaximo(false) }) { Text("Cancelar") } }
+        )
+    }
     // Encendido: lo que dice Core de la canción de ahora. Si no, para qué sirve
     val dac = UsbDac.exclusivo
     val (titular, detalle) = when {
@@ -358,7 +368,7 @@ private fun SelectorDeModo(modo: ModoDeSalida) {
         // Por qué no se pudo encender, o qué falta para que Android use el DAC
         if (dac == null) UsbDac.aviso?.let { Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold) }
         // En MediaTek, sin Shizuku solo sirve el cable, y con él el DAC vuelve a lo suyo
-        if (dac == null && UsbDac.porDevolver && (!UsbDac.quedaMudo || AvisoDac.estado == EstadoShizuku.LISTO)) {
+        if (dac == null && UsbDac.porDevolver && (UsbDac.devolverSinCable || AvisoDac.estado == EstadoShizuku.LISTO)) {
             Button({ alcance.launch { UsbDac.devolver(contexto) } }, enabled = !UsbDac.ocupado) { Text("Devolver el DAC") }
         }
     }

@@ -17,17 +17,18 @@ import java.io.File
 // ponerle lo de antes, o lo de otro, podría subirle el volumen de golpe. Los nombres empiezan de nuevo al reiniciar el teléfono, y
 // por eso se cuenta también en qué encendido fue.
 
-data class DacEnUso(val nombre: String, val fabricante: Int, val producto: Int, val encendido: Int, val originales: String) {
+// `entero`: se tomó también su interfaz de control, y Android se quedó sin él
+data class DacEnUso(val nombre: String, val fabricante: Int, val producto: Int, val encendido: Int, val originales: String, val entero: Boolean = true) {
     fun esLaMismaConexion(o: DacEnUso) = nombre == o.nombre && fabricante == o.fabricante && producto == o.producto && encendido == o.encendido
 
-    fun aJson(): String = JSONObject().put("nombre", nombre).put("fabricante", fabricante).put("producto", producto).put("encendido", encendido)
+    fun aJson(): String = JSONObject().put("nombre", nombre).put("fabricante", fabricante).put("producto", producto).put("encendido", encendido).put("entero", entero)
         .put("originales", JSONArray(originales)).toString()
 }
 
 // null = dañado, o incompleto
 fun leerDacEnUso(texto: String): DacEnUso? = runCatching {
     val j = JSONObject(texto)
-    DacEnUso(j.getString("nombre"), j.getInt("fabricante"), j.getInt("producto"), j.getInt("encendido"), j.getJSONArray("originales").toString())
+    DacEnUso(j.getString("nombre"), j.getInt("fabricante"), j.getInt("producto"), j.getInt("encendido"), j.getJSONArray("originales").toString(), j.optBoolean("entero", true))
 }.getOrNull()
 
 object RegistroDac {

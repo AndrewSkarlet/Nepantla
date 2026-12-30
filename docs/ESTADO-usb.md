@@ -1,6 +1,6 @@
-# Estado de USB exclusivo (motor 0.40.2)
+# Estado de USB exclusivo (motor 0.45.0)
 
-Al **27 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Va en la RC, apagado de fábrica y sin ser prioridad: decisión de Andrew (26 dic 2026), que cambia la del 25. Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
+Al **30 de diciembre de 2026**. La rama de antes, `motor/usb-exclusivo`, queda como respaldo. Va en la RC, apagado de fábrica y sin ser prioridad: decisión de Andrew (26 dic 2026), que cambia la del 25. Las reglas fijas están en [CLAUDE.md](../CLAUDE.md).
 
 | # | Bloque | Estado |
 |---|---|---|
@@ -34,7 +34,7 @@ Después: AudioTrack, DoP y UPnP/DLNA, cada uno con su plan.
 Leído en su código fuente el 25 dic 2026. Lo de tomar y devolver ya se vio en los teléfonos (abajo):
 
 - Tomar el DAC le quita el controlador a Android, y devolverlo se lo vuelve a conectar (`releaseInterface`).
-- Se toman todas las interfaces de audio, la de control primero, y se devuelven al revés. Por lo que se conoce del controlador de Linux, tomar solo una lo deja a
+- Desde la 0.33.0 primero se intenta tomar solo la de salida (abajo). Si no se puede, se toman todas las interfaces de audio, la de control primero, y se devuelven al revés. Por lo que se conoce del controlador de Linux, tomar solo la de control lo deja a
   medias y no puede recuperar el DAC.
 - Un DAC con micrófono no pide el permiso de grabar: Android solo avisa. Con el micrófono apagado en los ajustes de privacidad, no deja abrirlo.
 
@@ -163,6 +163,34 @@ Los encontró Andrew con la 0.32.0. **Corregido y probado solo con un DAC simula
 - **Entre canciones ya no truena; al saltar, algo queda.** Con un DAC simulado no hay golpes en las muestras. Al buscar, el fundido se apretaba en un envío de 5 ms: ahora dura 20, en varios. Al saltar dura 60. En
   BitPerfect se busca el pedacito que se mueve menos, y no solo un cruce por cero. **Que fuera eso lo que oía es una suposición.**
 
+### Solo la salida, y soltarla al pausar (motor 0.45.0, app 0.33.0; 30 dic 2026)
+
+Pedido por Andrew. **Comprobado con un DAC simulado; la app, sin compilar en Android y sin probar en un teléfono** (Andrew pidió no generar APK hasta que avise).
+
+**De dónde sale.** Andrew lo probó con la Sonda en el Motorola: tomando solo la interfaz de salida, la tarjeta de sonido no desaparece y no sale el errno 14, con los tres DAC. Tomar también la de control lo da siempre.
+
+- **Al entrar** se toma solo la de salida, si el DAC tiene una sola y Core puede ponerle el volumen o la frecuencia que hace falta por ahí. Si no, se toma entero, como antes (`USB_ENTERO` en el registro dice por qué), y en
+  el Motorola toca reconectar al salir.
+- **Al pausar**, lo que hay en camino termina, se le devuelve al DAC su volumen y su reloj y se suelta. Al acabarse la música, lo mismo, tras 2.5 s. Al seguir, se toma otra vez. Si Android ya lo pidió en la pausa, se suelta en ese momento.
+- **Mientras suena la música, lo que otra app mande a ese DAC no se oye.**
+- **Android quita el extremo cuando abre o cierra su propia salida** (ENOENT; visto en la Sonda, 36 ms en volver). Core pone todo otra vez y repite lo que no llegó. La Sonda lo evita con un silencio de Android abierto (0 cortes
+  en los tres DAC). Aquí no se usa: hay que cerrarlo 3.5 s antes de soltar, y no dejaría soltar pronto al pausar. Si los cortes se oyen, es el siguiente intento.
+- **BitPerfect al máximo** (Andrew, 30 dic: «es precio justo por esa salida exacta»): si el DAC no deja mover su volumen, BitPerfect va fijo en 100 y las teclas no hacen nada. La primera vez con cada modelo avisa y espera
+  respuesta; mientras, va por BitperfectXMixed, con el volumen bajo. Al pasar de BitPerfect a BitperfectXMixed, empieza bajo otra vez.
+
+**Los tres DAC, con la Sonda 0.6.1** (Motorola, 30 dic):
+
+| | KT | Echo-BP | EarPods |
+|---|---|---|---|
+| Música directa con Android ocupado | 3 de 3 | 3 de 3 (48, 96 y 44.1 kHz) | Solo a 48 kHz: 8000 paquetes sin error |
+| Volumen, por la interfaz de salida | Obedece | No contesta (EPIPE) | No contesta (EPIPE) |
+| Frecuencia, por la interfaz de salida | Se pone | Se pone, sin poder leerla | No contesta (EPIPE) |
+
+- **EarPods**: el Motorola los deja en su configuración 2, que es UAC3, y Core lee la primera (UAC2). Aquí se toman enteros, como hasta ahora. **Pendiente, propuesto a Andrew**: leer la configuración activa y, si es esa, mandarles
+  todo a 48 kHz tomando solo la salida. En la prueba «solo se oyó la primera vez»: las vueltas de 44.1 y 96 kHz se saltaron. Hubo otra de 48 que se mandó completa; si se oyó, no se sabe.
+
+**Falta probar en un teléfono:** pausar y abrir otra app; abrir un video con la música sonando; seguir tras una pausa larga; el aviso del máximo con el Echo-BP, **sin los audífonos puestos**; y salir en el Motorola sin reconectar.
+
 ## Cómo suena (bloque 2)
 
 - `motor/src/usb/exclusivo.rs`: entrar, mandar el audio y el volumen. `usbfs.rs`: hablar con Linux. `UsbDac.kt`: el permiso, tomar el DAC y soltarlo.
@@ -178,7 +206,7 @@ Los encontró Andrew con la 0.32.0. **Corregido y probado solo con un DAC simula
 - Tras cambiar la frecuencia se pone otra vez el volumen, antes de mandar nada: un DAC puede volver a su máximo. Si no obedece, no suena.
 - **Qué es un corte** (motor 0.40.2, 27 dic 2026): que Nepantla tarde más de lo que había en camino con el envío anterior. Antes se comparaba siempre con 200 ms, y al empezar la música
   solo van 50: una traba ahí no se contaba. Solo cambia la cuenta, no el sonido. Probado con un DAC simulado.
-- **En pausa larga** no se manda nada.
+- **En pausa** no se manda nada, y se suelta el DAC si solo se tomó su salida (0.45.0).
 - **Registro**, en Nepantla Depuración y en su reporte: formato, búfer, paquetes perdidos, veces que el DAC se quedó sin música y lo más que tardó un envío.
 - **Si la app se cierra de golpe con el modo encendido** (Andrew, 26 dic 2026, en el Motorola): al abrirla y volver a activarlo, sí suena. Cuadra con lo de arriba: el directo no pasa por
   `usb_offload`, que es lo que queda mudo. Pero el DAC se quedaba con el volumen y el reloj de Nepantla, y al volver a entrar se tomaban por suyos.

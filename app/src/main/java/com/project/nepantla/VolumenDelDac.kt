@@ -49,7 +49,7 @@ fun sinVolumenDeSobra(conDac: Boolean, bitPerfect: Boolean, maximoDb: Double?): 
 
 fun ayudaDelTope(conDac: Boolean, bitPerfect: Boolean, maximoDb: Double?): String = when {
     sinVolumenDeSobra(conDac, bitPerfect, maximoDb) ->
-        if (maximoDb == null) "En BitPerfect no hay más: tu DAC no tiene volumen propio, y Nepantla no toca la música." else "En BitPerfect no hay más: en 100 tu DAC ya da su máximo, y Nepantla no toca la música."
+        if (maximoDb == null) "En BitPerfect no hay más: tu DAC no deja mover su volumen, así que ya va al máximo." else "En BitPerfect no hay más: en 100 tu DAC ya da su máximo, y Nepantla no toca la música."
     bitPerfect && conDac -> "Pasando de 100 solo sube tu DAC, hasta donde dé. La música no se toca."
     else -> "Pasando de 100 sube primero tu DAC, si le queda volumen. Lo que falte lo pone Nepantla en BitperfectXMixed, con un limitador que evita la distorsión."
 }

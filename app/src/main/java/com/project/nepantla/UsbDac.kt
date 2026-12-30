@@ -34,7 +34,10 @@ import kotlin.coroutines.resume
 // Qué es el DAC conectado y qué acepta, y el modo exclusivo: Nepantla le manda la música directo. Lo hace Core (motor/src/usb);
 // aquí, lo de Android: el permiso, tomarlo y soltarlo. En Nepantla Depuración.
 //
-// En los teléfonos con MediaTek, quitárselo a Android lo deja mudo hasta reconectarlo (docs/ESTADO-usb.md): ahí se pide al salir, y hasta
+// Primero se toma solo la interfaz de salida: la de control sigue siendo de Android, que no pierde el DAC. Así el Motorola no queda mudo, y Core lo suelta
+// solo al pausar (probado con la Sonda, 29 y 30 dic 2026). Si el DAC no se deja, se toma entero, como antes.
+//
+// En los teléfonos con MediaTek, quitárselo entero a Android lo deja mudo hasta reconectarlo (docs/ESTADO-usb.md): ahí se pide al salir, y hasta
 // entonces no se deja tocar nada. Con Shizuku se le avisa a Android, y no hace falta el cable (AvisoDac).
 
 object UsbDac {
@@ -79,13 +82,23 @@ object UsbDac {
     // De 0 (mudo) a PASOS_VOLUMEN. Cada entrada empieza bajo
     var volumen by mutableStateOf(VOLUMEN_INICIAL)
         private set
-    private class Tomado(val con: UsbDeviceConnection, val dispositivo: UsbDevice, val interfaces: List<UsbInterface>, val app: Context, val oyente: BroadcastReceiver)
+    private class Tomado(val con: UsbDeviceConnection, val dispositivo: UsbDevice, val interfaces: List<UsbInterface>, val app: Context, val oyente: BroadcastReceiver, val entero: Boolean)
     private var tomado: Tomado? = null
     // Lo que contestó Core al entrar: en qué bits y a qué frecuencias se le manda
     private var formato: FormatoDac? = null
     // Lo más que da su propio volumen, en dB. null = no tiene
     var maximoDb: Double? = null
         private set
+    // null = apagado. false: no tiene volumen propio, o no obedece
+    private var conVolumen: Boolean? = null
+    // En BitPerfect no se tocan las muestras: con un DAC que no deja mover su volumen, siempre va al máximo (Andrew, 30 dic 2026)
+    val volumenFijo: Boolean get() = exclusivo != null && AjustesAudio.bitPerfect && conVolumen == false
+    private var eraFijo = false
+    // El DAC que saldría al máximo y todavía no se acepta: BitPerfect espera la respuesta, y mientras va por BitperfectXMixed
+    var pideMaximo by mutableStateOf<String?>(null)
+        private set
+    private var apagarSiNo = false
+    private val sinAceptar: Boolean get() = conVolumen == false && tomado?.dispositivo?.let(::claveDac) !in AjustesAudio.dacsAlMaximo
     // Quién lo baja, el DAC o Nepantla, y por qué: para el registro
     private var volumenAlEntrar: String? = null
     // La ficha del que se tomó, para que la pantalla no siga con la de otro
@@ -100,6 +113,9 @@ object UsbDac {
     // La app se cerró de golpe con el DAC tomado, y sigue conectado como quedó: con el volumen y el reloj de Nepantla
     var porDevolver by mutableStateOf(false)
         private set
+    // Con el botón basta, sin Shizuku ni cable
+    var devolverSinCable = true
+        private set
     private var revisado = false
 
     // Una vez por proceso, al abrir la app o al ir a sonar. No enciende el modo ni toca el DAC: solo lo dice. En el hilo principal
@@ -111,10 +127,12 @@ object UsbDac {
         val d = runCatching { conectado(app) }.getOrNull()
         // Otro DAC, o este ya reconectado: no hay nada que devolver
         if (d == null || RegistroDac.de(app, d)?.esLaMismaConexion(antes) != true) { RegistroDac.borrar(app); return null }
-        sinReconectar = d.deviceName
+        // Si solo se tomó la salida, Android no lo perdió
+        if (antes.entero) sinReconectar = d.deviceName
         porDevolver = true
+        devolverSinCable = !quedaMudo || !antes.entero
         DiagnosticoReproduccion.registrar("USB", NivelDiag.ADVERTENCIA, "USB_EXCLUSIVO", "La app se cerró sin soltar el DAC")
-        return textoCierre(quedaMudo, !quedaMudo || AvisoDac.listo()).also { aviso = it }
+        return textoCierre(!devolverSinCable, devolverSinCable || AvisoDac.listo()).also { aviso = it }
     }
 
     // Se toma y se suelta, sin mandar nada: al soltarlo, Core le devuelve lo que tenía. En el hilo principal
@@ -141,11 +159,25 @@ object UsbDac {
 
     // El botón de BitPerfect: todo en neutro, y directo al DAC. En el hilo principal
     suspend fun encenderBitPerfect(c: Context) {
-        if (exclusivo == null) { entrar(c, conBitPerfect = true); if (exclusivo != null) AjustesAudio.directoElegido = ModoDirecto.BIT_PERFECT }
+        if (exclusivo == null) { entrar(c, conBitPerfect = true); if (exclusivo != null && pideMaximo == null) AjustesAudio.directoElegido = ModoDirecto.BIT_PERFECT }
+        else if (!ocupado && sinAceptar) { apagarSiNo = false; pideMaximo = exclusivo }
         else if (!ocupado) { porBitPerfect = false; AjustesAudio.fijarBitPerfect(true); AjustesAudio.directoElegido = ModoDirecto.BIT_PERFECT; reproductor()?.alCambiarUsb() }
     }
 
+    // La respuesta a `pideMaximo`. Se recuerda por modelo de DAC. En el hilo principal
+    fun responderMaximo(si: Boolean) {
+        if (pideMaximo == null) return
+        pideMaximo = null
+        val d = tomado?.dispositivo ?: return
+        if (!si) { if (apagarSiNo) apagarDirecto(); return }
+        AjustesAudio.dacsAlMaximo += claveDac(d)
+        AjustesAudio.fijarBitPerfect(true)
+        AjustesAudio.directoElegido = ModoDirecto.BIT_PERFECT
+        reproductor()?.alCambiarUsb()
+    }
+
     fun apagarBitPerfect() {
+        pideMaximo = null
         if (porBitPerfect && exclusivo != null) return apagarDirecto()
         AjustesAudio.directoElegido = ModoDirecto.MIXED.takeIf { exclusivo != null }
         AjustesAudio.fijarBitPerfect(false)
@@ -154,6 +186,7 @@ object UsbDac {
 
     // BitperfectXMixed: directo al DAC, con los ajustes de siempre. En el hilo principal
     suspend fun encenderXMixed(c: Context) {
+        pideMaximo = null
         if (exclusivo == null) { entrar(c); if (exclusivo != null) AjustesAudio.directoElegido = ModoDirecto.MIXED }
         else if (!ocupado) { porBitPerfect = false; AjustesAudio.directoElegido = ModoDirecto.MIXED; AjustesAudio.fijarBitPerfect(false); reproductor()?.alCambiarUsb() }
     }
@@ -200,14 +233,16 @@ object UsbDac {
             tomado = t
             // La ficha pudo quedarse con la de otro DAC
             informe = ficha
-            sinReconectar = d.deviceName
+            if (t.entero) sinReconectar = d.deviceName
             volumen = VOLUMEN_INICIAL
+            eraFijo = false
             ContextCompat.registerReceiver(app, t.oyente, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED), ContextCompat.RECEIVER_EXPORTED)
             exclusivo = nombre
             porDevolver = false
             porBitPerfect = conBitPerfect
-            if (conBitPerfect) AjustesAudio.fijarBitPerfect(true)
-            DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_EXCLUSIVO", "$nombre: directo, ${formato?.let(::textoFormatoDac) ?: "formato desconocido"}. Volumen: ${volumenAlEntrar ?: "no se sabe"}")
+            if (conBitPerfect && sinAceptar) { apagarSiNo = true; pideMaximo = nombre } else if (conBitPerfect) AjustesAudio.fijarBitPerfect(true)
+            DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_EXCLUSIVO", "$nombre: directo, ${formato?.let(::textoFormatoDac) ?: "formato desconocido"}. Volumen: ${volumenAlEntrar ?: "no se sabe"}. " +
+                if (t.entero) "Se tomó entero: Android no lo usa hasta apagar el modo" else "Solo se tomó su salida: en pausa lo puede usar Android")
             reproductor()?.alCambiarUsb()
         } finally {
             ocupado = false
@@ -225,18 +260,35 @@ object UsbDac {
             val control = leido?.optJSONObject("dac")?.optInt("interfaz_control") ?: return null to "El motor no pudo leer el DAC"
             ficha = textoDac(d.productName?.trim()?.ifEmpty { null } ?: "DAC USB", leido)
             val porId = interfaces(d).associateBy { it.id }
-            for (id in ordenDeToma(porId.keys.toList(), control)) {
-                if (!con.claimInterface(porId.getValue(id), true)) return null to "Android no soltó el DAC. $RECONECTAR"
-                tomadas += porId.getValue(id)
-            }
             val conexion = RegistroDac.de(app, d)
             val guardado = RegistroDac.leer(app)?.takeIf { conexion?.esLaMismaConexion(it) == true }?.originales.orEmpty()
-            val estado = MotorNepantla.usbEntrar(bytes, con.fileDescriptor, guardado)
+            val solo = salidaUnica(leido)?.let(porId::get)
+            var estado: JSONObject? = null
+            if (solo != null && con.claimInterface(solo, true)) {
+                tomadas += solo
+                estado = MotorNepantla.usbEntrar(bytes, con.fileDescriptor, guardado, soloSalida = true)
+                val queja = if (estado == null) "el motor no contestó" else estado.optJSONObject("error")?.optString("mensaje")
+                if (queja != null) {
+                    estado = null
+                    con.releaseInterface(solo)
+                    tomadas.clear()
+                    DiagnosticoReproduccion.registrar("USB", NivelDiag.INFO, "USB_ENTERO", "Con solo su salida no se pudo ($queja): se toma entero")
+                }
+            }
+            val entero = estado == null
+            if (estado == null) {
+                for (id in ordenDeToma(porId.keys.toList(), control)) {
+                    if (!con.claimInterface(porId.getValue(id), true)) return null to "Android no soltó el DAC. $RECONECTAR"
+                    tomadas += porId.getValue(id)
+                }
+                estado = MotorNepantla.usbEntrar(bytes, con.fileDescriptor, guardado, soloSalida = false)
+            }
             estado?.optJSONObject("error")?.let { return null to "${it.optString("mensaje")}. $RECONECTAR" }
             formato = estado?.let(::formatoDe) ?: return null to "El motor no contestó. $RECONECTAR"
+            conVolumen = estado.optBoolean("volumen_del_dac")
             maximoDb = estado.optDouble("volumen_maximo_db").takeIf { it.isFinite() }
             volumenAlEntrar = estado.textoONulo("volumen_quien")
-            estado.optJSONArray("originales")?.let { o -> conexion?.copy(originales = o.toString())?.let { RegistroDac.guardar(app, it) } }
+            estado.optJSONArray("originales")?.let { o -> conexion?.copy(originales = o.toString(), entero = entero)?.let { RegistroDac.guardar(app, it) } }
             bien = true
             val oyente = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, i: Intent) {
@@ -244,7 +296,7 @@ object UsbDac {
                     if (manager(app)?.deviceList?.containsKey(d.deviceName) != true) salir(seFue = true)
                 }
             }
-            return Tomado(con, d, tomadas, app, oyente) to null
+            return Tomado(con, d, tomadas, app, oyente, entero) to null
         } finally {
             if (!bien) { MotorNepantla.usbSalir(); soltar(con, tomadas) }
         }
@@ -268,8 +320,12 @@ object UsbDac {
         // Primero la pausa: nada pasa a la bocina
         reproductor()?.pausarPorUsb()
         exclusivo = null
-        val avisar = !seFue && quedaMudo && AvisoDac.listo()
-        aviso = if (seFue && motivo?.startsWith(SIGUE_CONECTADO) == true) "$nombre dejó de aceptar música. $RECONECTAR" else if (seFue) "Se desconectó $nombre" else if (avisar) AVISANDO else if (quedaMudo) RECONECTAR else DEVUELTO
+        conVolumen = null
+        pideMaximo = null
+        eraFijo = false
+        val mudo = quedaMudo && t.entero
+        val avisar = !seFue && mudo && AvisoDac.listo()
+        aviso = if (seFue && motivo?.startsWith(SIGUE_CONECTADO) == true) "$nombre dejó de aceptar música. $RECONECTAR" else if (seFue) "Se desconectó $nombre" else if (avisar) AVISANDO else if (mudo) RECONECTAR else if (t.entero) DEVUELTO else DEVUELTO_SIN_MAS
         val reiniciar = reiniciarAlSalir && !seFue
         runCatching { t.app.unregisterReceiver(t.oyente) }
         DiagnosticoReproduccion.registrar("USB", if (seFue) NivelDiag.ADVERTENCIA else NivelDiag.INFO, "USB_EXCLUSIVO", if (seFue) "$nombre: en pausa. ${motivo ?: "Android avisó que se desconectó"}" else "$nombre: se soltó")
@@ -334,7 +390,13 @@ object UsbDac {
     // En el hilo principal
     fun fijarVolumen(paso: Int) {
         if (exclusivo == null) return
-        volumen = paso.coerceIn(0, pasosMaximos())
+        volumen = when {
+            volumenFijo -> PASOS_VOLUMEN
+            // Venía del máximo: BitperfectXMixed empieza bajo
+            eraFijo -> VOLUMEN_INICIAL
+            else -> paso.coerceIn(0, pasosMaximos())
+        }
+        eraFijo = volumenFijo
         MotorNepantla.usbVolumen(centesimasDe(volumen, maximoDb))
         // Lo que pase de 100 y no dé el DAC
         AjustesAudio.aplicarEfectos()
@@ -395,7 +457,13 @@ fun textoPerdida(sigue: Boolean, motivo: String?): String = (if (sigue) SIGUE_CO
 const val RECONECTAR = "Desconecta el DAC y vuelve a conectarlo para oírlo otra vez con Android"
 const val AVISANDO = "Devolviéndole el DAC a Android…"
 const val AVISADO = "Android ya volvió a ver el DAC. Si no se oye, desconéctalo y vuelve a conectarlo"
+const val DEVUELTO_SIN_MAS = "Android ya puede usar el DAC otra vez"
 const val DEVUELTO = "Android ya puede usar el DAC otra vez. Si se oye raro, desconéctalo y vuelve a conectarlo"
+
+private fun claveDac(d: UsbDevice) = String.format(Locale.US, "%04x:%04x", d.vendorId, d.productId)
+
+// La interfaz por la que sale la música, si es una sola: entonces basta con tomar esa
+fun salidaUnica(leido: JSONObject): Int? = leido.optJSONObject("dac")?.optJSONArray("salidas").lista().map { it.optInt("interfaz") }.distinct().singleOrNull()
 
 enum class ModoDirecto { BIT_PERFECT, MIXED }
 
@@ -441,11 +509,13 @@ fun planDelDac(nombre: String, f: FormatoDac, bitPerfect: Boolean = false, segui
 
 // Lo que mide Core mientras suena
 fun textoAhoraDac(e: JSONObject): String = buildList {
-    add(if (e.isNull("frecuencia")) "Sin frecuencia puesta" else "${e.optInt("bits_puestos", e.optInt("bits"))} bits a ${textoKhz(e.optInt("frecuencia"))}")
+    if (e.optBoolean("suelto")) add("En pausa: ahora lo puede usar Android") else add(if (e.isNull("frecuencia")) "Sin frecuencia puesta" else "${e.optInt("bits_puestos", e.optInt("bits"))} bits a ${textoKhz(e.optInt("frecuencia"))}")
     add("búfer de ${e.optInt("bufer_ms")} ms")
     val (vacios, fallidos) = e.optLong("vaciados") to e.optLong("fallidos")
     add(if (vacios == 0L && fallidos == 0L) "sin cortes" else "cortes: $vacios por tardar, $fallidos paquetes perdidos de ${e.optLong("paquetes")}")
     add("lo más que tardó un envío: ${e.optInt("peor_espera_ms")} ms")
+    if (e.optBoolean("solo_salida")) add("se soltó ${e.optInt("veces_suelto")} veces")
+    e.optInt("recuperados").takeIf { it > 0 }?.let { add("Android u otra cosa lo interrumpió $it veces") }
     e.largoONulo("prioridad")?.let { add("prioridad $it") }
     add(if (e.optBoolean("volumen_del_dac")) "el volumen lo baja el DAC" else "el volumen lo baja Nepantla")
 }.joinToString(" · ")

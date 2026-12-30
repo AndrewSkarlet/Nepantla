@@ -289,6 +289,11 @@ object AjustesAudio {
         get() = ModoDirecto.entries.firstOrNull { it.name == prefs?.getString(CLAVE_DIRECTO_MODO, null) }
         set(valor) { prefs?.edit()?.putString(CLAVE_DIRECTO_MODO, valor?.name)?.apply() }
 
+    // Los DAC, por fabricante y modelo, en que se aceptó que BitPerfect salga al máximo porque no dejan mover su volumen
+    var dacsAlMaximo: Set<String>
+        get() = prefs?.getStringSet(CLAVE_DIRECTO_AL_MAXIMO, null)?.toSet().orEmpty()
+        set(valor) { prefs?.edit()?.putStringSet(CLAVE_DIRECTO_AL_MAXIMO, valor)?.apply() }
+
     // Se marca antes de volver a él y se quita después: si sigue marcado, volver cerró la app, y no se repite. Con commit, para que quede aunque se cierre
     var directoSinTerminar: Boolean
         get() = prefs?.getBoolean(CLAVE_DIRECTO_SIN_TERMINAR, false) == true
@@ -696,6 +701,7 @@ object AjustesAudio {
     const val CLAVE_FRECUENCIA_XMIXED = "xmixed_frecuencia"
     const val CLAVE_TOPE_VOLUMEN = "directo_tope_volumen"
     const val CLAVE_DIRECTO_MODO = "directo_modo"
+    const val CLAVE_DIRECTO_AL_MAXIMO = "directo_al_maximo"
     const val CLAVE_DIRECTO_SIN_TERMINAR = "directo_sin_terminar"
     const val CLAVE_CROSSFEED = "crossfeed"
     const val CLAVE_FUNDIDO_PAUSA = "fundido_pausa"

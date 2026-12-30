@@ -30,7 +30,7 @@ impl Control for Usbfs {
 // ---------- Para sonar (exclusivo.rs) ----------
 
 use super::descriptores::Extremo;
-use super::exclusivo::{Isocrono, Perdido, Puerto};
+use super::exclusivo::{Isocrono, Pendientes, Perdido, Puerto};
 
 #[repr(C)]
 struct PedidoAlterno { interfaz: u32, alterno: u32 }
@@ -50,6 +50,15 @@ const USBDEVFS_SUBMITURB: u32 = 2 << 30 | 56 << 16 | (b'U' as u32) << 8 | 10;
 const USBDEVFS_DISCARDURB: u32 = (b'U' as u32) << 8 | 11;
 const USBDEVFS_REAPURBNDELAY: u32 = 1 << 30 | 8 << 16 | (b'U' as u32) << 8 | 13;
 const USBDEVFS_GET_SPEED: u32 = (b'U' as u32) << 8 | 31;
+/// `struct usbdevfs_ioctl`: un pedido al controlador de una interfaz
+#[repr(C)]
+struct PedidoControlador { interfaz: i32, codigo: i32, datos: *mut libc::c_void }
+const USBDEVFS_CLAIMINTERFACE: u32 = 2 << 30 | 4 << 16 | (b'U' as u32) << 8 | 15;
+const USBDEVFS_RELEASEINTERFACE: u32 = 2 << 30 | 4 << 16 | (b'U' as u32) << 8 | 16;
+const USBDEVFS_IOCTL: u32 = 3 << 30 | 16 << 16 | (b'U' as u32) << 8 | 18;
+const USBDEVFS_DISCONNECT: u32 = (b'U' as u32) << 8 | 22;
+const USBDEVFS_CONNECT: u32 = (b'U' as u32) << 8 | 23;
+const _: () = assert!(std::mem::size_of::<PedidoControlador>() == 16);
 const _: () = assert!(std::mem::size_of::<PedidoAlterno>() == 8 && std::mem::size_of::<Urb>() == 56 && std::mem::size_of::<Paquete>() == 12);
 const USBDEVFS_RESET: u32 = (b'U' as u32) << 8 | 20;
 const URB_ISO: u8 = 0;
@@ -109,21 +118,61 @@ impl Puerto for Usbfs {
         unsafe { libc::ioctl(self.0, USBDEVFS_GET_SPEED as _) >= 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ENODEV) }
     }
 
+    // Lo mismo que hacen releaseInterface y claimInterface de Android, que es lo que se probó en un teléfono con la Sonda
+    fn soltar(&self, interfaz: u8) -> Result<(), String> {
+        let mut i = interfaz as u32;
+        // SAFETY: `i` vive durante la llamada
+        if unsafe { libc::ioctl(self.0, USBDEVFS_RELEASEINTERFACE as _, &mut i) } < 0 { return Err(ultimo()); }
+        self.al_controlador(interfaz, USBDEVFS_CONNECT);
+        Ok(())
+    }
+
+    fn tomar(&self, interfaz: u8) -> Result<(), String> {
+        self.al_controlador(interfaz, USBDEVFS_DISCONNECT);
+        let mut i = interfaz as u32;
+        // SAFETY: `i` vive durante la llamada
+        if unsafe { libc::ioctl(self.0, USBDEVFS_CLAIMINTERFACE as _, &mut i) } < 0 { Err(format!("Android no soltó el DAC: {}", ultimo())) } else { Ok(()) }
+    }
+
     fn flujo(&self, e: &Extremo) -> Box<dyn Isocrono> { Box::new(Envios::nuevo(self.0, e.direccion)) }
+}
+
+impl Usbfs {
+    /// Quitarle o devolverle su controlador. Si no tenía, falla sin consecuencias
+    fn al_controlador(&self, interfaz: u8, codigo: u32) {
+        let mut p = PedidoControlador { interfaz: interfaz as i32, codigo: codigo as i32, datos: std::ptr::null_mut() };
+        // SAFETY: `p` vive durante la llamada, y ninguno de los dos pedidos lleva datos
+        unsafe { libc::ioctl(self.0, USBDEVFS_IOCTL as _, &mut p); }
+    }
 }
 
 /// Un envío: su URB con los paquetes detrás, y sus datos. No se mueven mientras el núcleo los tenga
 struct Envio { urb: Vec<u64>, datos: Vec<u8> }
 impl Envio {
     fn cabeza(&mut self) -> *mut Urb { self.urb.as_mut_ptr().cast() }
+    /// Solo cuando el núcleo ya lo devolvió, o no lo aceptó
+    fn paquetes(&mut self) -> &[Paquete] {
+        let u = self.cabeza();
+        // SAFETY: `enviar` dejó la cabeza y sus paquetes detrás
+        unsafe { std::slice::from_raw_parts(u.add(1).cast::<Paquete>(), (*u).paquetes as usize) }
+    }
+    /// Desde el primer paquete que no salió: sus largos y sus bytes. Linux los marca con error al recibirlos, y lo quita al mandarlos
+    fn lo_que_falta(&mut self) -> Option<(Vec<u32>, Vec<u8>)> {
+        let l = self.paquetes();
+        let i = l.iter().position(|p| p.estado != 0)?;
+        let desde = l[..i].iter().map(|p| p.largo as usize).sum::<usize>();
+        let largos = l[i..].iter().map(|p| p.largo).collect();
+        Some((largos, self.datos[desde..].to_vec()))
+    }
 }
 
-struct Envios { fd: i32, extremo: u8, fuera: std::collections::VecDeque<Envio>, libres: Vec<Envio> }
+/// `malos`: los últimos que volvieron con paquetes sin mandar, si después no llegó ninguno bien. `rechazado`: el que Linux ya no aceptó
+struct Envios { fd: i32, extremo: u8, fuera: std::collections::VecDeque<Envio>, libres: Vec<Envio>, malos: Vec<Envio>, rechazado: Option<Envio> }
 // SAFETY: los punteros de cada URB apuntan a la memoria de su propio Envio
 unsafe impl Send for Envios {}
 
 impl Envios {
-    fn nuevo(fd: i32, extremo: u8) -> Self { Self { fd, extremo, fuera: Default::default(), libres: Vec::new() } }
+    fn nuevo(fd: i32, extremo: u8) -> Self { Self { fd, extremo, fuera: Default::default(), libres: Vec::new(), malos: Vec::new(), rechazado: None } }
 
     /// El más viejo, si ya terminó. Los isócronos de un mismo extremo terminan en orden
     fn recoger(&mut self) -> Result<Option<Envio>, String> {
@@ -154,10 +203,26 @@ impl Isocrono for Envios {
                 paquetes: paquetes.len() as i32, errores: 0, senal: 0, usuario: std::ptr::null_mut() });
             let detras = punteros.1.add(1).cast::<Paquete>();
             for (i, l) in paquetes.iter().enumerate() { detras.add(i).write(Paquete { largo: *l, real: 0, estado: 0 }); }
-            if libc::ioctl(self.fd, USBDEVFS_SUBMITURB as _, punteros.1) < 0 { return Err(Perdido(format!("enviar: {}", ultimo()))); }
+            if libc::ioctl(self.fd, USBDEVFS_SUBMITURB as _, punteros.1) < 0 {
+                let m = ultimo();
+                self.rechazado = Some(e);
+                return Err(Perdido(format!("enviar: {m}")));
+            }
         }
         self.fuera.push_back(e);
         Ok(())
+    }
+
+    fn pendientes(&mut self) -> Pendientes {
+        let vueltos = self.cancelar();
+        let mut p = Pendientes { envios: Vec::new(), contados: 0 };
+        for e in &mut self.malos { p.contados += e.paquetes().iter().filter(|x| x.estado != 0).count() as u64; }
+        let todos = std::mem::take(&mut self.malos).into_iter();
+        // Los que iban en camino ya se contaron enteros
+        let vueltos = vueltos.into_iter().map(|mut e| { p.contados += e.paquetes().len() as u64; e }).collect::<Vec<_>>();
+        p.envios = todos.chain(vueltos).filter_map(|mut e| e.lo_que_falta()).collect();
+        if let Some(mut e) = self.rechazado.take() { let largos = e.paquetes().iter().map(|x| x.largo).collect(); p.envios.push((largos, std::mem::take(&mut e.datos))); }
+        p
     }
 
     fn esperar(&mut self, ms: u32) -> Result<Option<u32>, Perdido> {
@@ -166,11 +231,11 @@ impl Isocrono for Envios {
             if let Some(mut e) = self.recoger().map_err(Perdido)? {
                 let u = e.cabeza();
                 // SAFETY: ya es nuestro otra vez
-                let (estado, n) = unsafe { ((*u).estado, (*u).paquetes as usize) };
+                let estado = unsafe { (*u).estado };
                 if matches!(-estado, libc::ENODEV | libc::ESHUTDOWN) { return Err(Perdido(format!("un envío volvió con error {}", -estado))); }
-                // SAFETY: `n` paquetes detrás de la cabeza
-                let fallidos = unsafe { std::slice::from_raw_parts(u.add(1).cast::<Paquete>(), n) }.iter().filter(|p| p.estado != 0).count() as u32;
-                self.libres.push(e);
+                let fallidos = e.paquetes().iter().filter(|p| p.estado != 0).count() as u32;
+                // Uno suelto se perdió y ya: después llegó otro bien
+                if fallidos == 0 { self.libres.append(&mut self.malos); self.libres.push(e); } else { self.malos.push(e); }
                 return Ok(Some(fallidos));
             }
             let quedan = (ms as i32) - ini.elapsed().as_millis() as i32;
@@ -183,19 +248,25 @@ impl Isocrono for Envios {
     }
 }
 
-impl Drop for Envios {
-    fn drop(&mut self) {
-        // Si algo sigue fuera, se cancela y se espera: el núcleo todavía usa esa memoria
+impl Envios {
+    /// Lo que siga fuera se cancela y se espera: el núcleo todavía usa esa memoria. Los que volvieron, en orden
+    fn cancelar(&mut self) -> Vec<Envio> {
         for i in 0..self.fuera.len() {
             let u = self.fuera[i].cabeza();
             // SAFETY: el URB sigue vivo en `fuera`
             unsafe { libc::ioctl(self.fd, USBDEVFS_DISCARDURB as _, u); }
         }
         let ini = std::time::Instant::now();
+        let mut vueltos = Vec::new();
         while !self.fuera.is_empty() && ini.elapsed().as_millis() < 1_000 {
-            match self.recoger() { Ok(Some(_)) => {} Ok(None) => std::thread::sleep(std::time::Duration::from_millis(2)), Err(_) => break }
+            match self.recoger() { Ok(Some(e)) => vueltos.push(e), Ok(None) => std::thread::sleep(std::time::Duration::from_millis(2)), Err(_) => break }
         }
         // Lo que no volvió no se libera: mejor perder unos KB que darle al núcleo memoria de otro
         std::mem::forget(std::mem::take(&mut self.fuera));
+        vueltos
     }
+}
+
+impl Drop for Envios {
+    fn drop(&mut self) { self.cancelar(); }
 }

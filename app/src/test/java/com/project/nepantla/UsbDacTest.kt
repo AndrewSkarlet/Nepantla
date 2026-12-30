@@ -31,6 +31,25 @@ class UsbDacTest {
         assertEquals("No contestó: Volumen 2 canal 1: EPIPE", despues.last())
     }
 
+    @Test fun `con una sola salida basta con tomar esa`() {
+        val una = salida(1, 16, "\"NO_DICE\"") + "," + salida(2, 24, "\"NO_DICE\"")
+        assertEquals(1, salidaUnica(dac("Uac1", una, "true")))
+        assertEquals("con dos se toma entero", null, salidaUnica(dac("Uac1", una + "," + una.replace("\"interfaz\":1", "\"interfaz\":2"), "true")))
+        assertEquals(null, salidaUnica(JSONObject("{}")))
+    }
+
+    @Test fun `en pausa se dice que esta suelto`() {
+        val e = """{"frecuencia":null,"bits":24,"bufer_ms":200,"suelto":%s,"solo_salida":true,"veces_suelto":3}"""
+        assertTrue(textoAhoraDac(JSONObject(e.format("true"))).let { it.startsWith("En pausa: ahora lo puede usar Android") && "se soltó 3 veces" in it })
+        assertTrue(textoAhoraDac(JSONObject(e.format("false"))).startsWith("Sin frecuencia puesta"))
+    }
+
+    @Test fun `lo guardado recuerda si se tomo entero`() {
+        val a = DacEnUso("x", 1, 2, 3, "[]", entero = false)
+        assertEquals(a, leerDacEnUso(a.aJson()))
+        assertEquals("de una versión anterior, siempre entero", true, leerDacEnUso(a.aJson().replace(",\"entero\":false", "").replace("\"entero\":false,", ""))!!.entero)
+    }
+
     @Test fun `primero la de control, y todas`() = assertEquals(listOf(2, 0, 1, 3), ordenDeToma(listOf(0, 1, 1, 3, 2, 2), 2))
 
     @Test fun `el volumen empieza bajo, y nunca pasa de 0 dB`() {

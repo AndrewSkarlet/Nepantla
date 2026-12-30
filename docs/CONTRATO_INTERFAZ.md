@@ -402,6 +402,8 @@ de salida en el reproductor».
 - Velocidad y tono (app 0.26.0): rige el de la canción (`Colecciones.tempos`), si no el de su lista (`sonidoDeLista.tempo`), si no el general (`tempoPedido`); `tempoElegido` ya lo resuelve.
   `cancionConTempo` es la que suena si manda el suyo, y entonces `cambiarTempo` guarda en ella. `recordarTempo(id, si)` lo enciende o lo quita. Dos canciones con distinto tempo no se encadenan sin cortes.
 - `AjustesAudio.recordarDirecto` (app 0.14.0; `cambiarRecordarDirecto`): al abrir, `UsbDac.volverAlDirecto` vuelve al modo que quedó encendido. Se apaga a mano con `UsbDac.apagarBitPerfect()` o `apagarDirecto()`, no con `salir()`.
+- `UsbDac.pideMaximo` (0.33.0): nombre del DAC que no deja mover su volumen, mientras BitPerfect espera la respuesta; null = nada que preguntar. Se contesta con `UsbDac.responderMaximo(si)`, y se recuerda por
+  modelo (`AjustesAudio.dacsAlMaximo`). Mientras, va por BitperfectXMixed. Con `UsbDac.volumenFijo`, el volumen de la sesión se queda en 100 y las teclas no lo mueven.
 - `UsbDac.porDevolver` (0.19.1): la app se cerró con el DAC tomado. `UsbDac.devolver(context)` se lo devuelve a Android como estaba.
 - La burbuja del reproductor (0.17.1): `textoPildora(info)`. «EarPods · 24-bit · 48 kHz», sin el formato del archivo. Directo al DAC, solo el nombre del modo (0.37.0), y `modoEnPildora()` da su color: «BitPerfect» solo si
   `cadena.cambios` está vacía, o «BitperfectXMixed». Con BitPerfect encendido, una

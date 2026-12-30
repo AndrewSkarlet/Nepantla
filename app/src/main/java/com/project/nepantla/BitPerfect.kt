@@ -71,6 +71,9 @@ private fun motivoDeCambio(clave: String, c: CadenaCore, dac: String): String = 
     else -> "Algo la cambia ($clave)."
 }
 
+fun avisoAlMaximo(dac: String) = "$dac no deja que Nepantla mueva su volumen. Para no tocar la música, en BitPerfect siempre sonará al máximo, y las teclas de volumen no harán nada.\n\n" +
+    "Puede sonar muy fuerte: quítate los audífonos antes de probar. Si quieres controlar el volumen, usa BitperfectXMixed."
+
 const val QUE_HACE_BIT_PERFECT = "Con un DAC USB, el archivo le llega tal cual: con su frecuencia, sus bits y sin cambiar nada. Mientras esté encendido no se usan el ecualizador, el volumen parejo, " +
     "las mezclas, el crossfeed, los efectos, el fundido al pausar, la velocidad ni el tono. Al apagarlo vuelven como los tenías."
 
@@ -83,7 +86,7 @@ data class EstadoXMixed(val afirma: Boolean, val titular: String, val detalle: S
 fun estadoXMixed(c: CadenaCore?, dac: String): EstadoXMixed {
     if (c == null || c.backend != BACKEND_USB) return EstadoXMixed(false, "Listo en $dac", "Pon una canción para comprobarlo. Empieza con el volumen bajo.")
     val cambios = c.cambios
-    return EstadoXMixed(true, "Solo la procesa Nepantla", "Va directo a $dac, a ${listOfNotNull(textoFormatoCorto(c.formatoEntregado), c.frecuenciaEntregada?.takeIf { it > 0 }?.let(::textoKhz)).joinToString(" y ")}. Nepantla tiene tomado el DAC: nada más puede sonar por ahí. " + when {
+    return EstadoXMixed(true, "Solo la procesa Nepantla", "Va directo a $dac, a ${listOfNotNull(textoFormatoCorto(c.formatoEntregado), c.frecuenciaEntregada?.takeIf { it > 0 }?.let(::textoKhz)).joinToString(" y ")}. Mientras suena, nada más puede sonar por ahí. " + when {
         cambios == null -> "No se sabe qué le cambia Nepantla a esta canción."
         cambios.isEmpty() -> "Ahora mismo Nepantla no le cambia nada."
         else -> "Nepantla le aplica: ${cambios.joinToString(", ", transform = ::nombreDeCambio)}."
