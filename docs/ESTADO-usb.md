@@ -191,7 +191,7 @@ Pedido por Andrew. **Comprobado con un DAC simulado; la app, sin compilar en And
     pausa en medio; sin él, mudos con 4800 paquetes sin error; abriéndolo a la vez, un corte y mudos.
   - Aquí Core abre ese silencio 500 ms antes de tomarlos y lo deja mientras suena la música. Al pausar lo cierra y los suelta 3.5 s después: es la única espera con la que se sabe que lo de después se oye.
     Si se sigue antes de 2 s, lo vuelve a abrir sin soltarlos. Al salir también se esperan esos 3.5 s.
-  - **Sin comprobar**: otra app que empiece justo al pausar, dentro de esos 3.5 s, quizá no se oiga. La Sonda prepara esa prueba. Los demás DAC no llevan el silencio, por eso mismo: suenan sin él.
+  - **Otra app que empiece dentro de esos 3.5 s queda muda** (Sonda 0.7.1, más abajo). Con soltar al pausar encendido, los demás DAC no llevan el silencio, por eso mismo: suenan sin él.
   - Una canción que no sea de 48 kHz no puede ir en BitPerfect con ellos ahí: pasa a BitperfectXMixed, con aviso. Su volumen no contesta: se aplica el aviso del máximo.
 
 **Probado por Andrew con la 0.33.0** (Motorola, Echo-BP, 30 dic, 01:37). Al apagar el modo, Android sigue sonando sin reconectar: confirmado. Pero oyó **una saturación intermitente, más que nada al volver de otra app**. Su
@@ -207,7 +207,7 @@ Lo que cambió, en el motor 0.46.0 y la app 0.34.0, **comprobado con un DAC simu
 - **Soltar al pausar es opcional** (Andrew, 30 dic): Sonido › Detalles técnicos. Encendido de fábrica.
 - **Un pedazo sí se perdía**: con el error 108, el envío en que se notaba no se repetía (hasta 5 ms). Ahora sí. Esa parte (`usbfs.rs`) solo se compiló: el DAC simulado no pasa por ahí.
 - El registro dice cuándo se suelta y se retoma, y cuánto se esperó (`USB_SUELTO`, `USB_RETOMADO`), y el volumen se dice como es: al máximo, o cuánto baja Nepantla.
-- **Si aún se oye**: el silencio de Android abierto mientras suena, como en la Sonda. Antes hay que saber cuánto se puede acortar su espera al soltar.
+- **Si aún se oye**: el silencio de Android abierto mientras suena, como en la Sonda. Su espera al soltar no se puede acortar (Sonda 0.7.1, abajo).
 
 **Probado por Andrew con la 0.34.0** (Motorola, Echo-BP, BitperfectXMixed, soltar al pausar apagado; 30 dic, 08:55): al apagar la pantalla, encenderla y desbloquear con notificaciones, **el modo se caía**. Android interrumpió la
 música cuatro veces en nueve segundos (error 108), y Core se rendía a la cuarta. Con el teléfono en vibración no pasa: son los sonidos del sistema. En el motor 0.46.1, **comprobado con un DAC simulado y sin probar en un teléfono**:
@@ -215,7 +215,21 @@ música cuatro veces en nueve segundos (error 108), y Core se rendía a la cuart
 - Con medio segundo de música entre una y otra ya no cuentan como seguidas. Se deja solo si falla 5 veces sin llegar a sonar, o más de 30 con menos de 5 s entre ellas.
 - **Con «Soltar el DAC al pausar» apagado**, cualquier DAC tomado solo por su salida lleva el silencio de Android, como los EarPods. La Sonda no tuvo cortes así, tampoco con otra app y un aviso. Sigue abierto en pausa; cuánta
   batería gasta no se ha medido. Al salir se esperan 3.5 s. Si se apaga con la música sonando, vale desde la siguiente vez que se tome el DAC.
-- Con soltar al pausar encendido, los sonidos del teléfono todavía pueden dar un corte corto (unos 0.2 s) cada vez. Poner ahí el silencio depende de la prueba de la Sonda 0.7.1: si otra app se oye justo después de pausar.
+- Con soltar al pausar encendido, los sonidos del teléfono todavía pueden dar un corte corto (unos 0.2 s) cada vez. Ahí sigue sin silencio, por lo que dio la Sonda 0.7.1.
+
+**Otra app justo después de soltar** (Sonda 0.7.1, Motorola, EarPods y Echo-BP, los dos igual; oído por Andrew el 30 dic). Con el silencio de Android abierto antes:
+
+| Cuándo empieza la otra app | Se oye |
+|---|---|
+| 3.5 s después de cerrar el silencio, ya soltada la interfaz | Sí |
+| Tras soltar, con el silencio cerrado solo 1 s antes, o después de soltar | No: muda los 4 s que duró |
+| A los 0.5 s de cerrarlo, dentro de la espera | No: muda antes y después de soltar (6 s) |
+
+- Android reutiliza la salida que abrió antes de que tomáramos la interfaz, y esa ya no llega al DAC. No hay errno 14 y su AudioTrack avanza normal: **no se puede detectar por ahí**.
+- **Los 3.5 s no se acortan**, y soltar antes no ayuda. Queda el hueco: la app que entre ahí seguiría muda hasta que pare unos 3 s (supuesto, sin probar).
+- Con el Echo-BP y el KT, soltar al pausar encendido y sin silencio, se puede soltar enseguida si Android ya cerró su salida (deducido del registro; no se oyó, y el KT no se probó). Si otra app o un aviso sonó en los 3 s de antes,
+  tienen el mismo hueco.
+- Propuesto a Andrew, sin respuesta: un aviso en pantalla al pausar con los EarPods. No se empieza sin su sí.
 
 **Falta probar en un teléfono:** pausar y abrir otra app; abrir un video con la música sonando; seguir tras una pausa larga; el aviso del máximo con el Echo-BP, **sin los audífonos puestos**; y salir en el Motorola sin reconectar.
 
