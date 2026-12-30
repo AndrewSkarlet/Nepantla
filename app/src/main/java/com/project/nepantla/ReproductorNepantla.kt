@@ -46,7 +46,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // `item` cambia solo si se renombra o se borra su playlist de origen (#4D)
     // `lote`: con cuáles se agregó solo al seguir la fila (Continua, Bucle o ∞); 0 = lo puso la persona
     // `parecida`: lo agregó ∞
-    private class Elemento(var item: MediaItem, val lote: Int = 0, val parecida: Boolean = false, var duracionMs: Long = item.mediaMetadata.durationMs ?: C.TIME_UNSET) {
+    // `atras`: se agregó antes de la primera, para poder volver al álbum anterior
+    private class Elemento(var item: MediaItem, val lote: Int = 0, val parecida: Boolean = false, val atras: Boolean = false, var duracionMs: Long = item.mediaMetadata.durationMs ?: C.TIME_UNSET) {
         val uid = Any() // único por elemento (lo exige Media3)
         // Nepantla Red #6: la copia que se abrió de verdad, y si la del otro teléfono ya falló una vez
         var usada: android.net.Uri? = null
@@ -100,6 +101,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // Continua, Bucle y ∞: la última de la fila para la que ya se pidió con qué seguir, y la última que se quedó sin nada
     private var continuacionPedida: Elemento? = null
     private var sinContinuacion: Elemento? = null
+    private var atrasPedida: Elemento? = null
     private var ordenBiblioteca: OrdenDeBiblioteca? = null
     private var lotes = 0
     // Aleatorio (0.14.0 #4a): Core baraja `lista` misma, porque el Timeline de SimpleBasePlayer
@@ -807,17 +809,32 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private fun olvidarContinuacion() {
         continuacionPedida = null
         sinContinuacion = null
+        atrasPedida = null
         ordenBiblioteca = null
     }
 
     // Lo que se agregó solo y todavía no suena deja la fila al cambiar de modo
     private fun quitarContinuacionSobrante() {
+        quitarAtrasSobrante()
         val actual = lista.getOrNull(indice) ?: return
         val sobran = lista.filterIndexed { i, e -> i > indice + bloqueadas && e.lote != 0 && e.lote != actual.lote }
         if (sobran.isEmpty()) return
         mezcla.alQuitar(sobran)
         lista.removeAll(sobran.toSet())
         fallidas.removeAll(sobran.toSet())
+    }
+
+    // Lo agregado antes de la primera, si no se ha vuelto a él. Sin esto, el aleatorio lo mezclaría con lo que sigue y
+    // «Repetir lista» lo tocaría
+    private fun quitarAtrasSobrante() {
+        val actual = lista.getOrNull(indice) ?: return
+        val sobran = lista.filterIndexed { i, e -> i < indice && e.atras && e.lote != actual.lote }
+        if (sobran.isEmpty()) return
+        atrasPedida = null
+        mezcla.alQuitar(sobran)
+        lista.removeAll(sobran.toSet())
+        fallidas.removeAll(sobran.toSet())
+        indice = lista.indexOf(actual).coerceAtLeast(0)
     }
 
     // Las de un teléfono que se fue (Nepantla Red). La que suena se queda: puede estar ya descargada
@@ -877,6 +894,38 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         }
     }
 
+    // Continua y Bucle, con la primera de la fila sonando: el álbum anterior se agrega antes. Sin nada atrás, «anterior» no
+    // hacía nada, ni en la app ni en la notificación
+    private fun revisarAtras() {
+        val primero = lista.firstOrNull() ?: return
+        val origen = primero.item.origenFila
+        if (indice != 0 || atrasPedida === primero || primero.parecida || !sigueConLaBiblioteca(modo, origen)) return
+        atrasPedida = primero
+        val conModo = modo
+        val album = primero.item.mediaMetadata.extras?.getString(EXTRA_ALBUM)
+        val enLaFila = lista.filter { it.item.origenFila == OrigenFila.CANCIONES }.mapNotNullTo(HashSet()) { it.item.mediaId.toLongOrNull() }
+        val conocido = ordenBiblioteca
+        ContinuacionCola.enSuHilo {
+            val orden = conocido ?: ContinuacionCola.leerOrden(context)
+            val items = continuacionHaciaAtras(conModo, origen, album, enLaFila, orden).map { mediaItemDe(it, ORIGEN_CANCIONES.takeIf { origen == OrigenFila.CANCIONES }) }
+            principal.post {
+                // La fila o el modo cambiaron mientras tanto
+                if (liberado || atrasPedida !== primero || lista.firstOrNull() !== primero) return@post
+                if (ordenBiblioteca == null) ordenBiblioteca = orden
+                if (items.isEmpty()) return@post
+                val lote = ++lotes
+                val nuevos = items.map { Elemento(it, lote, atras = true) }.let { if (aleatorio) it.shuffled() else it }
+                lista.addAll(0, nuevos)
+                indice += nuevos.size
+                mezcla.alAgregar(lista, 0, nuevos)
+                DiagnosticoReproduccion.registrar("COLA", NivelDiag.INFO, "FILA_CONTINUADA_ATRAS",
+                    "${conModo.titulo}: se agregaron ${nuevos.size} canciones antes de la primera", OrigenDiag.AUTOMATICO)
+                invalidateState()
+                alCambiarCola()
+            }
+        }
+    }
+
     // «Fin de la canción» del temporizador: la que suena es la última
     private fun terminaConElTemporizador(): Boolean =
         Temporizador.alTerminarCancion.let { it != null && it == lista.getOrNull(indice)?.item?.mediaId?.toLongOrNull() }
@@ -904,6 +953,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private fun revisarSiguiente() {
         if (sesionPropia < 0 || terminado || !preparado || lista.isEmpty() || saltoPendiente != 0L) return
         revisarContinuacion()
+        revisarAtras()
         // Con «Una y parar», o si el temporizador acaba con esta, no se prepara ninguna: el motor termina con ella
         val esperado = if (modo == ModoRepeticion.UNA_Y_PARAR || terminaConElTemporizador()) null else siguienteSinFallar()?.let { lista[it] }?.takeUnless(::cambiaElTempo)
         val pedido = siguientePedido
@@ -1882,6 +1932,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> {
         // Encender baraja la cola (la actual primero); apagar vuelve al orden original. La canción
         // que suena es el mismo elemento: no se reinicia, solo cambia la siguiente.
+        quitarAtrasSobrante()
         indice = if (shuffleModeEnabled) mezcla.activar(lista, indice, bloqueadas) else mezcla.desactivar(lista, indice, bloqueadas)
         alCambiarCola()
         return Futures.immediateVoidFuture()

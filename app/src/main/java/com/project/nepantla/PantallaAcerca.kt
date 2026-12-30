@@ -95,6 +95,7 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.35.1 Beta" to listOf("Con Continua o Bucle, «anterior» en la primera canción de la fila pasa al álbum anterior. Antes se quedaba ahí."),
     "Nepantla 0.35.0 Beta" to listOf("Al pausar con unos audífonos USB que tardan en soltarse, como los EarPods, un aviso dice que esperes unos segundos antes de abrir otra app."),
     "Motor 0.46.2" to listOf(
         "Con una llamada o cuando otra app toma el audio, la música se calla enseguida: el fundido de «Largo» seguía sonando encima.",

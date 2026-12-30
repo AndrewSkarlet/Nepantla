@@ -4,6 +4,10 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.35.1
+
+- Con Continua o Bucle, «anterior» en la primera canción de la fila pasa al álbum anterior.
+
 ## 0.35.0
 
 - Con una llamada o cuando otra app toma el audio, la música se calla enseguida.

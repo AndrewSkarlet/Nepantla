@@ -7,7 +7,7 @@ Para empezar un trabajo nuevo, lee esto. El detalle está en los enlaces y las r
 | Parte | Versión | Dónde | Estado |
 |---|---|---|---|
 | Nepantla en `main` (punto de retorno) | app 0.31.0, motor 0.43.0, interfaz 0.36.0 | `main` `8a88d0e` | Probada por Andrew el 29 dic: «salió bien» |
-| Nepantla en curso | app 0.35.0, motor 0.46.2, interfaz 0.38.3 | `adrcldev/project-thread-kvkaoo`, sin PR ni merge | Añade BitPerfect y USB directo. La 0.35.0 lleva el aviso al pausar, Depuración sin las pruebas del DAC y ocho arreglos. Sin probar en teléfono, como la 0.34.1 |
+| Nepantla en curso | app 0.35.1, motor 0.46.2, interfaz 0.38.3 | `adrcldev/project-thread-kvkaoo`, PR 42 abierto, sin unir | Añade BitPerfect y USB directo. La 0.35.1 arregla «anterior» con Continua y Bucle. La 0.35.0 lleva el aviso al pausar, Depuración sin las pruebas del DAC y ocho arreglos. Sin probar en teléfono, como la 0.34.1 |
 | Codecs | 0.2.0 | `main`; Nepantla fija `459c7ff` | Ver [ESTADO-codecs](ESTADO-codecs.md) |
 | Cuiclatl (BPM, tonalidad, golpes) | 0.5.0 | `main`; Nepantla fija `6571fee` | Falta medir con más música |
 | Sonda (pruebas en teléfono) | 0.7.1 | `adrcldev/project-thread-5p36dq`, por delante de su `main` | «Otra app justo después de soltar», probada con los EarPods y el Echo-BP |
@@ -43,6 +43,7 @@ Qué número sube con cada cambio: [ESTADO-versiones](ESTADO-versiones.md).
 
 - Probar la 0.35.0: con el Echo-BP y el sonido del teléfono encendido, apagar «Soltar el DAC al pausar», bloquear y desbloquear con avisos.
 - Oír los ocho arreglos: una llamada con el fundido en «Largo», pausar mientras se adelanta, el compresor en Fuerte, la reverberación al adelantar y un visualizador al empezar una canción.
+- Con Continua, tocar la primera canción de un álbum y luego «anterior» (0.35.1): pasa a la última del álbum de antes.
 - Probar los EarPods en la app: que suenen, pausar, seguir y salir sin reconectar.
 - Decir cuándo unir la rama, cuándo empezar los fallos anotados y qué licencia lleva Nepantla.
 - Las pruebas pendientes de Red: [«Por probar»](ESTADO-red.md#por-probar).
