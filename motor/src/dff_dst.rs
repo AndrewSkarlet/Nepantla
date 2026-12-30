@@ -54,7 +54,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, cab: &CabeceraDsd, opciones: Opci
     let largo = fuente.seek(SeekFrom::End(0)).map_err(error_lectura)?;
     let danos = Arc::new(AtomicU32::new(0));
     let mut flujo = Flujo {
-        archivo: Tramas { fuente, sigue: donde.inicio, fin: donde.fin.min(largo), leidas: Vec::new(), acabo: false, danadas: 0, maximo: bytes * cab.canales * 2 + 64, indice: None },
+        archivo: Tramas { fuente, sigue: donde.inicio, fin: donde.fin.min(largo), leidas: Vec::new(), acabo: false, danadas: 0, maximo: bytes * cab.canales * 2 + 64, indice: None, trozo: None },
         dst: dst::Decoder::new(cab.canales, bytes), tamano: bytes * cab.canales, hay: donde.tramas as u64, pos: 0, trama: None, danos: danos.clone(),
     };
     flujo.archivo.usar_indice(&donde).map_err(error_lectura)?;
@@ -94,7 +94,20 @@ struct Tramas {
     maximo: usize,
     /// Dónde está el índice, y lo que hay que restar a lo que dice para llegar a la cabecera de la trama
     indice: Option<(u64, u64)>,
+    /// Lo último que se recorrió desde en medio del archivo, porque ahí el índice estaba dañado
+    trozo: Option<Trozo>,
 }
+
+/// Tramas seguidas, desde la `primera`. Los demás, como en `Tramas`
+#[derive(Default)]
+struct Trozo { primera: u64, sigue: u64, leidas: Vec<Lugar>, acabo: bool, danadas: usize }
+
+/// Hasta cuántas entradas atrás se busca una buena, con una parte del índice dañada
+const ATRAS_MAX: u64 = 4_096;
+/// Un poco más allá del trozo se sigue por él; más lejos, seguro que hay una buena más cerca
+const TROZO_SIGUE: u64 = 64;
+/// Cuántas entradas repartidas por el índice se miran al abrir
+const MUESTRAS_INDICE: u64 = 16;
 
 impl Tramas {
     fn en<const N: usize>(&mut self, pos: u64) -> std::io::Result<Option<[u8; N]>> {
@@ -112,18 +125,27 @@ impl Tramas {
         Ok(self.en::<12>(pos)?.map(|b| (std::array::from_fn(|i| b[i]), u64::from_be_bytes(std::array::from_fn(|i| b[4 + i])))))
     }
 
-    /// El índice sirve si es del tamaño justo y su primera entrada es la primera trama. Lo que apunta puede ser la cabecera de la
-    /// trama o sus datos: se mira cuál
+    /// El índice sirve si es del tamaño justo y casi todo lo que se mira de él apunta a una trama. Lo que apunta puede ser la cabecera de la trama o sus datos:
+    /// se mira cuál. Con unas entradas dañadas sigue sirviendo: antes bastaba la primera o la última para recorrer el archivo entero en cada salto
     fn usar_indice(&mut self, donde: &Donde) -> std::io::Result<()> {
         let Some((pos, _)) = donde.indice.filter(|(_, tam)| donde.tramas > 0 && *tam == donde.tramas as u64 * 12) else { return Ok(()) };
         self.lugar(0)?;
-        let (Some(primera), Some(b)) = (self.leidas.first().map(|l| l.0), self.en::<8>(pos)?) else { return Ok(()) };
-        let dice = u64::from_be_bytes(b);
-        self.indice = [12, 0].into_iter().find(|resta| dice.checked_sub(*resta) == Some(primera - 12)).map(|resta| (pos, resta));
-        // Si la última no está donde dice, el archivo no es el que se indexó
-        if self.indice.is_some() && self.por_indice(donde.tramas as u64 - 1)?.is_none() {
-            self.indice = None;
+        let Some(primera) = self.leidas.first().map(|l| l.0) else { return Ok(()) };
+        let ultima = donde.tramas as u64 - 1;
+        let mut miradas: Vec<u64> = (0..=MUESTRAS_INDICE).map(|k| ultima * k / MUESTRAS_INDICE).collect();
+        miradas.dedup();
+        for resta in [12, 0] {
+            self.indice = Some((pos, resta));
+            let (mut buenas, mut antes, mut en_orden) = (0, 0, true);
+            for n in &miradas {
+                let Some(l) = self.por_indice(*n)? else { continue };
+                // La primera, si se lee, es la primera; y las demás van una detrás de otra
+                en_orden &= l.0 > antes && l.0 >= primera && (*n > 0 || l.0 == primera);
+                (buenas, antes) = (buenas + 1, l.0);
+            }
+            if en_orden && buenas * 4 >= miradas.len() * 3 { return Ok(()); }
         }
+        self.indice = None;
         Ok(())
     }
 
@@ -147,10 +169,46 @@ impl Tramas {
         if let Some(l) = self.por_indice(n)? {
             return Ok(Some(l));
         }
+        if self.indice.is_some() && self.leidas.len() as u64 <= n && self.desde_cerca(n)? {
+            return Ok(self.trozo.as_ref().and_then(|t| t.leidas.get((n - t.primera) as usize)).copied());
+        }
         while self.leidas.len() as u64 <= n && !self.acabo {
             self.avanzar()?;
         }
         Ok(self.leidas.get(n as usize).copied())
+    }
+
+    /// El índice no sirve justo ahí: se recorre desde la última entrada buena, no desde el principio. false: no hay ninguna cerca
+    fn desde_cerca(&mut self, n: u64) -> std::io::Result<bool> {
+        let sirve = |t: &Trozo| t.primera <= n && n - t.primera < t.leidas.len() as u64 + TROZO_SIGUE;
+        if !self.trozo.as_ref().is_some_and(sirve) {
+            let mut buena = None;
+            for m in (n.saturating_sub(ATRAS_MAX)..n).rev() {
+                if let Some(l) = self.por_indice(m)? { buena = Some((m, l)); break; }
+            }
+            let Some((primera, l)) = buena else { return Ok(false) };
+            self.trozo = Some(Trozo { primera, sigue: l.0 - 12, ..Trozo::default() });
+        }
+        let Some(mut t) = self.trozo.take() else { return Ok(false) };
+        self.cambiar_por(&mut t);
+        let mut fallo = Ok(());
+        while fallo.is_ok() && self.leidas.len() as u64 <= n - t.primera && !self.acabo { fallo = self.avanzar(); }
+        self.cambiar_por(&mut t);
+        self.trozo = Some(t);
+        fallo.map(|()| true)
+    }
+
+    /// `avanzar` trabaja sobre lo de aquí: se le presta el trozo
+    fn cambiar_por(&mut self, t: &mut Trozo) {
+        std::mem::swap(&mut self.sigue, &mut t.sigue);
+        std::mem::swap(&mut self.leidas, &mut t.leidas);
+        std::mem::swap(&mut self.acabo, &mut t.acabo);
+        std::mem::swap(&mut self.danadas, &mut t.danadas);
+    }
+
+    /// Hasta qué trama hay, cuando ya se llegó a donde se corta
+    fn hasta(&self) -> u64 {
+        self.trozo.as_ref().filter(|t| t.acabo).map_or(self.leidas.len() as u64, |t| t.primera + t.leidas.len() as u64)
     }
 
     /// Encuentra una trama más
@@ -227,7 +285,7 @@ impl Flujo {
             return Ok(true);
         }
         let Some(datos) = self.archivo.leer(n)? else {
-            self.hay = self.archivo.leidas.len() as u64;
+            self.hay = self.archivo.hasta();
             return Ok(false);
         };
         let datos = match self.dst.decode(&datos) {
@@ -416,6 +474,41 @@ mod pruebas {
         let t = std::time::Instant::now();
         correr(&mut abrir_bytes(dff_dst(&malas, Como::default()).0, "dff"), SIN_BUSQUEDA);
         assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
+    }
+
+    /// Andrew, 29 dic 2026: con el índice dañado, adelantar tardaba. Con unas entradas malas se recorre desde la buena más cercana, y suena lo mismo
+    #[test]
+    fn con_parte_del_indice_danada_no_se_recorre_desde_el_principio() {
+        use super::*;
+        struct Cuenta(std::io::Cursor<Vec<u8>>, Arc<AtomicU32>);
+        impl Read for Cuenta { fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> { self.1.fetch_add(1, Relaxed); self.0.read(b) } }
+        impl Seek for Cuenta { fn seek(&mut self, a: SeekFrom) -> std::io::Result<u64> { self.0.seek(a) } }
+        impl MediaSource for Cuenta { fn is_seekable(&self) -> bool { true } fn byte_len(&self) -> Option<u64> { None } }
+        let tramas: Vec<Vec<u8>> = (0..5_000usize).map(|i| vec![0x80; 20 + i % 7]).collect();
+        let (bueno, donde) = dff_dst(&tramas, Como { indice: Some(12), comprobacion: true });
+        let indice = bueno.windows(4).position(|w| w == b"DSTI").unwrap() + 12;
+        let abrir = |v: Vec<u8>| {
+            let (leidas, fin) = (Arc::new(AtomicU32::new(0)), v.len() as u64);
+            let mut t = Tramas { fuente: Box::new(Cuenta(std::io::Cursor::new(v), leidas.clone())), sigue: donde[0] as u64, fin, leidas: vec![], acabo: false, danadas: 0, maximo: 1_000, indice: None, trozo: None };
+            t.usar_indice(&Donde { tramas: 5_000, por_segundo: 75, inicio: donde[0] as u64, fin, indice: Some((indice as u64, 60_000)) }).unwrap();
+            (t, leidas)
+        };
+        // La primera, la última, un trozo de 50 en medio, y una más
+        let mut v = bueno.clone();
+        for n in (0..1).chain(3_000..3_050).chain([4_200, 4_999]) { v[indice + n * 12..indice + n * 12 + 8].fill(0xff); }
+        let (mut t, leidas) = abrir(v);
+        assert!(t.indice.is_some(), "unas entradas malas no tiran el índice");
+        leidas.store(0, Relaxed);
+        for n in [3_049u64, 3_000, 4_200, 4_999, 2_000, 3_020, 0] { assert_eq!(t.lugar(n).unwrap().unwrap().0, donde[n as usize] as u64 + 12, "la {n}"); }
+        assert!(leidas.load(Relaxed) < 600, "{} lecturas", leidas.load(Relaxed));
+        // Pasado el final, dice cuántas hay
+        assert_eq!((t.lugar(5_000).unwrap(), t.hasta()), (None, 5_000));
+        // De otro archivo: no apunta a tramas, y no se usa
+        let mut v = bueno;
+        for n in 0..5_000 { v[indice + n * 12 + 7] ^= 0x55; }
+        let (mut t, _) = abrir(v);
+        assert!(t.indice.is_none());
+        assert_eq!(t.lugar(3_000).unwrap().unwrap().0, donde[3_000] as u64 + 12);
     }
 
     /// Para comparar con ffmpeg como programa aparte: deja el mismo sonido con DST y sin él en la carpeta de NEPANTLA_DST
