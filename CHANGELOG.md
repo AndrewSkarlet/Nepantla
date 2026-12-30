@@ -7,6 +7,7 @@ Todas son betas de diciembre de 2026.
 ## 0.35.1
 
 - Con Continua o Bucle, «anterior» en la primera canción de la fila pasa al álbum anterior.
+- En mezclado e infinito, la fila lleva 8 canciones por venir y las 8 anteriores. Lo que agregas tú no se esconde.
 
 ## 0.35.0
 

@@ -296,6 +296,8 @@ fun ContenidoDeFila(
     var desplazamiento by remember { mutableFloatStateOf(0f) }
     fun destinoDe(i: Int) = (i + (desplazamiento / altoFilaPx).roundToInt()).coerceIn(lugaresAlArrastrar(i, estado.indiceCola, estado.bloqueadas, cola.size))
     val destino = arrastrada?.let(::destinoDe)
+    // La fila se corrió (en mezclado, con cada canción): se suelta, o se movería otra
+    LaunchedEffect(cola) { arrastrada = null; desplazamiento = 0f }
 
     Column(modifier) {
         EncabezadoFila(estado, acciones, onGuardar = { onAnadirALista(cola.mapNotNull { porId[it] }) }, onElegirRepeticion = onElegirRepeticion)
