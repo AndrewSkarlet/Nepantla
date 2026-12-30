@@ -97,6 +97,7 @@ val CREDITOS_MOTOR = listOf(
 val NOVEDADES = listOf(
     "Nepantla 0.34.0 Beta" to listOf("Puedes elegir si Nepantla suelta el DAC al pausar, en Sonido › Detalles técnicos."),
     "Motor 0.46.0" to listOf(
+        "EarPods en teléfonos que los usan como USB Audio 3: se toma solo su salida, a 48 kHz, y se sueltan al pausar sin tener que reconectarlos.",
         "Al volver de otra app con BitPerfect o BitperfectXMixed, la música espera a que Android termine con el DAC. Retomarlo antes la interrumpía.",
         "Si Android la interrumpe de todos modos, ya no se pierden unos milisegundos.",
         "Depuración anota cuándo se suelta y se retoma el DAC, y si su volumen va al máximo."

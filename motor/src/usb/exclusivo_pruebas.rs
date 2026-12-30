@@ -29,7 +29,11 @@ struct Falso { visto: Arc<Mutex<Visto>>, obedece: bool, se_va_tras: usize, uac2:
     /// El reloj no contesta por la interfaz de salida
     mudo_por_ahi: bool,
     /// Lo que contesta por su retorno, si es asíncrono
-    pide: Option<[u8; 3]> }
+    pide: Option<[u8; 3]>,
+    /// La configuración que le puso Android, y cuántos silencios de Android hay abiertos (menos de cero: no deja abrir)
+    configuracion: u8, silencios: Arc<AtomicI32> }
+struct Silencio(Arc<AtomicI32>);
+impl Drop for Silencio { fn drop(&mut self) { self.0.fetch_sub(1, Relaxed); } }
 impl Falso {
     fn permiso(&self, tipo: u8, indice: u16) -> Result<(), String> {
         assert!(!self.suelto.load(Relaxed), "le habla a un DAC que ya soltó");
@@ -43,6 +47,7 @@ struct Tubo { pide: Option<[u8; 3]>, oye: bool, roba: Arc<AtomicBool>, pierde: A
 impl Puerto for Falso {
     fn leer(&self, t: u8, pedido: u8, valor: u16, indice: u16, d: &mut [u8]) -> Result<usize, String> {
         self.permiso(t, indice)?;
+        if (t, pedido) == (0x80, 8) { d[0] = self.configuracion; return Ok(1); }
         if valor >> 8 == 2 && matches!(pedido, 1 | 0x81) && self.tropiezos.try_update(Relaxed, Relaxed, |n| n.checked_sub(1)).is_ok() { return Err("ETIMEDOUT".into()); }
         let v = self.visto.lock().unwrap();
         let r: Vec<u8> = match (self.uac2, pedido, valor >> 8, indice >> 8) {
@@ -74,6 +79,12 @@ impl Puerto for Falso {
             v.hechos.push(format!("escribir {t:02x} {valor:04x} {d:?}"));
         }
         Ok(())
+    }
+    fn silencio(&self) -> Result<Box<dyn Send>, String> {
+        if self.silencios.load(Relaxed) < 0 { return Err("no abrió".into()); }
+        assert_eq!(self.silencios.fetch_add(1, Relaxed), 0);
+        self.visto.lock().unwrap().hechos.push("silencio".into());
+        Ok(Box::new(Silencio(self.silencios.clone())))
     }
     fn soltar(&self, i: u8) -> Result<(), String> { assert!(!self.suelto.swap(true, Relaxed)); self.visto.lock().unwrap().hechos.push(format!("soltar {i}")); Ok(()) }
     fn tomar(&self, i: u8) -> Result<(), String> { assert!(self.suelto.swap(false, Relaxed)); self.visto.lock().unwrap().hechos.push(format!("tomar {i}")); Ok(()) }
@@ -129,7 +140,7 @@ impl Isocrono for Tubo {
 
 fn falso(obedece: bool, se_va_tras: usize) -> (Arc<Falso>, Arc<Mutex<Visto>>) {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    (Arc::new(Falso { visto: visto.clone(), obedece, se_va_tras, uac2: false, reloj: AtomicU32::new(48_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None }), visto)
+    (Arc::new(Falso { visto: visto.clone(), obedece, se_va_tras, uac2: false, reloj: AtomicU32::new(48_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None, configuracion: 1, silencios: Default::default() }), visto)
 }
 const FRECUENCIA: u32 = 48_000;
 const PETICION: Peticion = Peticion { frecuencia: FRECUENCIA, canales: 2, rendimiento: 0, formato: codigos::FORMATO_I24, dispositivo: None, backend: crate::salida::Backend::AAudio };
@@ -257,7 +268,7 @@ fn si_le_cambian_la_frecuencia_la_vuelve_a_poner() {
 #[test]
 fn con_reloj_propio_y_32_bits() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None });
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None, configuracion: 1, silencios: Default::default() });
     let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     assert_eq!((e.estado()["frecuencias"].clone(), e.bits, p.reloj.load(Relaxed)), (serde_json::json!([44_100, 48_000, 88_200, 96_000, 176_400, 192_000]), 32, 48_000));
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 20_000);
@@ -274,7 +285,7 @@ fn con_reloj_propio_y_32_bits() {
 #[test]
 fn devuelve_el_reloj_que_tenia() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None });
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None, configuracion: 1, silencios: Default::default() });
     let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
     assert_eq!(p.reloj.load(Relaxed), 44_100);
@@ -289,7 +300,7 @@ fn devuelve_el_reloj_que_tenia() {
 #[test]
 fn un_reloj_que_no_contesta_vuelve_a_48() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto, obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(0), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None });
+    let p = Arc::new(Falso { visto, obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(0), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None, configuracion: 1, silencios: Default::default() });
     let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap();
     sonar_a(&e, Peticion { frecuencia: 44_100, formato: codigos::FORMATO_I32, ..PETICION }, 2_000);
     e.devolver();
@@ -604,7 +615,7 @@ fn se_lee_por_que_hubo_un_corte() {
 #[test]
 fn tras_un_cierre_de_golpe_se_devuelve_lo_de_antes() {
     let visto = Arc::new(Mutex::new(Visto::default()));
-    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None });
+    let p = Arc::new(Falso { visto: visto.clone(), obedece: true, se_va_tras: usize::MAX, uac2: true, reloj: AtomicU32::new(96_000), tropiezos: AtomicU32::new(0), traspies: Default::default(), muere_al_cambiar: Default::default(), muerto: Default::default(), solo: Default::default(), suelto: Default::default(), roba: Default::default(), pierde: Default::default(), mudo_por_ahi: false, pide: None, configuracion: 1, silencios: Default::default() });
     visto.lock().unwrap().db = [-5 * 256; 3];
     let guardado = { let e = Exclusivo::preparar(&super::super::pruebas::uac2(), p.clone(), "").unwrap(); e.originales().to_string() };
     // Aquí se cierra: nadie llamó a `devolver`
@@ -1098,5 +1109,114 @@ fn el_ritmo_de_los_demas_no_cambia() {
             let (mut r, mut resto) = (Ritmo::nuevo(hz, por_segundo), 0u32);
             for _ in 0..20_000 { resto += hz; assert_eq!(r.siguiente(), resto / por_segundo); resto %= por_segundo; }
         }
+    }
+}
+
+/// Como unos EarPods en un Motorola: la primera configuración es USB Audio 2, y Android usa la segunda, la básica de USB Audio 3. No contesta ni el reloj ni el
+/// volumen: va todo a 48 kHz, sin pedirle nada
+#[test]
+fn en_la_basica_de_usb_audio_3_va_a_48() {
+    let mut bytes = super::super::pruebas::uac2();
+    bytes[17] = 2;
+    let grupo = |perfil: u8| [vec![9, 2, 0, 0, 2, 2, 0, 0x80, 50], vec![8, 11, 0, 3, 1, perfil, 0x30, 0]].concat();
+    let resto: Vec<u8> = [
+        vec![9, 4, 0, 0, 0, 1, 1, 0x30, 0],
+        vec![9, 4, 1, 0, 0, 1, 2, 0x30, 0],
+        vec![9, 4, 1, 1, 1, 1, 2, 0x30, 0], vec![7, 5, 0x02, 0x0D, 0x20, 0x01, 1],
+        vec![9, 4, 1, 2, 1, 1, 2, 0x30, 0], vec![7, 5, 0x02, 0x0D, 0xC0, 0x00, 1],
+        // El micrófono
+        vec![9, 4, 2, 1, 1, 1, 2, 0x30, 0], vec![7, 5, 0x83, 0x0D, 0x60, 0x00, 1],
+    ].concat();
+    let earpods = [bytes.clone(), grupo(0x24), resto.clone()].concat();
+    let con = |configuracion: u8| {
+        let (p, visto) = falso(true, usize::MAX);
+        let p = Arc::new(Falso { mudo_por_ahi: true, uac2: true, configuracion, visto: visto.clone(), ..Arc::into_inner(p).unwrap() });
+        p.solo.store(true, Relaxed);
+        (p, visto)
+    };
+    let (p, visto) = con(2);
+    let e = Exclusivo::preparar_con(&earpods, p.clone(), "", true).unwrap();
+    let j = e.estado();
+    assert_eq!((j["modos"].clone(), j["volumen_del_dac"].clone(), j["solo_salida"].clone()), (serde_json::json!([[24, 48_000], [16, 48_000]]), false.into(), true.into()));
+    assert!(e.poner(44_100, 24).is_err());
+    e.soltar(false);
+    let musica = escalera(20_000);
+    let (flujo, c) = poner_a_sonar(&e, &musica);
+    hasta(&|| c.posicion_frames.load(Relaxed) == 10_000);
+    drop(flujo);
+    e.devolver();
+    let v = visto.lock().unwrap();
+    assert!(!v.hechos.iter().any(|h| h.starts_with("escribir") || h == "volumen"), "{:?}", v.hechos);
+    // Suenan solo si Android ya estaba ocupado cuando se tomaron
+    let en = |que: &str| v.hechos.iter().rposition(|h| h == que).unwrap();
+    assert!(en("silencio") < en("tomar 1") && en("tomar 1") < en("alterno 1.1"), "{:?}", v.hechos);
+    drop(v);
+    // Si usa la primera, es el de siempre; y una que no se conoce no se adivina: se toma entero
+    assert!(Exclusivo::preparar_con(&earpods, con(1).0, "", true).is_err());
+    assert!(Exclusivo::preparar_con(&earpods, con(3).0, "", true).is_err());
+    assert!(Exclusivo::preparar_con(&[bytes, grupo(0x01), resto].concat(), con(2).0, "", true).is_err());
+    // Cortada en cualquier sitio, ni se cae ni se inventa otra frecuencia
+    for n in 18..earpods.len() { if let Some(d) = descriptores::basica(&earpods[..n], 2) { assert!(d.salidas.iter().all(|s| s.interfaz == 1)); } }
+}
+
+/// Unos EarPods solo suenan con un silencio de Android abierto desde antes de tomarlos (Andrew, con la Sonda, 30 dic 2026). Al pausar se cierra, y se sueltan 3.5 s
+/// después. Si se sigue antes, no se sueltan; y no falta ni una muestra
+#[test]
+fn a_los_earpods_se_les_tiene_a_android_ocupado() {
+    let (p, visto) = falso(true, usize::MAX);
+    let mut e = Arc::into_inner(solo_salida(&p)).unwrap();
+    e.con_silencio = true;
+    let e = Arc::new(e);
+    let abiertos = || p.silencios.load(Relaxed);
+    let musica = escalera(400_000);
+    let (flujo, c) = poner_a_sonar(&e, &musica);
+    hasta(&|| c.posicion_frames.load(Relaxed) > 20_000);
+    assert!(abiertos() == 1 && e.espero_ms() >= 500);
+    // Una pausa corta: se vuelve a ocupar, sin soltarlo
+    c.pausa.store(true, Relaxed);
+    hasta(&|| abiertos() == 0);
+    std::thread::sleep(Duration::from_millis(300));
+    c.pausa.store(false, Relaxed);
+    hasta(&|| abiertos() == 1);
+    assert_eq!(e.suelto().1, 1);
+    // Una de más de 2 s: Android puede estar cerrando su salida. Se suelta y se empieza de nuevo
+    c.pausa.store(true, Relaxed);
+    hasta(&|| abiertos() == 0);
+    std::thread::sleep(Duration::from_millis(2_300));
+    assert!(!p.suelto.load(Relaxed));
+    c.pausa.store(false, Relaxed);
+    hasta(&|| abiertos() == 1);
+    assert_eq!(e.suelto().1, 2);
+    hasta(&|| !p.suelto.load(Relaxed));
+    // Y una larga
+    let ini = Instant::now();
+    c.pausa.store(true, Relaxed);
+    hasta(&|| p.suelto.load(Relaxed));
+    assert!(ini.elapsed() >= CIERRE_DE_ANDROID && abiertos() == 0);
+    c.pausa.store(false, Relaxed);
+    hasta(&|| c.posicion_frames.load(Relaxed) == 200_000);
+    drop(flujo);
+    let ini = Instant::now();
+    e.devolver();
+    assert!(ini.elapsed() >= CIERRE_DE_ANDROID && abiertos() == 0, "al salir, igual");
+    assert_eq!(visto.lock().unwrap().muestras.iter().copied().filter(|x| *x != 0).collect::<Vec<_>>(), musica);
+}
+
+/// Se acabó la música y nadie sigue; y si Android no deja abrir el silencio, se intenta igual
+#[test]
+fn los_earpods_se_sueltan_al_acabar_la_musica() {
+    for deja in [true, false] {
+        let (p, _) = falso(true, usize::MAX);
+        let mut e = Arc::into_inner(solo_salida(&p)).unwrap();
+        e.con_silencio = true;
+        let e = Arc::new(e);
+        if !deja { p.silencios.store(-1, Relaxed); }
+        let (flujo, c) = poner_a_sonar(&e, &escalera(20_000));
+        hasta(&|| c.posicion_frames.load(Relaxed) == 10_000);
+        assert_eq!(e.motivo().is_empty(), deja);
+        drop(flujo);
+        std::thread::sleep(GUARDIA);
+        hasta(&|| p.suelto.load(Relaxed));
+        assert_eq!(p.silencios.load(Relaxed), if deja { 0 } else { -1 });
     }
 }

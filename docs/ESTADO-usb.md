@@ -174,7 +174,7 @@ Pedido por Andrew. **Comprobado con un DAC simulado; la app, sin compilar en And
 - **Al pausar**, lo que hay en camino termina, se le devuelve al DAC su volumen y su reloj y se suelta. Al acabarse la música, lo mismo, tras 2.5 s. Al seguir, se toma otra vez. Si Android ya lo pidió en la pausa, se suelta en ese momento.
 - **Mientras suena la música, lo que otra app mande a ese DAC no se oye.**
 - **Android quita el extremo cuando abre o cierra su propia salida** (ENOENT; visto en la Sonda, 36 ms en volver). Core pone todo otra vez y repite lo que no llegó. La Sonda lo evita con un silencio de Android abierto (0 cortes
-  en los tres DAC). Aquí no se usa: hay que cerrarlo 3.5 s antes de soltar, y no dejaría soltar pronto al pausar. Si los cortes se oyen, es el siguiente intento.
+  en los tres DAC). Aquí solo se usa con los EarPods: hay que cerrarlo 3.5 s antes de soltar, y no dejaría soltar pronto al pausar. Si los cortes se oyen, es el siguiente intento.
 - **BitPerfect al máximo** (Andrew, 30 dic: «es precio justo por esa salida exacta»): si el DAC no deja mover su volumen, BitPerfect va fijo en 100 y las teclas no hacen nada. La primera vez con cada modelo avisa y espera
   respuesta; mientras, va por BitperfectXMixed, con el volumen bajo. Al pasar de BitPerfect a BitperfectXMixed, empieza bajo otra vez.
 
@@ -186,11 +186,13 @@ Pedido por Andrew. **Comprobado con un DAC simulado; la app, sin compilar en And
 | Volumen, por la interfaz de salida | Obedece | No contesta (EPIPE) | No contesta (EPIPE) |
 | Frecuencia, por la interfaz de salida | Se pone | Se pone, sin poder leerla | No contesta (EPIPE) |
 
-- **EarPods**: el Motorola los deja en su configuración 2, que es UAC3 básica (siempre a 48 kHz), y Core lee la primera (UAC2). Aquí se toman enteros, como hasta ahora.
-  - **Que los paquetes salgan sin error no garantiza que suenen.** Oído por Andrew, tomando solo la salida: con Android ocupado, el tono completo; sin ocuparlo, tras un corte no volvió el sonido, y una vuelta de 3000
-    paquetes sin error salió muda. Quizá Android les deja apagada esa parte para ahorrar energía cuando cierra su salida: es una suposición.
-  - Se escribió y se probó con un DAC simulado mandarles todo a 48 kHz tomando solo la salida, y **se dejó fuera**: así, sin Android ocupado, podrían quedarse mudos.
-  - **Falta, en la Sonda antes que aquí**: tener abierto el silencio de Android, pausar, soltar, y volver a tomar, y oír si suenan cada vez. También cuánto hay que esperar para soltar.
+- **EarPods** (motor 0.46.0): el Motorola los deja en su configuración 2, que es UAC3 básica (siempre a 48 kHz), y Core leía la primera (UAC2). Ahora pregunta cuál está puesta y toma solo la salida. Una que no conoce se toma entera.
+  - **Que los paquetes salgan sin error no garantiza que suenen.** Oído por Andrew con la Sonda 0.7.0 (30 dic, 01:45): con un silencio de Android abierto 1000, 500, 250 o 100 ms antes de tomarlos, 7 de 7 vueltas completas, con 2 s de
+    pausa en medio; sin él, mudos con 4800 paquetes sin error; abriéndolo a la vez, un corte y mudos.
+  - Aquí Core abre ese silencio 500 ms antes de tomarlos y lo deja mientras suena la música. Al pausar lo cierra y los suelta 3.5 s después: es la única espera con la que se sabe que lo de después se oye.
+    Si se sigue antes de 2 s, lo vuelve a abrir sin soltarlos. Al salir también se esperan esos 3.5 s.
+  - **Sin comprobar**: otra app que empiece justo al pausar, dentro de esos 3.5 s, quizá no se oiga. La Sonda prepara esa prueba. Los demás DAC no llevan el silencio, por eso mismo: suenan sin él.
+  - Una canción que no sea de 48 kHz no puede ir en BitPerfect con ellos ahí: pasa a BitperfectXMixed, con aviso. Su volumen no contesta: se aplica el aviso del máximo.
 
 **Probado por Andrew con la 0.33.0** (Motorola, Echo-BP, 30 dic, 01:37). Al apagar el modo, Android sigue sonando sin reconectar: confirmado. Pero oyó **una saturación intermitente, más que nada al volver de otra app**. Su
 registro trae tres interrupciones de Android de 1 a 4 s después de reanudar (error 108 dos veces y ENOENT una). Encajan, pero que sean lo que oyó no está comprobado. Lo más probable: Android cierra su salida unos 3 s después de

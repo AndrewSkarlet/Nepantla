@@ -8,6 +8,7 @@ Todas son betas de diciembre de 2026.
 
 - Al volver de otra app, directo al DAC, la música espera a que Android termine con él: retomarlo antes la interrumpía.
 - Soltar el DAC al pausar se puede apagar.
+- EarPods en teléfonos que los usan como USB Audio 3: se toma solo su salida, a 48 kHz, y ya no hay que reconectarlos al salir.
 - Si Android interrumpe la música, ya no se pierden unos milisegundos, y Depuración anota cuándo se suelta y se retoma el DAC.
 
 ## 0.33.0

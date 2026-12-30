@@ -107,6 +107,10 @@ impl Drop for FlujoAudioTrack {
 fn error(codigo: &'static str, mensaje: String) -> ErrorMotor { ErrorMotor::fatal(codigo, mensaje) }
 
 pub fn abrir(peticion: Peticion, lector: Lector, compartido: Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
+    abrir_pista(peticion, lector, compartido).map(|(flujo, info)| (Box::new(flujo) as Box<dyn FlujoActivo>, info))
+}
+
+fn abrir_pista(peticion: Peticion, lector: Lector, compartido: Arc<Compartido>) -> Result<(FlujoAudioTrack, InfoSalida), ErrorMotor> {
     if conviene_descansar(*ULTIMO_FALLO.lock().unwrap_or_else(|p| p.into_inner()), Instant::now()) {
         return Err(error("AUDIOTRACK_FALLO_RECIENTE", "AudioTrack falló hace un momento".into()));
     }
@@ -180,5 +184,14 @@ pub fn abrir(peticion: Peticion, lector: Lector, compartido: Arc<Compartido>) ->
         notas: vec!["AudioTrack no dice con qué trabaja el hardware".into()],
         ..Default::default()
     };
-    Ok((Box::new(FlujoAudioTrack { control, objeto }), info))
+    Ok((FlujoAudioTrack { control, objeto }, info))
+}
+
+/// Una pista que toca silencio hasta que se suelta lo que devuelve. Con ella Android no cierra su salida (`usb/exclusivo.rs`)
+pub fn silencio() -> Result<Box<dyn Send>, String> {
+    let peticion = Peticion { frecuencia: 48_000, canales: 2, rendimiento: 0, formato: FORMATO_I16, dispositivo: None, backend: super::Backend::AudioTrack };
+    // Sin nada que leer y sin estar lista, todo lo que sale es silencio
+    let (_, lector) = super::bufer::crear(2, 48_000);
+    let (pista, _) = abrir_pista(peticion, lector, Arc::new(Compartido::nuevo(Default::default()))).map_err(|e| e.mensaje)?;
+    Ok(Box::new(pista))
 }

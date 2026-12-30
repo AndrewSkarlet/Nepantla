@@ -134,6 +134,8 @@ impl Puerto for Usbfs {
         if unsafe { libc::ioctl(self.0, USBDEVFS_CLAIMINTERFACE as _, &mut i) } < 0 { Err(format!("Android no soltó el DAC: {}", ultimo())) } else { Ok(()) }
     }
 
+    fn silencio(&self) -> Result<Box<dyn Send>, String> { crate::salida::audiotrack::silencio() }
+
     fn flujo(&self, e: &Extremo, retorno: Option<&Extremo>) -> Box<dyn Isocrono> {
         let mut f = Envios::nuevo(self.0, e.direccion);
         f.oreja = retorno.map(|r| (r.direccion, r.max_bytes.clamp(4, 1024)));

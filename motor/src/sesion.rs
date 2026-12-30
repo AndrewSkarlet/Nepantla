@@ -1837,7 +1837,7 @@ impl Vigia {
             if self.suelto.is_some_and(|antes| antes != ahora) {
                 let (codigo, texto) = if ahora.0 { ("USB_SUELTO", "El DAC se le devolvió a Android: no suena nada") } else { ("USB_RETOMADO", "Nepantla volvió a tomar el DAC") };
                 let espero = Some(e.espero_ms()).filter(|ms| !ahora.0 && *ms > 0);
-                let texto = espero.map_or(texto.to_string(), |ms| format!("{texto}, tras esperar {ms} ms a que Android terminara con él"));
+                let texto = espero.map_or(texto.to_string(), |ms| format!("{texto}, tras esperar {ms} ms a Android"));
                 s.evento(Modulo::Salida, Nivel::Info, codigo, texto, Some(json!({"veces": ahora.1, "espero_ms": espero})));
             }
             self.suelto = Some(ahora);
