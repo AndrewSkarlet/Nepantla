@@ -51,7 +51,11 @@ const DESPEDIDA_MS: u32 = 60;
 /// Entre una canción y la que sigue, el DAC recibe silencio hasta por este tiempo: quedarse sin nada de golpe también truena
 const GUARDIA: Duration = Duration::from_millis(2_500);
 /// Cuántas veces seguidas se vuelve a empezar si el DAC sigue ahí pero no acepta un envío
-const REINTENTOS: u32 = 3;
+const REINTENTOS: u32 = 5;
+/// Con este rato de música ya no son seguidas: es Android, que interrumpe otra vez. Bloquear y desbloquear lo hizo cuatro veces en nueve segundos (Andrew, 30 dic 2026)
+const VOLVIO: Duration = Duration::from_millis(500);
+/// Pero un DAC que falla y vuelve sin parar no sirve: tantas con menos de 5 s entre una y otra, y se deja
+const INTERRUPCIONES: u32 = 30;
 /// Android cierra su salida unos 3 s después de su último sonido, y al cerrarla le quita el extremo a quien lo tenga (Sonda, 29 y 30 dic 2026)
 const CIERRE_DE_ANDROID: Duration = Duration::from_millis(3_500);
 /// Lo más que espera la música a que Android termine: otra app puede no callarse nunca. Menos que `LIMITE_ATORADA`
@@ -324,7 +328,7 @@ pub struct Exclusivo {
     suelta: AtomicBool,
     ajeno: Mutex<Ajeno>,
     /// Solo suena si Android tiene su salida abierta: los EarPods, que en su configuración de USB Audio 3 se callan cuando la cierra
-    con_silencio: bool,
+    pide_silencio: bool,
     silencio: Mutex<Silencio>,
     /// Lo que se esperó a Android la última vez que se retomó
     espero_ms: AtomicU32,
@@ -419,7 +423,7 @@ impl Exclusivo {
         if solo_salida && perilla.is_none() { originales.0.retain(|x| x.0 != 0x21 || x.3.len() != 2); }
         let propio = repartir(perilla.as_ref(), VOLUMEN_INICIAL).1;
         let e = Self {
-            puerto: puerto.clone(), con_silencio: solo_salida && d.clase == Clase::Uac3, dac: d, bits, modos, hz: AtomicU32::new(0), bits_puestos: AtomicU32::new(0), por_segundo: AtomicU32::new(0), seguir: AtomicBool::new(SEGUIR_RETORNO.load(Relaxed)), seguidor: Mutex::new(Seguidor::nuevo(0, 0)), turno_volumen: Mutex::new(()), solo_salida, suelto: AtomicBool::new(false), suelta: AtomicBool::new(SOLTAR_AL_PAUSAR.load(Relaxed)), ajeno: Mutex::new(*AJENO.lock().unwrap_or_else(|x| x.into_inner())), espero_ms: AtomicU32::new(0), silencio: Mutex::new(Silencio::Cerrado(None)), veces_suelto: AtomicU32::new(0), originales: Mutex::new(originales), perilla, sin_perilla,
+            puerto: puerto.clone(), pide_silencio: solo_salida && d.clase == Clase::Uac3, dac: d, bits, modos, hz: AtomicU32::new(0), bits_puestos: AtomicU32::new(0), por_segundo: AtomicU32::new(0), seguir: AtomicBool::new(SEGUIR_RETORNO.load(Relaxed)), seguidor: Mutex::new(Seguidor::nuevo(0, 0)), turno_volumen: Mutex::new(()), solo_salida, suelto: AtomicBool::new(false), suelta: AtomicBool::new(SOLTAR_AL_PAUSAR.load(Relaxed)), ajeno: Mutex::new(*AJENO.lock().unwrap_or_else(|x| x.into_inner())), espero_ms: AtomicU32::new(0), silencio: Mutex::new(Silencio::Cerrado(None)), veces_suelto: AtomicU32::new(0), originales: Mutex::new(originales), perilla, sin_perilla,
             motivo: Mutex::new(String::new()), recuperados: AtomicU32::new(0), cambiado: AtomicBool::new(true), esperan: AtomicU32::new(0), heredado: Mutex::new(None),
             objetivo: AtomicI32::new(VOLUMEN_INICIAL), actual: AtomicI32::new(VOLUMEN_INICIAL), propio: AtomicU64::new(propio.to_bits()), perdido: AtomicBool::new(false),
             vivo: AtomicBool::new(true), enviados: AtomicU64::new(0), fallidos: AtomicU64::new(0), iguales: AtomicU64::new(0), distintas: AtomicU64::new(0), vaciados: AtomicU32::new(0), peor_espera_ms: AtomicU32::new(0), dudoso: AtomicU32::new(0), rechazos: AtomicU32::new(0), leido: AtomicI32::new(i32::MIN), corte: Mutex::new(None), prioridad: AtomicI32::new(i32::MIN), uno: Mutex::new(()),
@@ -454,7 +458,7 @@ impl Exclusivo {
     /// `ajeno`: Android ya lo está usando, porque quitó el extremo. No se le quita a él
     fn soltar(&self, ajeno: bool) {
         if !self.solo_salida || !self.suelta.load(Relaxed) || self.suelto.load(Relaxed) || self.perdido.load(Relaxed) || !self.vivo.load(Relaxed) { return; }
-        if self.con_silencio {
+        {
             let mut s = self.silencio.lock().unwrap_or_else(|x| x.into_inner());
             match *s {
                 // Todavía no: se cierra, y quien llama vuelve a llamar hasta que Android haya cerrado su salida
@@ -470,14 +474,14 @@ impl Exclusivo {
     fn soltar_del_todo(&self) {
         loop {
             self.soltar(false);
-            if !self.con_silencio || self.suelto.load(Relaxed) || !self.suelta.load(Relaxed) || self.esperan.load(Relaxed) > 0 || !self.vivo.load(Relaxed) || self.perdido.load(Relaxed) { return; }
+            if !self.solo_salida || self.suelto.load(Relaxed) || !self.suelta.load(Relaxed) || self.esperan.load(Relaxed) > 0 || !self.vivo.load(Relaxed) || self.perdido.load(Relaxed) { return; }
             std::thread::sleep(Duration::from_millis(20));
         }
     }
 
     fn soltar_ya(&self, ajeno: bool) {
         let Some(i) = self.interfaz() else { return };
-        if self.con_silencio { *self.silencio.lock().unwrap_or_else(|x| x.into_inner()) = Silencio::Cerrado(None); }
+        *self.silencio.lock().unwrap_or_else(|x| x.into_inner()) = Silencio::Cerrado(None);
         let _turno = self.turno_volumen.lock().unwrap_or_else(|x| x.into_inner());
         self.soltar_heredado();
         let p = self.puerto.as_ref();
@@ -490,12 +494,19 @@ impl Exclusivo {
         self.veces_suelto.fetch_add(1, Relaxed);
     }
 
-    /// Va a sonar: que Android tenga su salida abierta. Quien llama tiene el turno y, si el silencio estaba cerrado, nada en camino
-    fn ocupar_a_android(&self) {
-        if !self.con_silencio { return; }
+    /// Con Android ocupado en un silencio, sus avisos y los sonidos de bloqueo no cortan la música (KT y Echo-BP, con la Sonda). Si se suelta al pausar no se usa, salvo
+    /// que haga falta para sonar: habría que cerrarlo 3.5 s antes, y no se sabe si otra app que empiece en ese rato se oye
+    fn con_silencio(&self) -> bool { self.solo_salida && (self.pide_silencio || !self.suelta.load(Relaxed)) }
+
+    /// Va a sonar: que Android tenga su salida abierta. Quien llama tiene el turno. `libre`: no hay música en camino, y se puede soltar para empezar de nuevo
+    fn ocupar_a_android(&self, libre: bool) {
+        if !self.con_silencio() { return; }
         let cerrado = match *self.silencio.lock().unwrap_or_else(|x| x.into_inner()) { Silencio::Cerrado(t) => t, _ => return };
         // Android puede estar cerrándola en este momento, y le quitaría el extremo: se empieza de nuevo
-        if !self.suelto.load(Relaxed) && cerrado.is_none_or(|t| t.elapsed() > AUN_ABIERTA) { self.soltar_ya(false); }
+        if !self.suelto.load(Relaxed) && cerrado.is_none_or(|t| t.elapsed() > AUN_ABIERTA) {
+            if !libre { return; }
+            self.soltar_ya(false);
+        }
         let nuevo = match self.puerto.silencio() {
             Ok(s) => Silencio::Abierto(s, Instant::now()),
             Err(m) => {
@@ -510,7 +521,7 @@ impl Exclusivo {
     /// Está suelto, y Android todavía no termina con él: retomarlo ahora acabaría en un corte en mitad de la música
     fn android_ocupado(&self) -> bool {
         if !self.suelto.load(Relaxed) { return false; }
-        if self.con_silencio {
+        if self.con_silencio() {
             return match *self.silencio.lock().unwrap_or_else(|x| x.into_inner()) { Silencio::Abierto(_, t) => t.elapsed() < ANTES_DE_TOMAR, Silencio::NoAbrio => false, Silencio::Cerrado(_) => true };
         }
         match *self.ajeno.lock().unwrap_or_else(|x| x.into_inner()) {
@@ -523,9 +534,9 @@ impl Exclusivo {
     /// Antes de retomarlo. En pausa no se cuenta el límite: ahí no hay prisa
     fn esperar_a_android(&self, en_pausa: &dyn Fn() -> bool, parar: &AtomicBool) {
         let mut desde = Instant::now();
-        if !en_pausa() { self.ocupar_a_android(); }
+        if !en_pausa() { self.ocupar_a_android(true); }
         while self.android_ocupado() && self.vivo.load(Relaxed) && !parar.load(Relaxed) {
-            if en_pausa() { desde = Instant::now(); } else if desde.elapsed() >= ESPERA_A_ANDROID { break; } else { self.ocupar_a_android(); }
+            if en_pausa() { desde = Instant::now(); } else if desde.elapsed() >= ESPERA_A_ANDROID { break; } else { self.ocupar_a_android(true); }
             std::thread::sleep(Duration::from_millis(20));
         }
         self.espero_ms.store(desde.elapsed().as_millis() as u32, Relaxed);
@@ -555,7 +566,7 @@ impl Exclusivo {
         self.soltar_heredado();
         // Ya lo tiene Android, como estaba
         if self.suelto.load(Relaxed) { return String::new(); }
-        if self.con_silencio {
+        if self.solo_salida {
             let cerrado = {
                 let mut s = self.silencio.lock().unwrap_or_else(|x| x.into_inner());
                 if matches!(*s, Silencio::Abierto(..)) { *s = Silencio::Cerrado(Some(Instant::now())); }
@@ -714,7 +725,7 @@ impl Exclusivo {
             "paquetes_por_segundo": self.por_segundo.load(Relaxed), "bufer_ms": BUFER_MS,
             "volumen_db": cdb(self.actual.load(Relaxed)), "volumen_rechazos": self.rechazos.load(Relaxed), "volumen_leido_db": cdb(self.leido.load(Relaxed)), "volumen_de_nepantla": f64::from_bits(self.propio.load(Acquire)),
             "volumen_del_dac": self.perilla.is_some(), "volumen_maximo_db": self.perilla.as_ref().map(Perilla::maximo), "volumen_minimo_db": self.perilla.as_ref().map(Perilla::minimo),
-            "volumen_quien": self.quien_baja(), "motivo": Some(self.motivo()).filter(|m| !m.is_empty()), "recuperados": self.recuperados(), "solo_salida": self.solo_salida, "suelto": self.suelto.load(Relaxed), "con_silencio": self.con_silencio, "soltar_al_pausar": self.suelta.load(Relaxed), "espero_a_android_ms": self.espero_ms.load(Relaxed), "veces_suelto": self.veces_suelto.load(Relaxed), "perdido": self.perdido.load(Relaxed),
+            "volumen_quien": self.quien_baja(), "motivo": Some(self.motivo()).filter(|m| !m.is_empty()), "recuperados": self.recuperados(), "solo_salida": self.solo_salida, "suelto": self.suelto.load(Relaxed), "con_silencio": self.con_silencio(), "soltar_al_pausar": self.suelta.load(Relaxed), "espero_a_android_ms": self.espero_ms.load(Relaxed), "veces_suelto": self.veces_suelto.load(Relaxed), "perdido": self.perdido.load(Relaxed),
             "paquetes": self.enviados.load(Relaxed), "fallidos": self.fallidos.load(Relaxed), "vaciados": self.vaciados.load(Relaxed), "peor_espera_ms": self.peor_espera_ms.load(Relaxed),
             "prioridad": Some(self.prioridad.load(Relaxed)).filter(|p| *p != i32::MIN),
         })
@@ -834,7 +845,7 @@ fn sonar_en(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), lector: &mut 
     // Otro flujo pudo cambiarla antes de que este empezara. Con el turno ya no suena nadie más: se pone otra vez, y si no se puede, se dice.
     // 2 = la app vuelve a abrir la salida
     if let Err(m) = e.poner(hz, bits) { log::warn!("El DAC no volvió a {hz} Hz: {m}"); return falla(2); }
-    let mut seguidas = 0;
+    let (mut seguidas, mut interrupciones) = (0, 0);
     // Lo que no llegó al DAC por un fallo: va antes que lo demás
     let mut repetir = VecDeque::new();
     loop {
@@ -867,10 +878,11 @@ fn sonar_en(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), lector: &mut 
         if e.solo_salida && e.suelta.load(Relaxed) && compartido.callado_por_pausa(lector.exacta()) && !parar.load(Relaxed) && e.puerto.sigue() { e.soltar(true); continue; }
         log::warn!("El DAC USB no aceptó un envío: {motivo}");
         *e.motivo.lock().unwrap_or_else(|x| x.into_inner()) = motivo;
-        if inicio.elapsed() > Duration::from_secs(5) { seguidas = 0; }
+        if inicio.elapsed() > VOLVIO { seguidas = 0; }
+        interrupciones = if inicio.elapsed() > Duration::from_secs(5) { 1 } else { interrupciones + 1 };
         // Sigue conectado: puede ser que el alterno ya no esté puesto, o un tropiezo. Se pone todo otra vez y se sigue donde iba
         let mut listo = false;
-        while !listo && seguidas < REINTENTOS && e.vivo.load(Relaxed) && e.puerto.sigue() {
+        while !listo && seguidas < REINTENTOS && interrupciones <= INTERRUPCIONES && e.vivo.load(Relaxed) && e.puerto.sigue() {
             seguidas += 1;
             // Ya se quería parar: no hay nada que seguir, pero la próxima lo pone todo otra vez
             if parar.load(Relaxed) { e.hz.store(0, Relaxed); return; }
@@ -1017,7 +1029,7 @@ fn bombear(e: &Exclusivo, salida: &Salida, (hz, bits): (u32, u8), iso: &mut dyn 
             continue;
         }
         // Una pausa corta: el silencio se cerró, y el DAC sigue tomado
-        if !descansa && !termina { e.ocupar_a_android(); }
+        if !descansa && !termina { e.ocupar_a_android(en_camino == 0); }
         if e.suelto.load(Relaxed) && !termina {
             e.esperar_a_android(&|| quieto.load(Relaxed) || compartido.pausa.load(Relaxed), parar);
             // En la espera se pudo pausar otra vez, o parar

@@ -1029,17 +1029,44 @@ fn sin_soltar_al_pausar_se_lo_queda() {
     hasta(&|| c.posicion_frames.load(Relaxed) > 20_000);
     c.pausa.store(true, Relaxed);
     std::thread::sleep(Duration::from_millis(500));
-    assert!(!p.suelto.load(Relaxed) && e.suelto() == (false, 0));
+    // Una vez, al empezar: para ocupar a Android antes de tomarlo. Y ya no
+    assert!(!p.suelto.load(Relaxed) && e.suelto() == (false, 1) && p.silencios.load(Relaxed) == 1);
     c.pausa.store(false, Relaxed);
     hasta(&|| c.posicion_frames.load(Relaxed) > 40_000);
     c.pausa.store(true, Relaxed);
     // Encenderlo en pausa rige ya
     e.suelta.store(true, Relaxed);
     hasta(&|| p.suelto.load(Relaxed));
+    assert_eq!(p.silencios.load(Relaxed), 0);
     c.pausa.store(false, Relaxed);
+    hasta(&|| c.posicion_frames.load(Relaxed) > 60_000);
+    // Apagarlo sonando no corta la música: el silencio, desde la siguiente vez que se tome
+    e.suelta.store(false, Relaxed);
     hasta(&|| c.posicion_frames.load(Relaxed) == 100_000);
     drop(flujo);
+    assert_eq!((e.recuperados(), e.suelto().1, p.silencios.load(Relaxed)), (0, 2, 0));
     assert_eq!(visto.lock().unwrap().muestras.iter().copied().filter(|x| *x != 0).collect::<Vec<_>>(), musica);
+}
+
+/// Andrew, 30 dic 2026: apagar la pantalla, encenderla y desbloquear interrumpió la música cuatro veces en nueve segundos, y a la cuarta se daba el DAC por perdido
+#[test]
+fn varias_interrupciones_de_android_no_lo_pierden() {
+    let (p, visto) = falso(true, usize::MAX);
+    let e = solo_salida(&p);
+    let musica = escalera(1_200_000);
+    let (flujo, c) = poner_a_sonar(&e, &musica);
+    for n in 1..=8 {
+        hasta(&|| c.posicion_frames.load(Relaxed) > 0 && e.recuperados() == n - 1);
+        std::thread::sleep(VOLVIO + Duration::from_millis(200));
+        p.traspies.store(5, Relaxed);
+        hasta(&|| e.recuperados() == n || c.error_backend.load(Relaxed) != 0);
+        assert_eq!(c.error_backend.load(Relaxed), 0, "a la {n}");
+    }
+    c.pausa.store(true, Relaxed);
+    drop(flujo);
+    assert!(!e.perdido.load(Relaxed));
+    let sono: Vec<_> = visto.lock().unwrap().muestras.iter().copied().filter(|x| *x != 0).collect();
+    assert!(sono.len() > 10 && sono[..] == musica[..sono.len()], "no falta nada en medio");
 }
 
 /// USB Audio 2: el reloj no es de la salida. Si no contesta así, se dice al entrar, y la app toma todo el DAC como antes
@@ -1165,7 +1192,7 @@ fn en_la_basica_de_usb_audio_3_va_a_48() {
 fn a_los_earpods_se_les_tiene_a_android_ocupado() {
     let (p, visto) = falso(true, usize::MAX);
     let mut e = Arc::into_inner(solo_salida(&p)).unwrap();
-    e.con_silencio = true;
+    e.pide_silencio = true;
     let e = Arc::new(e);
     let abiertos = || p.silencios.load(Relaxed);
     let musica = escalera(400_000);
@@ -1208,7 +1235,7 @@ fn los_earpods_se_sueltan_al_acabar_la_musica() {
     for deja in [true, false] {
         let (p, _) = falso(true, usize::MAX);
         let mut e = Arc::into_inner(solo_salida(&p)).unwrap();
-        e.con_silencio = true;
+        e.pide_silencio = true;
         let e = Arc::new(e);
         if !deja { p.silencios.store(-1, Relaxed); }
         let (flujo, c) = poner_a_sonar(&e, &escalera(20_000));

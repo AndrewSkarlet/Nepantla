@@ -4,6 +4,11 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.34.1
+
+- Bloquear y desbloquear el teléfono, o recibir avisos, ya no apaga BitPerfect ni BitperfectXMixed.
+- Con «Soltar el DAC al pausar» apagado, los sonidos del teléfono ya no deberían cortar la música.
+
 ## 0.34.0
 
 - Al volver de otra app, directo al DAC, la música espera a que Android termine con él: retomarlo antes la interrumpía.

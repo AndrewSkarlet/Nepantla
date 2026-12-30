@@ -155,7 +155,7 @@ internal fun PaginaTecnica() {
         }
         fila("soltar-al-pausar") {
             FilaInterruptor(
-                "Soltar el DAC al pausar", "En pausa, otras apps suenan por él. Si acaban de sonar, al volver Nepantla espera unos segundos a que Android termine. Apagado, el DAC se queda con Nepantla y la música vuelve enseguida",
+                "Soltar el DAC al pausar", "En pausa, otras apps suenan por él. Si acaban de sonar, al volver Nepantla espera unos segundos a que Android termine. Apagado, el DAC se queda con Nepantla, la música vuelve enseguida y los sonidos del teléfono no la cortan",
                 AjustesAudio.soltarAlPausar, icono = R.drawable.ic_usb
             ) { AjustesAudio.cambiarSoltarAlPausar(it) }
         }

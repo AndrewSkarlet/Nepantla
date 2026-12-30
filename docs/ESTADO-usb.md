@@ -209,6 +209,14 @@ Lo que cambió, en el motor 0.46.0 y la app 0.34.0, **comprobado con un DAC simu
 - El registro dice cuándo se suelta y se retoma, y cuánto se esperó (`USB_SUELTO`, `USB_RETOMADO`), y el volumen se dice como es: al máximo, o cuánto baja Nepantla.
 - **Si aún se oye**: el silencio de Android abierto mientras suena, como en la Sonda. Antes hay que saber cuánto se puede acortar su espera al soltar.
 
+**Probado por Andrew con la 0.34.0** (Motorola, Echo-BP, BitperfectXMixed, soltar al pausar apagado; 30 dic, 08:55): al apagar la pantalla, encenderla y desbloquear con notificaciones, **el modo se caía**. Android interrumpió la
+música cuatro veces en nueve segundos (error 108), y Core se rendía a la cuarta. Con el teléfono en vibración no pasa: son los sonidos del sistema. En el motor 0.46.1, **comprobado con un DAC simulado y sin probar en un teléfono**:
+
+- Con medio segundo de música entre una y otra ya no cuentan como seguidas. Se deja solo si falla 5 veces sin llegar a sonar, o más de 30 con menos de 5 s entre ellas.
+- **Con «Soltar el DAC al pausar» apagado**, cualquier DAC tomado solo por su salida lleva el silencio de Android, como los EarPods. La Sonda no tuvo cortes así, tampoco con otra app y un aviso. Sigue abierto en pausa; cuánta
+  batería gasta no se ha medido. Al salir se esperan 3.5 s. Si se apaga con la música sonando, vale desde la siguiente vez que se tome el DAC.
+- Con soltar al pausar encendido, los sonidos del teléfono todavía pueden dar un corte corto (unos 0.2 s) cada vez. Poner ahí el silencio depende de la prueba de la Sonda 0.7.1: si otra app se oye justo después de pausar.
+
 **Falta probar en un teléfono:** pausar y abrir otra app; abrir un video con la música sonando; seguir tras una pausa larga; el aviso del máximo con el Echo-BP, **sin los audífonos puestos**; y salir en el Motorola sin reconectar.
 
 ### Dos experimentos en Depuración (app 0.33.0; 30 dic 2026)
