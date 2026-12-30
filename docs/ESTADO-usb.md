@@ -186,8 +186,11 @@ Pedido por Andrew. **Comprobado con un DAC simulado; la app, sin compilar en And
 | Volumen, por la interfaz de salida | Obedece | No contesta (EPIPE) | No contesta (EPIPE) |
 | Frecuencia, por la interfaz de salida | Se pone | Se pone, sin poder leerla | No contesta (EPIPE) |
 
-- **EarPods**: el Motorola los deja en su configuración 2, que es UAC3, y Core lee la primera (UAC2). Aquí se toman enteros, como hasta ahora. **Pendiente, propuesto a Andrew**: leer la configuración activa y, si es esa, mandarles
-  todo a 48 kHz tomando solo la salida. En la prueba «solo se oyó la primera vez»: las vueltas de 44.1 y 96 kHz se saltaron. Hubo otra de 48 que se mandó completa; si se oyó, no se sabe.
+- **EarPods**: el Motorola los deja en su configuración 2, que es UAC3 básica (siempre a 48 kHz), y Core lee la primera (UAC2). Aquí se toman enteros, como hasta ahora.
+  - **Que los paquetes salgan sin error no garantiza que suenen.** Oído por Andrew, tomando solo la salida: con Android ocupado, el tono completo; sin ocuparlo, tras un corte no volvió el sonido, y una vuelta de 3000
+    paquetes sin error salió muda. Quizá Android les deja apagada esa parte para ahorrar energía cuando cierra su salida: es una suposición.
+  - Se escribió y se probó con un DAC simulado mandarles todo a 48 kHz tomando solo la salida, y **se dejó fuera**: así, sin Android ocupado, podrían quedarse mudos.
+  - **Falta, en la Sonda antes que aquí**: tener abierto el silencio de Android, pausar, soltar, y volver a tomar, y oír si suenan cada vez. También cuánto hay que esperar para soltar.
 
 **Falta probar en un teléfono:** pausar y abrir otra app; abrir un video con la música sonando; seguir tras una pausa larga; el aviso del máximo con el Echo-BP, **sin los audífonos puestos**; y salir en el Motorola sin reconectar.
 
