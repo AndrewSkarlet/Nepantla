@@ -44,12 +44,12 @@ print(f'<map><string name="elegido">{sys.argv[1].lower()}</string><string name="
 PY
   adb push "$SALIDA/temas.xml" "$datos/nepantla_temas.xml" > /dev/null
   adb shell "chown -R $dueno:$dueno $datos && restorecon -R $datos"
-  adb shell am start -W -n "$PAQUETE/.MainActivity" > /dev/null; sleep 10
+  adb shell am start -W -n "$PAQUETE/.MainActivity" > /dev/null; sleep "${ESPERA:-10}"
 }
 abrir_con() { # tema, claro (true o false)
   adb shell am force-stop "$PAQUETE"
   local datos="/data/data/$PAQUETE/shared_prefs"
   local dueno; dueno=$(adb shell stat -c %U "/data/data/$PAQUETE" | tr -d '\r')
   adb shell "mkdir -p $datos && echo '<map><string name=\"elegido\">$1</string><boolean name=\"claro\" value=\"$2\" /></map>' > $datos/nepantla_temas.xml && chown -R $dueno:$dueno $datos && restorecon -R $datos"
-  adb shell am start -W -n "$PAQUETE/.MainActivity" > /dev/null; sleep 10
+  adb shell am start -W -n "$PAQUETE/.MainActivity" > /dev/null; sleep "${ESPERA:-10}"
 }

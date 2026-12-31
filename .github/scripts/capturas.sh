@@ -40,6 +40,15 @@ mini { piezas: textos reproducir }
 navegacion { pestanas: biblioteca; nombre-biblioteca: "Mis discos" }
 notificacion { botones: favorita reproducir cerrar; tinte: 40% }
 TEMA
+# TEMPORAL: se cerró una vez de cuatro al abrir con este tema. Muchos arranques seguidos, para ver la excepción
+for i in $(seq 1 45); do
+  case $((i % 3)) in
+    0) ESPERA=5 abrir_con nepantlafy true; abrir_reproductor; adb shell cmd uimode night no > /dev/null ;;
+    1) ESPERA=5 abrir_con nepantlabuz false; adb shell cmd uimode night yes > /dev/null ;;
+  esac
+  ESPERA=6 abrir_tema_propio Minimo "$SALIDA/minimo.neptema"; echo "arranque $i"; revisar_que_siga
+done > >(grep -v "file pushed") 2>&1
+revisar_que_siga; echo "45 arranques sin cerrarse"; exit 0
 abrir_tema_propio Minimo "$SALIDA/minimo.neptema"; captura "minimo-1-biblioteca"
 abrir_reproductor; captura "minimo-2-reproductor"; adb shell input keyevent KEYCODE_BACK; sleep 2
 tocar "Ajustes" && for _ in 1 2 3 4 5 6; do adb shell input swipe 540 1700 540 500 300; sleep 1; done && captura "minimo-3-ajustes"
