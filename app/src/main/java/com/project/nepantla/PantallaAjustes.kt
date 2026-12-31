@@ -197,7 +197,7 @@ fun PantallaAjustes(
                 // El campo solo mientras se busca, como en Biblioteca
                 buscando -> BarraBusqueda(consulta, { consulta = it }, true, onActivar = {}, onCancelar = dejarDeBuscar, indicacion = "Busca un ajuste")
                 else -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
-                    Text("Ajustes", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                    Text(nombreDePestana(TemasUsuario.elegido, PiezaNavegacion.AJUSTES), Modifier.weight(1f), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                     IconoDeEncabezado(R.drawable.ic_search, "Buscar un ajuste") { buscando = true }
                 }
             }

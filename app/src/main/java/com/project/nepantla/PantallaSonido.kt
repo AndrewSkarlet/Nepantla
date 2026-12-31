@@ -109,7 +109,7 @@ fun PantallaSonido() {
             // El ecualizador lleva su interruptor en el encabezado
             PaginaSonido.ECUALIZADOR, PaginaSonido.MIS_AUDIFONOS ->
                 PantallaEcualizador(null, onAtras = atras, espacioFinal = EspacioFinal, conMisAudifonos = pagina == PaginaSonido.MIS_AUDIFONOS)
-            else -> PaginaConTitulo(pagina?.titulo ?: "Sonido", atras.takeIf { pagina != null }, if (pagina == null) scrollInicio else rememberScrollState()) {
+            else -> PaginaConTitulo(pagina?.titulo ?: nombreDePestana(TemasUsuario.elegido, PiezaNavegacion.SONIDO), atras.takeIf { pagina != null }, if (pagina == null) scrollInicio else rememberScrollState()) {
                 if (!MotorNepantla.disponible) {
                     TarjetaFuncion("Motor no disponible") {
                         Text("Nepantla Core no se pudo cargar en este teléfono, así que no puede reproducir música." + (MotorNepantla.errorCarga?.let { "\n\nDetalle: $it" } ?: ""))

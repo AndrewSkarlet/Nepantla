@@ -92,6 +92,7 @@ enum class SaludoTema(override val clave: String, override val titulo: String) :
 enum class TitulosInicioTema(override val clave: String, override val titulo: String) : OpcionTema { CHICOS("chicos", "Chicos"), GRANDES("grandes", "Grandes") }
 enum class MezclasTema(override val clave: String, override val titulo: String) : OpcionTema { CARRUSEL("carrusel", "Carrusel"), TARJETAS("tarjetas", "Tarjetas") }
 enum class SeccionesTema(override val clave: String, override val titulo: String) : OpcionTema { BARRA("barra", "Barra"), FICHAS("fichas", "Fichas"), TEXTO("texto", "Texto") }
+enum class FondoBarraTema(override val clave: String, override val titulo: String) : OpcionTema { VIDRIO("vidrio", "Vidrio"), LISO("liso", "Liso") }
 enum class FondoMiniTema(override val clave: String, override val titulo: String) : OpcionTema { VIDRIO("vidrio", "Vidrio"), PORTADA("portada", "Portada"), LISO("liso", "Liso") }
 
 // null en cualquiera: como en Nepantla Expresive. Vacío: el tema no quiere ninguna
@@ -176,6 +177,7 @@ fun pestanasEscondidas(t: TemaPropio?): List<Pestana> = pestanasDeTema(t).mapNot
 fun primeraPestana(t: TemaPropio?): Pestana = pestanasDeTema(t).mapNotNull { it.pestana }.let { p -> if (Pestana.INICIO in p) Pestana.INICIO else p.firstOrNull() ?: Pestana.AJUSTES }
 fun pestanaDeCasa(t: TemaPropio?): Pestana = if (PiezaNavegacion.BIBLIOTECA in pestanasDeTema(t)) Pestana.BIBLIOTECA else primeraPestana(t)
 
+// También es el título de su pantalla: con otro arriba, parecería que se abrió algo distinto
 fun nombreDePestana(t: TemaPropio?, p: PiezaNavegacion): String = t?.navegacion?.nombres?.get(p) ?: p.titulo
 
 // Dónde va cada botón de la notificación. Android deja dos lugares a los lados de reproducir y dos más. A los lados, `anterior` y `siguiente` son los

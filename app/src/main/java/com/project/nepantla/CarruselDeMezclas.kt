@@ -157,11 +157,13 @@ private class FormaDeTarjeta(private val desdeLaDerecha: Float, private val abie
 internal class TonosDeMezcla(val caja: Color, val texto: Color, val boton: Color, val enBoton: Color)
 
 @Composable
-internal fun rememberTonos(id: Long?): TonosDeMezcla {
+internal fun rememberTonos(id: Long?, siempreLosSuyos: Boolean = false): TonosDeMezcla {
     val c = MaterialTheme.colorScheme
     val base = LocalFondoBase.current ?: c.background
-    val semilla = rememberSemillaPortada(id)
-    return remember(semilla, c, base) {
+    val semilla = rememberSemillaPortada(id, siempreLosSuyos)
+    return remember(semilla, c, base, siempreLosSuyos) {
+        // Sin portada, un gris: el acento del tema parecería el color de una
+        if (semilla == null && siempreLosSuyos) return@remember TonosDeMezcla(c.surfaceContainerHigh, c.onSurface, c.primary, c.onPrimary)
         val e = semilla?.let { esquemaDeColor(it, c.copy(background = base), c.onSurface.luminance() > 0.5f) } ?: c
         TonosDeMezcla(e.primaryContainer, e.onPrimaryContainer, e.primary, e.onPrimary)
     }

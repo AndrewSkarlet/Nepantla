@@ -453,7 +453,7 @@ private fun TarjetaMini(
         ) {
             Box {
                 val fondo = delTema.fondo.takeIf { !enMuelle } ?: FondoMiniTema.VIDRIO
-                val tonos = if (fondo == FondoMiniTema.PORTADA && idPortada != null) rememberTonos(idPortada) else null
+                val tonos = if (fondo == FondoMiniTema.PORTADA && idPortada != null) rememberTonos(idPortada, siempreLosSuyos = true) else null
                 when {
                     enMuelle -> Unit
                     tonos != null -> Box(Modifier.matchParentSize().background(animateColorAsState(tonos.caja, tween(450), label = "fondoDelMini").value))

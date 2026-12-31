@@ -416,6 +416,7 @@ private fun FormasDelTema(t: TemaPropio, onCambio: (TemaPropio) -> Unit) {
     Subtitulo("Barra de abajo")
     GrupoDeFilas(lados = 0.dp) {
         fila("estilo") { Eleccion("Estilo", n.estilo) { onCambio(t.copy(navegacion = n.copy(estilo = it))) } }
+        fila("fondo") { Eleccion("Fondo", n.fondo) { onCambio(t.copy(navegacion = n.copy(fondo = it))) } }
         fila("color") { Eleccion("Color de la pestaña abierta", n.color) { onCambio(t.copy(navegacion = n.copy(color = it))) } }
         fila("etiquetas") { FilaInterruptor("Nombres", null, n.etiquetas != false) { onCambio(t.copy(navegacion = n.copy(etiquetas = it))) } }
         fila("indicador") { FilaInterruptor("Fondo de la pestaña abierta", null, n.indicador != false) { onCambio(t.copy(navegacion = n.copy(indicador = it))) } }

@@ -778,7 +778,7 @@ fun VistaPrincipalBiblioteca(
             AnimatedVisibility(visible = !buscando) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 8.dp)) {
                     Text(
-                        "Biblioteca",
+                        nombreDePestana(TemasUsuario.elegido, PiezaNavegacion.BIBLIOTECA),
                         style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)

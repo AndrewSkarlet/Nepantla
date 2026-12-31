@@ -67,12 +67,13 @@ El reproductor, el mini, la barra de abajo y los álbumes. Lo que falta queda co
 | | `botones` | `bloques` o `sueltos` |
 | | `piezas` | Qué lleva y en qué orden: [Piezas](#piezas) |
 | | `portada` | 32 a 64: su tamaño (56). Al escribirlo, el mini queda más bajo |
-| | `fondo` | `vidrio`, `portada` (el color de la portada) o `liso`. Solo si el mini va aparte de las pestañas: con `estilo` en `mini` o en `navegacion` |
+| | `fondo` | `vidrio`, `portada` (el color de la que suena) o `liso`. Solo si el mini va aparte de las pestañas: con `estilo` en `mini` o en `navegacion` |
 | `navegacion` | `estilo` | `pegada` o `flotante` |
 | | `etiquetas`, `indicador` | `si` o `no`: los nombres, y el fondo de la pestaña abierta |
 | | `color` | `acento` o `texto`: el de la pestaña abierta |
+| | `fondo` | `vidrio` o `liso` (el fondo del tema). Con `estilo` en `mini` o en `navegacion` |
 | | `pestanas` | Cuáles y en qué orden: [Piezas](#piezas) |
-| | `nombre-inicio`, `nombre-biblioteca`, `nombre-sonido`, `nombre-radio`, `nombre-ajustes`, `nombre-buscar` | Cómo se llama esa pestaña, hasta 14 letras |
+| | `nombre-inicio`, `nombre-biblioteca`, `nombre-sonido`, `nombre-radio`, `nombre-ajustes`, `nombre-buscar` | Cómo se llama esa pestaña, y el título de su pantalla: hasta 14 letras. El de Inicio, con `saludo: nombre` |
 | `inicio` | `encabezado`, `secciones` | Lo de arriba, y lo que sigue de arriba abajo: [Piezas](#piezas) |
 | | `saludo` | `hora` («Buenas tardes») o `nombre` (el de la pestaña) |
 | | `titulos` | `chicos` (del acento) o `grandes` (del texto) |

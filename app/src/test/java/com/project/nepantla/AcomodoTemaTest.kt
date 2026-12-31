@@ -55,7 +55,7 @@ class AcomodoTemaTest {
             "Todo",
             reproductor = ReproductorTema(encabezado = listOf(PiezaPuesta(PiezaReproductor.MAS, 60)), acomodo = listOf(listOf(PiezaPuesta(PiezaReproductor.HUECO, 30))), margen = 30, esquinas = 40),
             mini = MiniTema(piezas = PiezaMini.entries.take(MAXIMO_PIEZAS), portada = 40, fondo = FondoMiniTema.PORTADA),
-            navegacion = NavegacionTema(pestanas = PiezaNavegacion.entries, nombres = PiezaNavegacion.entries.associateWith { "Mi ${it.clave}" }),
+            navegacion = NavegacionTema(pestanas = PiezaNavegacion.entries, nombres = PiezaNavegacion.entries.associateWith { "Mi ${it.clave}" }, fondo = FondoBarraTema.LISO),
             inicio = InicioTema(PiezaEncabezado.entries, SeccionDeInicio.entries, SaludoTema.NOMBRE, TitulosInicioTema.GRANDES, 150, MezclasTema.TARJETAS),
             biblioteca = BibliotecaTema(SeccionesTema.TEXTO, FilasAlbumTema.LINEAS, 48, 2, false),
             notificacion = NotificacionTema(BotonDeAviso.entries, 25)

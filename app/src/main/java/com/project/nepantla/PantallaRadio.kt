@@ -125,7 +125,7 @@ fun PantallaRadio(audiolibros: List<Cancion>, acciones: AccionesReproductor, col
     }
     PaginaFija({
         Row(Modifier.padding(start = 20.dp, end = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Radio", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+            Text(nombreDePestana(TemasUsuario.elegido, PiezaNavegacion.RADIO), Modifier.weight(1f), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
             IconoDeEncabezado(R.drawable.ic_search, "Buscar en todo", onClick = onBuscar)
             if (!enLibros) IconoDeEncabezado(R.drawable.ic_add, "Agregar estación") { agregando = true }
         }

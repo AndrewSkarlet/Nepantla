@@ -11,6 +11,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -66,13 +67,15 @@ fun Muelle(
 
 @Composable
 fun BarraDePestanas(pestana: Pestana, onPestana: (Pestana) -> Unit, estadoDesenfoque: HazeState?, modifier: Modifier = Modifier) {
-    val flotante = TemasUsuario.elegido?.navegacion?.estilo == EstiloNavegacionTema.FLOTANTE
+    val delTema = TemasUsuario.elegido?.navegacion
+    val flotante = delTema?.estilo == EstiloNavegacionTema.FLOTANTE
+    val liso = (LocalFondoBase.current ?: MaterialTheme.colorScheme.background).copy(alpha = 1f)
     Pestanas(
         pestana, onPestana,
         modifier.then(
             if (flotante) Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).widthIn(max = 560.dp).height(68.dp).clip(CircleShape)
             else Modifier
-        ).vidrioEsmerilado(estadoDesenfoque),
+        ).then(if (delTema?.fondo == FondoBarraTema.LISO) Modifier.background(liso) else Modifier.vidrioEsmerilado(estadoDesenfoque)),
         if (flotante) WindowInsets(0) else WindowInsets.navigationBars, enMuelle = false
     )
 }

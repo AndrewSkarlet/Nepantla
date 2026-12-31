@@ -465,11 +465,11 @@ internal fun esquemaDeColor(semilla: Color, base: ColorScheme, oscuro: Boolean):
 // íconos con ella (null mientras carga o si no tiene portada). Usa la misma memoria
 // que el tema, así que cada portada se analiza una sola vez.
 @Composable
-fun rememberSemillaPortada(id: Long?): Color? {
+fun rememberSemillaPortada(id: Long?, siempreLaSuya: Boolean = false): Color? {
     val context = LocalContext.current
     // Con los colores del sistema, todas las pantallas llevan el mismo
-    acentoDeTema(MaterialTheme.colorScheme.onSurface.luminance() > 0.5f)?.let { return it }
-    if (PreferenciasVisuales.color == ColorApp.SISTEMA) return semillaDelSistema(context)
+    if (!siempreLaSuya) acentoDeTema(MaterialTheme.colorScheme.onSurface.luminance() > 0.5f)?.let { return it }
+    if (!siempreLaSuya && PreferenciasVisuales.color == ColorApp.SISTEMA) return semillaDelSistema(context)
     val semilla by produceState<Color?>(initialValue = id?.let { semillasCalculadas[it] }?.takeIf { it != SIN_COLOR }?.let { Color(it) }, id, PreferenciasVisuales.color, Caratulas.version) {
         value = if (id == null) null else semillaDePortada(context, id)
     }

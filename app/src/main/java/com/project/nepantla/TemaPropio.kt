@@ -71,7 +71,7 @@ data class AlbumTema(
 data class NavegacionTema(
     val estilo: EstiloNavegacionTema? = null, val etiquetas: Boolean? = null, val indicador: Boolean? = null, val color: TintaTema? = null,
     // Cuáles y en qué orden, y cómo se llaman las que cambian de nombre
-    val pestanas: List<PiezaNavegacion>? = null, val nombres: Map<PiezaNavegacion, String> = emptyMap()
+    val pestanas: List<PiezaNavegacion>? = null, val nombres: Map<PiezaNavegacion, String> = emptyMap(), val fondo: FondoBarraTema? = null
 )
 
 // El de la pantalla de inicio del teléfono. Lo que falta sale del resto del tema (aspectoDeWidget): uno que no dice nada también tiene el suyo.
@@ -139,7 +139,7 @@ data class TemaPropio(
         bloque("mini", "estilo" to mini.estilo?.clave, "esquinas" to mini.esquinas?.toString(), "barra" to mini.barra?.clave, "botones" to mini.botones?.clave,
             "piezas" to mini.piezas?.piezasEnTexto(), "portada" to mini.portada?.toString(), "fondo" to mini.fondo?.clave)
         bloque("navegacion", "estilo" to navegacion.estilo?.clave, "etiquetas" to siNo(navegacion.etiquetas), "indicador" to siNo(navegacion.indicador), "color" to navegacion.color?.clave,
-            "pestanas" to navegacion.pestanas?.piezasEnTexto(),
+            "fondo" to navegacion.fondo?.clave, "pestanas" to navegacion.pestanas?.piezasEnTexto(),
             *navegacion.nombres.map { (p, n) -> "nombre-${p.clave}" to "\"${limpiarNombreTema(n)}\"" }.toTypedArray())
         inicio.let { i ->
             bloque(
@@ -307,6 +307,7 @@ private fun conNavegacion(n: NavegacionTema, propiedad: String, v: String, salta
     "etiquetas" -> siNo(v)?.let { n.copy(etiquetas = it) }
     "indicador" -> siNo(v)?.let { n.copy(indicador = it) }
     "color" -> opcion<TintaTema>(v)?.let { n.copy(color = it) }
+    "fondo" -> opcion<FondoBarraTema>(v)?.let { n.copy(fondo = it) }
     "pestanas" -> leerPiezas<PiezaNavegacion>(v, saltar)?.takeIf { it.isNotEmpty() }?.let { n.copy(pestanas = it) }
     else -> PiezaNavegacion.entries.firstOrNull { propiedad == "nombre-${it.clave}" }?.let { p ->
         limpiarNombreTema(v).take(MAXIMO_NOMBRE_PESTANA).trim().ifEmpty { null }?.let { n.copy(nombres = n.nombres + (p to it)) }
@@ -594,7 +595,7 @@ val VARIANTES: List<TemaPropio> by lazy {
                aleatorio anterior reproducir(72) siguiente repetir, salida letra espacio compartir fila
            }
            mini { estilo: flotante; esquinas: 8; barra: abajo; botones: sueltos; piezas: portada textos salida favorita reproducir; portada: 40; fondo: portada }
-           navegacion { indicador: no; color: texto; pestanas: inicio buscar biblioteca ajustes; nombre-biblioteca: "Tu biblioteca" }
+           navegacion { fondo: liso; indicador: no; color: texto; pestanas: inicio buscar biblioteca ajustes; nombre-biblioteca: "Tu biblioteca" }
            inicio {
              encabezado: perfil saludo juntos; titulos: grandes; portadas: 148; mezclas: tarjetas;
              secciones: encabezado accesos hechas vuelve nuevas mezclas audiolibros
@@ -617,7 +618,7 @@ val VARIANTES: List<TemaPropio> by lazy {
                aleatorio anterior reproducir(70) siguiente repetir, favorita agregar letra salida fila
            }
            mini { estilo: pegado; esquinas: 0; barra: arriba; botones: sueltos; piezas: portada textos salida favorita agregar reproducir; portada: 44; fondo: liso }
-           navegacion { indicador: no; color: texto; pestanas: inicio radio biblioteca buscar ajustes; nombre-inicio: "Descubrir"; nombre-biblioteca: "Mi música" }
+           navegacion { fondo: liso; indicador: no; color: texto; pestanas: inicio radio biblioteca buscar ajustes; nombre-inicio: "Descubrir"; nombre-biblioteca: "Mi música" }
            inicio {
              encabezado: saludo juntos perfil; saludo: nombre; titulos: grandes; portadas: 156; mezclas: tarjetas;
              secciones: encabezado nuevas hechas vuelve mezclas audiolibros

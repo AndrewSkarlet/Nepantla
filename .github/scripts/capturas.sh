@@ -18,8 +18,10 @@ fi
 
 # Un tema puede cambiarle el nombre a las pestañas
 biblioteca_de() { case "$1" in nepantlafy) echo "Tu biblioteca" ;; nepantlabuz) echo "Mi música" ;; *) echo "Biblioteca" ;; esac; }
-abrir_reproductor() { adb shell am start -n "$PAQUETE/.MainActivity" -a "$PAQUETE.ABRIR_REPRODUCTOR" > /dev/null; sleep 4; }
+# Con las mismas banderas que la notificación: sin ellas se abre otra copia de la app
+abrir_reproductor() { adb shell am start --activity-single-top --activity-clear-top -n "$PAQUETE/.MainActivity" -a "$PAQUETE.ABRIR_REPRODUCTOR" > /dev/null; sleep 4; }
 
+adb shell cmd uimode night yes > /dev/null
 for tema in $TEMAS; do
   abrir_con "$tema" false
   captura "$tema-1-inicio"
@@ -27,7 +29,8 @@ for tema in $TEMAS; do
   tocar "Canción número 3" && captura "$tema-3-canciones-sonando"
   tocar "Álbumes" && tocar "Tierra roja" && captura "$tema-4-album"
   tocar "Canción número 7" && captura "$tema-5-album-sonando"
-  adb shell input swipe 540 1800 540 700 400; sleep 2; captura "$tema-6-album-abajo"
+  # Rápido: despacio, el emulador lo toma por un toque largo y selecciona la canción
+  adb shell input swipe 540 1800 540 700 150; sleep 2; captura "$tema-6-album-abajo"
   abrir_reproductor; captura "$tema-7-reproductor"
   adb shell cmd statusbar expand-notifications; sleep 3; captura "$tema-8-notificacion"
   adb shell cmd statusbar collapse; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 2
@@ -37,6 +40,7 @@ for tema in $TEMAS; do
 done
 case " $TEMAS " in *" nepantlafy "*) abrir_con nepantlafy true; captura "nepantlafy-10-claro"; abrir_reproductor; captura "nepantlafy-11-claro-reproductor" ;; esac
 
+adb shell cmd uimode night no > /dev/null
 # Uno que lo esconde casi todo: tiene que abrir, y Ajustes tiene que seguir a la mano con lo escondido adentro
 cat > "$SALIDA/minimo.neptema" <<'TEMA'
 tema { version: 1; nombre: "Minimo"; autor: "Prueba" }
@@ -48,7 +52,7 @@ notificacion { botones: favorita reproducir cerrar; tinte: 40% }
 TEMA
 abrir_tema_propio Minimo "$SALIDA/minimo.neptema"; captura "minimo-1-biblioteca"
 abrir_reproductor; captura "minimo-2-reproductor"; adb shell input keyevent KEYCODE_BACK; sleep 2
-tocar "Ajustes" && for _ in 1 2 3; do adb shell input swipe 540 1700 540 500 300; sleep 1; done && captura "minimo-3-ajustes"
+tocar "Ajustes" && for _ in 1 2 3 4 5 6; do adb shell input swipe 540 1700 540 500 300; sleep 1; done && captura "minimo-3-ajustes"
 tocar "Radio" && captura "minimo-4-radio-escondida"
 # La página de temas y el editor de piezas
 tocar "Ajustes" && tocar "Temas" && captura "editor-1-temas"
