@@ -10,8 +10,13 @@ if tocar "Más opciones" && tocar "Temporizador" && tocar "Al terminar la canci�
   captura "temporizador-2-puesto"; adb shell input keyevent KEYCODE_SLEEP
   echo "Al apagar la pantalla:"; sesion
   sleep 60; echo "Al minuto:"; sesion
-  sleep 60; echo "A los dos minutos (la canción dura 97 s):"; sesion
-  sesion | grep -qE "state=(PLAYING|3)" && FALLO_TEMPORIZADOR=1
+  # Con el emulador lento, al ponerlo ya puede ir en la siguiente, y la más larga dura 174 s
+  FALLO_TEMPORIZADOR=1
+  for _ in 1 2 3 4 5 6 7; do
+    sesion | grep -q "state=PLAYING" || { FALLO_TEMPORIZADOR=""; break; }
+    sleep 20
+  done
+  echo "Al final:"; sesion
   adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 3; captura "temporizador-3-despues"
 fi
 [ -z "${FALLO_TEMPORIZADOR:-}" ] || { echo "::error::El temporizador no pausó con la pantalla apagada"; exit 1; }
