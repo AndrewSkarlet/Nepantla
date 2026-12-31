@@ -4,6 +4,10 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.36.1
+
+- La app ya no se cierra a veces al abrirla con un tema que empieza en Biblioteca.
+
 ## 0.36.0
 
 - Los temas deciden qué lleva cada pantalla y en qué orden, y qué se esconde: el reproductor, el mini reproductor, Inicio, las pestañas y las listas de canciones.

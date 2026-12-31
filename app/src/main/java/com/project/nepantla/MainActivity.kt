@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        EstadosGlobales.crear()
         // Antes de pintar nada: el tema elegido (día, noche, negro)
         PreferenciasVisuales.iniciar(this)
         super.onCreate(savedInstanceState)

@@ -95,6 +95,7 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo. Las tres partes llevan su propio número: docs/ESTADO-versiones.md
 val NOVEDADES = listOf(
+    "Nepantla 0.36.1 Beta" to listOf("La app ya no se cierra a veces al abrirla con un tema que empieza en Biblioteca."),
     "Nepantla 0.36.0 Beta" to listOf(
         "Un tema ya decide qué lleva cada pantalla y en qué orden: el reproductor, el mini reproductor, Inicio, las pestañas y las listas de canciones. Lo que no escriba, no sale.",
         "También los botones de la notificación, como favorita, aleatorio o repetir, y un tinte en su portada. El resto lo dibuja Android.",
