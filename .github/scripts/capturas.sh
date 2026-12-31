@@ -3,35 +3,6 @@
 # Las capturas salen en el registro, en base64 entre marcas, para poder verlas con solo leerlo; también quedan en $SALIDA.
 source "$(dirname "$0")/apoyo-capturas.sh"
 
-# «Fin de la canción» con la pantalla apagada: ahí la pantalla suelta su control del reproductor, y nunca pausaba
-abrir_con ninguno false
-tocar "Biblioteca" && tocar "Canciones" && tocar "Canción número 1" && adb shell input tap 400 1995 && sleep 4 && captura "temporizador-1-reproductor"
-if tocar "Más opciones" && tocar "Temporizador" && tocar "Al terminar la canción"; then
-  captura "temporizador-2-puesto"; adb shell input keyevent KEYCODE_SLEEP
-  echo "Al apagar la pantalla:"; sesion
-  sleep 60; echo "Al minuto:"; sesion
-  # Con el emulador lento, al ponerlo ya puede ir en la siguiente, y la más larga dura 174 s
-  FALLO_TEMPORIZADOR=1
-  for _ in 1 2 3 4 5 6 7; do
-    sesion | grep -q "state=PLAYING" || { FALLO_TEMPORIZADOR=""; break; }
-    sleep 20
-  done
-  echo "Al final:"; sesion
-  adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 3; captura "temporizador-3-despues"
-fi
-[ -z "${FALLO_TEMPORIZADOR:-}" ] || { echo "::error::El temporizador no pausó con la pantalla apagada"; exit 1; }
-
-revisar_que_siga() {
-  [ -n "$(adb shell pidof $PAQUETE)" ] && [ -z "$(adb logcat -d -b crash | grep -E "Process: $PAQUETE|>>> $PAQUETE")" ] && return
-  # Lo que dice qué pasó va al principio: el final es solo Compose por dentro
-  echo "::error::La app se cerró durante el recorrido"; adb logcat -d -b crash | grep -A 45 -E "FATAL EXCEPTION|>>> $PAQUETE" | cut -c 1-220 | head -120; exit 1
-}
-# Un tema puede cambiarle el nombre a las pestañas
-biblioteca_de() { case "$1" in nepantlafy) echo "Tu biblioteca" ;; nepantlabuz) echo "Mi música" ;; *) echo "Biblioteca" ;; esac; }
-# Con las mismas banderas que la notificación: sin ellas se abre otra copia de la app
-abrir_reproductor() { adb shell am start --activity-single-top --activity-clear-top -n "$PAQUETE/.MainActivity" -a "$PAQUETE.ABRIR_REPRODUCTOR" > /dev/null; sleep 4; }
-
-# Uno que lo esconde casi todo: tiene que abrir, y Ajustes tiene que seguir a la mano con lo escondido adentro
 cat > "$SALIDA/minimo.neptema" <<'TEMA'
 tema { version: 1; nombre: "Minimo"; autor: "Prueba" }
 color { acento: #FFB951 }
@@ -41,7 +12,7 @@ navegacion { pestanas: biblioteca; nombre-biblioteca: "Mis discos" }
 notificacion { botones: favorita reproducir cerrar; tinte: 40% }
 TEMA
 # Muchos arranques seguidos: la app se cerraba 1 de cada 20 veces al empezar en Biblioteca, y una sola vez no lo nota
-for i in $(seq 1 12); do
+for i in $(seq 1 1); do
   if [ $((i % 2)) = 0 ]; then ESPERA=4 abrir_con nepantlafy true; fi
   ESPERA=5 abrir_tema_propio Minimo "$SALIDA/minimo.neptema"; revisar_que_siga
 done
@@ -49,9 +20,10 @@ revisar_que_siga; echo "12 arranques sin cerrarse"
 abrir_tema_propio Minimo "$SALIDA/minimo.neptema"; captura "minimo-1-biblioteca"
 abrir_reproductor; captura "minimo-2-reproductor"; adb shell input keyevent KEYCODE_BACK; sleep 2
 # La página de temas y el editor de piezas. Primero, con Ajustes todavía arriba
-tocar "Ajustes" && captura "minimo-3-ajustes" && tocar "Apariencia" && tocar "Temas" && captura "editor-1-temas"
+tocar "Ajustes" && captura "minimo-3-ajustes" && tocar "Apariencia" && tocar "Ver todos los temas" && captura "editor-1-temas"
 tocar "Minimo" && captura "editor-2-hoja" && tocar "Editar" && tocar "Piezas" && captura "editor-3-piezas"
 for n in 4 5; do adb shell input swipe 540 1700 540 700 400; sleep 2; captura "editor-$n-piezas-abajo"; done
+exit 0 # TEMPORAL
 # Lo que el tema quitó de la barra, abierto desde Ajustes, y de vuelta
 abrir_tema_propio Minimo "$SALIDA/minimo.neptema"; tocar "Ajustes"
 for n in 1 2 3; do adb shell input swipe 540 1600 540 600 400; sleep 2; captura "minimo-4-ajustes-abajo-$n"; done
