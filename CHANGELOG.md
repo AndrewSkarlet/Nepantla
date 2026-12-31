@@ -4,6 +4,10 @@ Lo que cambió en cada versión de la app, en pocas palabras. El detalle, con lo
 
 Todas son betas de diciembre de 2026.
 
+## 0.36.2
+
+- Con un tema que quita pestañas de la barra (los tres que imitan otras apps lo hacen), Ajustes saltaba solo a otra pantalla y no se podía abrir.
+
 ## 0.36.1
 
 - La app ya no se cierra a veces al abrirla con un tema que empieza en Biblioteca.

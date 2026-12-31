@@ -4,7 +4,6 @@
 source "$(dirname "$0")/apoyo-capturas.sh"
 
 # «Fin de la canción» con la pantalla apagada: ahí la pantalla suelta su control del reproductor, y nunca pausaba
-if false; then # TEMPORAL
 abrir_con ninguno false
 tocar "Biblioteca" && tocar "Canciones" && tocar "Canción número 1" && adb shell input tap 400 1995 && sleep 4 && captura "temporizador-1-reproductor"
 if tocar "Más opciones" && tocar "Temporizador" && tocar "Al terminar la canción"; then
@@ -21,7 +20,6 @@ if tocar "Más opciones" && tocar "Temporizador" && tocar "Al terminar la canci�
   adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 3; captura "temporizador-3-despues"
 fi
 [ -z "${FALLO_TEMPORIZADOR:-}" ] || { echo "::error::El temporizador no pausó con la pantalla apagada"; exit 1; }
-fi
 
 revisar_que_siga() {
   [ -n "$(adb shell pidof $PAQUETE)" ] && [ -z "$(adb logcat -d -b crash | grep -E "Process: $PAQUETE|>>> $PAQUETE")" ] && return
@@ -60,7 +58,6 @@ for n in 1 2 3; do adb shell input swipe 540 1600 540 600 400; sleep 2; captura 
 tocar "Radio" && captura "minimo-5-radio-escondida"; tocar "Ajustes" && captura "minimo-6-de-vuelta"
 revisar_que_siga
 
-exit 0 # TEMPORAL
 adb shell cmd uimode night yes > /dev/null
 for tema in $TEMAS; do
   abrir_con "$tema" false

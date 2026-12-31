@@ -256,7 +256,7 @@ private fun InicioDeAjustes(onAbrir: (SeccionAjustes) -> Unit) {
     // Un tema puede quitarlas de la barra, pero no de la app
     val escondidas = pestanasEscondidas(TemasUsuario.elegido)
     if (escondidas.isNotEmpty()) SeccionDeFilas("Fuera de la barra por tu tema") {
-        escondidas.forEach { p -> fila(p.name) { FilaAjuste(p.titulo, "Abrir", icono = iconoDePestana(p)) { EstadoUI.pestanaPedida = p } } }
+        escondidas.forEach { p -> fila(p.name) { FilaAjuste(p.titulo, icono = iconoDePestana(p), onClick = { EstadoUI.pestanaPedida = p }) { ValorYFlecha(null) } } }
     }
     if (preguntando) DialogoPregunta(
         "¿Activar las opciones avanzadas?", "Vas a modificar parámetros de la reproducción y el comportamiento del motor, bajo tu propio riesgo.",
