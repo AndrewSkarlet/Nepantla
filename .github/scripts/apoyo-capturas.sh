@@ -29,6 +29,8 @@ adb root > /dev/null; sleep 3; adb wait-for-device
 adb push "$MUSICA/Mar de fondo" "$MUSICA/Tierra roja" /sdcard/Music/ > /dev/null
 adb shell content call --method scan_volume --uri content://media --arg external_primary > /dev/null
 adb shell settings put system screen_off_timeout 1800000
+# El emulador se atora a veces, y su «Process system isn't responding» tapa la app el resto del recorrido. Si se cierra Nepantla, se nota igual: se mira el registro
+adb shell settings put global hide_error_dialogs 1
 
 # Pone un .neptema propio y lo escoge: nombre, archivo
 abrir_tema_propio() {
