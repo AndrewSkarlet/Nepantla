@@ -21,31 +21,16 @@ if tocar "Más opciones" && tocar "Temporizador" && tocar "Al terminar la canci�
 fi
 [ -z "${FALLO_TEMPORIZADOR:-}" ] || { echo "::error::El temporizador no pausó con la pantalla apagada"; exit 1; }
 
+revisar_que_siga() {
+  [ -n "$(adb shell pidof $PAQUETE)" ] && [ -z "$(adb logcat -d -b crash | grep -E "Process: $PAQUETE|>>> $PAQUETE")" ] && return
+  # Lo que dice qué pasó va al principio: el final es solo Compose por dentro
+  echo "::error::La app se cerró durante el recorrido"; adb logcat -d -b crash | grep -A 45 -E "FATAL EXCEPTION|>>> $PAQUETE" | cut -c 1-220 | head -120; exit 1
+}
 # Un tema puede cambiarle el nombre a las pestañas
 biblioteca_de() { case "$1" in nepantlafy) echo "Tu biblioteca" ;; nepantlabuz) echo "Mi música" ;; *) echo "Biblioteca" ;; esac; }
 # Con las mismas banderas que la notificación: sin ellas se abre otra copia de la app
 abrir_reproductor() { adb shell am start --activity-single-top --activity-clear-top -n "$PAQUETE/.MainActivity" -a "$PAQUETE.ABRIR_REPRODUCTOR" > /dev/null; sleep 4; }
 
-adb shell cmd uimode night yes > /dev/null
-for tema in $TEMAS; do
-  abrir_con "$tema" false
-  captura "$tema-1-inicio"
-  tocar "$(biblioteca_de "$tema")" && tocar "Canciones" && captura "$tema-2-canciones"
-  tocar "Canción número 3" && captura "$tema-3-canciones-sonando"
-  tocar "Álbumes" && tocar "Tierra roja" && captura "$tema-4-album"
-  tocar "Canción número 7" && captura "$tema-5-album-sonando"
-  # Rápido: despacio, el emulador lo toma por un toque largo y selecciona la canción
-  adb shell input swipe 540 1800 540 700 150; sleep 2; captura "$tema-6-album-abajo"
-  abrir_reproductor; captura "$tema-7-reproductor"
-  adb shell cmd statusbar expand-notifications; sleep 3; captura "$tema-8-notificacion"
-  adb shell cmd statusbar collapse; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 2
-  # Ya con historial: los accesos y «Vuelve a escuchar» tienen algo
-  if [ "$tema" = nepantlabuz ]; then tocar "Descubrir"; else tocar "Inicio"; fi
-  captura "$tema-9-inicio-con-musica"
-done
-case " $TEMAS " in *" nepantlafy "*) abrir_con nepantlafy true; captura "nepantlafy-10-claro"; abrir_reproductor; captura "nepantlafy-11-claro-reproductor" ;; esac
-
-adb shell cmd uimode night no > /dev/null
 # Uno que lo esconde casi todo: tiene que abrir, y Ajustes tiene que seguir a la mano con lo escondido adentro
 cat > "$SALIDA/minimo.neptema" <<'TEMA'
 tema { version: 1; nombre: "Minimo"; autor: "Prueba" }
@@ -63,6 +48,25 @@ tocar "Radio" && captura "minimo-4-radio-escondida"
 tocar "Ajustes" && tocar "Temas" && captura "editor-1-temas"
 tocar "Minimo" && captura "editor-2-hoja" && tocar "Editar" && tocar "Piezas" && captura "editor-3-piezas"
 adb shell input swipe 540 1700 540 700 400; sleep 2; captura "editor-4-piezas-abajo"
-if [ -z "$(adb shell pidof $PAQUETE)" ] || [ -n "$(adb logcat -d -b crash | grep -E "Process: $PAQUETE|>>> $PAQUETE")" ]; then
-  echo "::error::La app se cerró durante el recorrido"; adb logcat -d -b crash | tail -80; exit 1
-fi
+revisar_que_siga
+
+adb shell cmd uimode night yes > /dev/null
+for tema in $TEMAS; do
+  abrir_con "$tema" false
+  captura "$tema-1-inicio"
+  tocar "$(biblioteca_de "$tema")" && tocar "Canciones" && captura "$tema-2-canciones"
+  tocar "Canción número 3" && captura "$tema-3-canciones-sonando"
+  tocar "Álbumes" && tocar "Tierra roja" && captura "$tema-4-album"
+  tocar "Canción número 7" && captura "$tema-5-album-sonando"
+  # Rápido: despacio, el emulador lo toma por un toque largo y selecciona la canción
+  adb shell input swipe 540 1800 540 700 150; sleep 2; captura "$tema-6-album-abajo"
+  abrir_reproductor; captura "$tema-7-reproductor"; adb shell input keyevent KEYCODE_BACK; sleep 2
+  adb shell cmd statusbar expand-notifications; sleep 3; captura "$tema-8-notificacion"
+  adb shell cmd statusbar collapse; sleep 3
+  # Ya con historial: los accesos y «Vuelve a escuchar» tienen algo
+  if [ "$tema" = nepantlabuz ]; then tocar "Descubrir"; else tocar "Inicio"; fi
+  captura "$tema-9-inicio-con-musica"
+done
+case " $TEMAS " in *" nepantlafy "*) abrir_con nepantlafy true; captura "nepantlafy-10-claro"; abrir_reproductor; captura "nepantlafy-11-claro-reproductor" ;; esac
+
+revisar_que_siga
